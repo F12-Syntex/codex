@@ -99,6 +99,8 @@ export interface PaidVoicesOptions {
   onSpend?: (rec: { model: string; chars: number; costUsd: number }) => void;
   cacheMaxBytes?: number;
   timeoutMs?: number;
+  /** Backoff wait (injectable for tests). */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 export interface PaidVoices {
@@ -106,6 +108,9 @@ export interface PaidVoices {
   synthesize(voiceId: string, text: string): Promise<PaidSynthResult>;
 }
 
+const PLAYABLE_MIME = new Set(["audio/mpeg", "audio/mp3", "audio/mpeg3"]);
+/** Transient failures (rate limit, 5xx, network, timeout) get this many extra attempts. */
+const MAX_RETRIES = 2;
 const CATALOG_TTL_MS = 6 * 60 * 60 * 1000;
 const DEFAULT_CACHE_BYTES = 64 * 1024 * 1024;
 
@@ -114,6 +119,7 @@ export function createPaidVoices(opts: PaidVoicesOptions): PaidVoices {
   const baseUrl = (opts.baseUrl ?? OPENROUTER_BASE_URL).replace(/\/$/, "");
   const now = opts.now ?? Date.now;
   const maxBytes = opts.cacheMaxBytes ?? DEFAULT_CACHE_BYTES;
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
 
   let models: PaidVoiceModel[] = [];
   let loadedAt = 0;
@@ -188,12 +194,16 @@ export function createPaidVoices(opts: PaidVoicesOptions): PaidVoices {
         try { body = await res.text(); } catch { /* empty */ }
         throw httpError(res.status, body, res.headers, now());
       }
-      const mime = (res.headers.get("content-type") ?? "audio/mpeg").split(";")[0].trim() || "audio/mpeg";
+      const mime = (res.headers.get("content-type") ?? "audio/mpeg").split(";")[0].trim().toLowerCase() || "audio/mpeg";
       if (mime.includes("json")) throw httpError(500, await res.text(), res.headers, now());
       const bytes = Buffer.from(await res.arrayBuffer());
       if (!bytes.length) throw new AIError("server", "The voice service returned no audio");
       const costUsd = text.length * usdPerChar;
+      // Billed once audio comes back, playable or not.
       try { opts.onSpend?.({ model, chars: text.length, costUsd }); } catch { /* usage log is best-effort */ }
+      if (!PLAYABLE_MIME.has(mime)) {
+        throw new AIError("bad_request", `This voice returned ${mime} audio, which can't be played. Try another voice.`, { retryable: false });
+      }
       return { audio: bytes.toString("base64"), mime, wordBoundaries: [], costUsd, cached: false };
     } finally {
       clearTimeout(timer);
@@ -223,7 +233,18 @@ export function createPaidVoices(opts: PaidVoicesOptions): PaidVoices {
         const list = await loadModels(false);
         const info = list.find((m) => m.id === parsed.model);
         // Unknown to the catalog (offline / delisted): still try, logged at $0.
-        const r = await request(parsed.model, parsed.voice, text, info?.usdPerChar ?? 0);
+        const usdPerChar = info?.usdPerChar ?? 0;
+        let r: PaidSynthResult;
+        for (let attempt = 0; ; attempt++) {
+          try {
+            r = await request(parsed.model, parsed.voice, text, usdPerChar);
+            break;
+          } catch (err) {
+            if (!(err instanceof AIError) || !err.retryable || attempt >= MAX_RETRIES) throw err;
+            const wait = err.retryAt ? Math.min(10_000, Math.max(0, err.retryAt - now())) : 1000 * 2 ** attempt;
+            await sleep(wait);
+          }
+        }
         remember(key, { audio: r.audio, mime: r.mime });
         return r;
       })();

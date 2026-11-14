@@ -356,6 +356,8 @@ export function useTTS({
           setError(err.message);
           prefetchCache.current.clear();
           if (/key/i.test(err.message)) refreshPaidVoices();
+        } else if (isPaidVoice(voiceRef.current)) {
+          setError("This voice's audio couldn't be played. Try another voice.");
         }
         setState({ status: "idle", currentParagraph: it.index, currentParaId: null });
         setPlaying(null);

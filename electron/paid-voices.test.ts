@@ -129,6 +129,38 @@ test("paid voices: a rejected voice (400) is a bad_request, not retried", async 
   assert.equal(speechCalls().length, 1);
 });
 
+test("paid voices: transient failures retry, then succeed with one charge", async () => {
+  let n = 0;
+  let billed = 0;
+  const waits: number[] = [];
+  const { f, speechCalls } = stub(() => (++n < 3 ? new Response("{}", { status: 503 }) : mp3()));
+  const pv = createPaidVoices({ getApiKey: () => "k", fetch: f, onSpend: () => billed++, sleep: async (ms) => void waits.push(ms) });
+  const r = await pv.synthesize(voiceId("hexgrad/kokoro-82m", "af_heart"), "Hi.");
+  assert.equal(r.cached, false);
+  assert.equal(speechCalls().length, 3);
+  assert.deepEqual(waits, [1000, 2000]);
+  assert.equal(billed, 1);
+});
+
+test("paid voices: unplayable audio is rejected and not cached", async () => {
+  const { f, speechCalls } = stub(() => new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { "content-type": "audio/pcm" } }));
+  const pv = createPaidVoices({ getApiKey: () => "k", fetch: f });
+  const id = voiceId("hexgrad/kokoro-82m", "af_heart");
+  await assert.rejects(pv.synthesize(id, "x"), (e: unknown) => e instanceof AIError && e.code === "bad_request");
+  await assert.rejects(pv.synthesize(id, "x"));
+  assert.equal(speechCalls().length, 2, "a rejected clip is not served from cache");
+});
+
+test("paid voices: labels keep the voice's language", async () => {
+  const { paidVoiceLabel } = await import("./shared/tts/voices");
+  assert.deepEqual(paidVoiceLabel("aura-2-agathe-fr"), { name: "Agathe", locale: "fr" });
+  assert.deepEqual(paidVoiceLabel("en-US-Harper:MAI-Voice-2.1"), { name: "Harper", locale: "en-US" });
+  assert.deepEqual(paidVoiceLabel("en_paul_sad"), { name: "Paul sad", locale: "en" });
+  assert.deepEqual(paidVoiceLabel("English_expressive_narrator"), { name: "Expressive narrator", locale: "en" });
+  assert.deepEqual(paidVoiceLabel("bm_george"), { name: "George", locale: "en-GB" });
+  assert.deepEqual(paidVoiceLabel("george"), { name: "George", locale: undefined });
+});
+
 test("paid voices: catalog reports hasKey and survives a failed fetch", async () => {
   const f = (async () => { throw new Error("offline"); }) as unknown as typeof fetch;
   const pv = createPaidVoices({ getApiKey: () => null, fetch: f });

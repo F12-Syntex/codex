@@ -26,22 +26,25 @@ export function parsePaidVoice(voice: string): { model: string; voice: string } 
 
 /**
  * Human label for a provider voice id: "en-US-Harper:MAI-Voice-2.1" → { name: "Harper", locale: "en-US" },
- * "aura-2-thalia-en" → "Thalia", "English_expressive_narrator" → "Expressive narrator", "af_heart" → "Heart".
+ * "aura-2-agathe-fr" → { "Agathe", "fr" }, "English_expressive_narrator" → { "Expressive narrator", "en" },
+ * "af_heart" → { "Heart", "en-US" }. Language codes found in the id are returned as `locale`.
  */
 export function paidVoiceLabel(raw: string): { name: string; locale?: string } {
   let s = raw.split(":")[0];
   let locale: string | undefined;
-  const loc = /^([a-z]{2}-[A-Z]{2})[-_]/.exec(s);
-  if (loc) {
-    locale = loc[1];
-    s = s.slice(loc[0].length);
-  }
+  const take = (re: RegExp, code?: (m: RegExpExecArray) => string) => {
+    const m = re.exec(s);
+    if (!m) return;
+    locale ??= code ? code(m) : m[1];
+    s = s.slice(0, m.index) + s.slice(m.index + m[0].length);
+  };
+  take(/^([a-z]{2}-[A-Z]{2})[-_]/); // MAI: en-US-Harper
+  s = s.replace(/^(aura-2|flux|aai)-/i, "");
+  take(/^(English)_/, () => "en"); // MiniMax: English_expressive_narrator
+  take(/^([ab])[fm]_/, (m) => (m[1] === "a" ? "en-US" : "en-GB")); // Kokoro: af_heart, bm_george
+  take(/^(en|fr|es|de|it|pt|nl|ja|zh|ko|hi|ar)_/); // Voxtral: en_paul_sad
+  take(/-(en|es|fr|de|it|ja|nl|pt|zh)$/i, (m) => m[1].toLowerCase()); // Deepgram: aura-2-agathe-fr
   s = s
-    .replace(/^(aura-2|flux|aai)-/i, "")
-    .replace(/^English_/, "")
-    .replace(/^[ab][fm]_/, "") // Kokoro: af_/am_/bf_/bm_
-    .replace(/^(en|fr|es|de|it|pt|nl|ja|zh|ko|hi|ar)_/, "") // Voxtral: en_paul_sad
-    .replace(/-(en|es|fr|de|it|ja|nl|pt|zh)$/i, "")
     .replace(/_32$/, "")
     .replace(/[_-]+/g, " ")
     .trim();
