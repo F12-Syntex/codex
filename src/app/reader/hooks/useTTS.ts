@@ -15,6 +15,7 @@
 import { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import type { ParaId, SpeechToken } from "@shared/pipeline/types";
 import { alignBoundaries } from "@shared/pipeline/speech";
+import { isPaidVoice } from "@shared/tts/voices";
 import type { EdgeVoice, TTSState, WordBoundary } from "../lib/types";
 import type { ParagraphTiming } from "./useTTSMetrics";
 
@@ -51,6 +52,38 @@ interface UseTTSOptions {
 interface SynthResult {
   audio: string;
   wordBoundaries: WordBoundary[];
+  mime?: string;
+}
+
+/** A premium voice failed (no key, no credits, budget, rejected voice): stop, don't skip ahead. */
+class SynthError extends Error {}
+
+const EMPTY_CATALOG: PaidVoiceCatalog = { hasKey: false, models: [] };
+
+/**
+ * Premium voices return no word timings: spread the tokens over the clip by character position.
+ * Rough (pauses aren't modelled) but keeps the word highlight moving with the voice.
+ */
+function estimateSpans(tokens: SpeechToken[], textLength: number, durationMs: number) {
+  if (!tokens.length || !(durationMs > 0) || !Number.isFinite(durationMs) || textLength <= 0) return null;
+  return tokens.map((t, i) => ({
+    start: (t.start / textLength) * durationMs,
+    end: ((tokens[i + 1]?.start ?? textLength) / textLength) * durationMs,
+    token: i,
+  }));
+}
+
+function waitForDuration(audio: HTMLAudioElement, timeoutMs = 3000): Promise<number> {
+  if (Number.isFinite(audio.duration) && audio.duration > 0) return Promise.resolve(audio.duration * 1000);
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      audio.removeEventListener("loadedmetadata", done);
+      resolve(Number.isFinite(audio.duration) ? audio.duration * 1000 : NaN);
+    };
+    const timer = setTimeout(done, timeoutMs);
+    audio.addEventListener("loadedmetadata", done);
+  });
 }
 
 export interface TTSPlaybackState extends TTSState {
@@ -88,6 +121,9 @@ export function useTTS({
 }: UseTTSOptions) {
   const [state, setState] = useState<TTSPlaybackState>({ status: "idle", currentParagraph: 0, currentParaId: null });
   const [voices, setVoices] = useState<EdgeVoice[]>([]);
+  const [paidCatalog, setPaidCatalog] = useState<PaidVoiceCatalog>(EMPTY_CATALOG);
+  /** Why playback stopped (premium voice failures), cleared on the next play. */
+  const [error, setError] = useState<string | null>(null);
   /** The item being spoken (as synthesized) and the token under the playhead. */
   const [playing, setPlaying] = useState<{ item: TTSItem; token: number } | null>(null);
 
@@ -121,9 +157,16 @@ export function useTTS({
   const volumeRef = useRef(volume);
   volumeRef.current = volume;
 
+  const refreshPaidVoices = useCallback((force = false) => {
+    window.electronAPI?.ttsGetPaidVoices?.(force)
+      .then((c) => setPaidCatalog(c && Array.isArray(c.models) ? c : EMPTY_CATALOG))
+      .catch(() => {});
+  }, []);
+
   useEffect(() => {
     window.electronAPI?.ttsGetVoices().then(setVoices).catch(() => {});
-  }, []);
+    refreshPaidVoices();
+  }, [refreshPaidVoices]);
 
   // Voice settings changed: cached audio no longer matches.
   useEffect(() => {
@@ -178,12 +221,16 @@ export function useTTS({
     rafRef.current = requestAnimationFrame(tick);
   }, []);
 
-  const callTTSAPI = useCallback((text: string): Promise<SynthResult | null> => {
+  /** Resolves null for Edge failures (skip the paragraph); rejects with SynthError for premium ones. */
+  const callTTSAPI = useCallback(async (text: string): Promise<SynthResult | null> => {
     const ttsRate = Math.min(rateRef.current, 2);
     const rateStr = `${ttsRate >= 0 ? "+" : ""}${Math.round((ttsRate - 1) * 100)}%`;
     const pitchStr = `${pitchRef.current >= 0 ? "+" : ""}${pitchRef.current}Hz`;
     const volStr = `${volumeRef.current}%`;
-    return window.electronAPI?.ttsSynthesize(text, voiceRef.current, rateStr, pitchStr, volStr) ?? Promise.resolve(null);
+    const res = await window.electronAPI?.ttsSynthesize(text, voiceRef.current, rateStr, pitchStr, volStr);
+    if (!res) return null;
+    if ("error" in res) throw new SynthError(res.error.message);
+    return res;
   }, []);
 
   const synthesize = useCallback((it: TTSItem): Promise<SynthResult | null> => {
@@ -225,7 +272,11 @@ export function useTTS({
     if (n < 0) return;
     const it = itemsRef.current[n];
     const key = cacheKey(it);
-    if (!prefetchCache.current.has(key)) prefetchCache.current.set(key, callTTSAPI(it.text));
+    if (!prefetchCache.current.has(key)) {
+      const p = callTTSAPI(it.text);
+      p.catch(() => {}); // surfaced when the paragraph is reached
+      prefetchCache.current.set(key, p);
+    }
   }, [callTTSAPI]);
 
   const speak = useCallback(async (at: number, session: number): Promise<void> => {
@@ -246,14 +297,25 @@ export function useTTS({
       }
       prefetch(at);
 
+      const paid = isPaidVoice(voiceRef.current);
       const words = result.wordBoundaries.filter((b) => (b as { type?: string }).type !== "SentenceBoundary");
-      const map = alignBoundaries(it.tokens, it.text, words);
-      boundaryTokensRef.current = words.map((b, i) => ({ start: b.offset / 10_000, end: (b.offset + b.duration) / 10_000, token: map[i] }));
 
-      const audio = new Audio(`data:audio/mp3;base64,${result.audio}`);
+      const audio = new Audio(`data:${result.mime ?? "audio/mpeg"};base64,${result.audio}`);
       audioRef.current = audio;
       audio.volume = volumeRef.current / 100;
-      audio.playbackRate = rateRef.current / Math.min(rateRef.current, 2);
+      // Edge bakes up to 2× into the audio; premium voices are synthesized at 1× (no re-billing
+      // when the speed changes), so the whole rate is applied on playback.
+      audio.playbackRate = paid ? rateRef.current : rateRef.current / Math.min(rateRef.current, 2);
+
+      if (words.length) {
+        const map = alignBoundaries(it.tokens, it.text, words);
+        boundaryTokensRef.current = words.map((b, i) => ({ start: b.offset / 10_000, end: (b.offset + b.duration) / 10_000, token: map[i] }));
+      } else {
+        // Spans are in media time, which the word tracker compares against audio.currentTime.
+        boundaryTokensRef.current = estimateSpans(it.tokens, it.text.length, await waitForDuration(audio));
+        if (session !== sessionRef.current) return;
+      }
+      const wordCount = words.length || it.tokens.length;
 
       let audioStartMs = 0;
       await new Promise<void>((resolve, reject) => {
@@ -274,7 +336,7 @@ export function useTTS({
       if (audioStartMs > 0) {
         onParagraphTimingRef.current?.({
           rate: rateRef.current,
-          wordCount: words.length,
+          wordCount,
           playbackMs: audioEndMs - audioStartMs,
           gapMs: audioStartMs - gapStart,
         });
@@ -287,14 +349,19 @@ export function useTTS({
       setPlaying(null);
       currentIdRef.current = null;
       if (autoAdvanceRef.current) onChapterEndRef.current();
-    } catch {
+    } catch (err) {
       if (session === sessionRef.current) {
         stopWordTracking();
+        if (err instanceof SynthError) {
+          setError(err.message);
+          prefetchCache.current.clear();
+          if (/key/i.test(err.message)) refreshPaidVoices();
+        }
         setState({ status: "idle", currentParagraph: it.index, currentParaId: null });
         setPlaying(null);
       }
     }
-  }, [synthesize, nextAfter, prefetch, startWordTracking, stopWordTracking]);
+  }, [synthesize, nextAfter, prefetch, startWordTracking, stopWordTracking, refreshPaidVoices]);
 
   /** Start at the first speakable item at or after page paragraph `index` (default: current). */
   const playFrom = useCallback((index?: number) => {
@@ -305,6 +372,7 @@ export function useTTS({
     }
     stopWordTracking();
     prefetchCache.current.clear();
+    setError(null);
     const list = itemsRef.current;
     let at: number;
     if (index === undefined) {
@@ -389,7 +457,10 @@ export function useTTS({
   return {
     state,
     voices,
+    paidCatalog,
+    error,
     activeWordIndex,
+    refreshPaidVoices,
     actions: {
       play: togglePlay,
       playFrom,

@@ -330,6 +330,25 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ttsItems, tts.state.currentParaId, tts.state.status, settings.ttsRate]);
 
+  /**
+   * Characters premium voices bill for: the whole chapter, and what's left from the paragraph
+   * being read (or, when idle, from where "Play from here" would start).
+   */
+  const ttsChars = useMemo(() => {
+    let chapterChars = 0;
+    let remainingChars = 0;
+    const curIdx = tts.state.status !== "idle" && tts.state.currentParaId
+      ? ttsItems.findIndex((it) => it.id === tts.state.currentParaId)
+      : -1;
+    const fromIndex = readMarkIndex >= visibleRange[0] ? readMarkIndex + 1 : visibleRange[0];
+    ttsItems.forEach((it, i) => {
+      if (!isSpeakable(it.text)) return;
+      chapterChars += it.text.length;
+      if (curIdx >= 0 ? i >= curIdx : it.index >= fromIndex) remainingChars += it.text.length;
+    });
+    return { chapterChars, remainingChars };
+  }, [ttsItems, tts.state.status, tts.state.currentParaId, readMarkIndex, visibleRange]);
+
   // ── Bookmarks (ParaRef of the page's first paragraph) ────────────────────────────
   const pageRef = useMemo<ParaRef | null>(() => {
     const p = chapter?.paras[visibleRange[0]];
@@ -1104,6 +1123,11 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
           theme={theme}
           state={tts.state}
           voices={tts.voices}
+          paidCatalog={tts.paidCatalog}
+          error={tts.error}
+          chapterChars={ttsChars.chapterChars}
+          remainingChars={ttsChars.remainingChars}
+          onRefreshPaidVoices={() => tts.refreshPaidVoices(true)}
           selectedVoice={settings.ttsVoice}
           rate={settings.ttsRate}
           volume={settings.ttsVolume}

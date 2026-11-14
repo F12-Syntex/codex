@@ -34,6 +34,36 @@ import { searchNovels, getNovelInfo, getDownloadManager, fetchImageAsDataUrl, ge
 import { getDownloads, removeDownload, clearCompletedDownloads, getDownload } from "./database";
 import { registerAll } from "./ipc/registry";
 import { getAIRuntime, peekAIRuntime } from "./ai/runtime";
+import { AIError } from "./ai/errors";
+import { startOfDay } from "./ai/usage";
+import { createPaidVoices, isPaidVoice, type PaidVoices } from "./tts/paid-voices";
+
+/** Premium voices share the AI key, the daily budget and the usage log (Settings → Intelligence). */
+let paidVoices: PaidVoices | null = null;
+function getPaidVoices(): PaidVoices {
+  if (paidVoices) return paidVoices;
+  const rt = getAIRuntime();
+  paidVoices = createPaidVoices({
+    getApiKey: () => rt.settings.getApiKey(),
+    guard: () => {
+      const budget = rt.settings.get().dailyBudgetUsd;
+      if (budget && rt.usage.spentSince(startOfDay(Date.now())) >= budget) {
+        return new AIError("budget_exceeded", `Daily AI budget of $${budget.toFixed(2)} reached`, { retryable: false });
+      }
+      return null;
+    },
+    onSpend: ({ model, costUsd }) => {
+      rt.usage.record({
+        ts: Date.now(),
+        jobId: `tts-${Date.now().toString(36)}`,
+        task: "tts.speak",
+        usage: { model, promptTokens: 0, completionTokens: 0, costUsd },
+        outcome: "ok",
+      });
+    },
+  });
+  return paidVoices;
+}
 import { PROTECTED_SETTINGS, readLegacySetting, writeLegacySetting } from "./ai/legacy";
 import { configureReaderOpener, trackReaderWindow } from "./book/windows";
 
@@ -315,7 +345,7 @@ function createWindow() {
     createAppWindow("quotes", params, { width: 860, height: 700, minWidth: 600, minHeight: 450 });
   });
 
-  // ── TTS: Edge TTS via @andresaya/edge-tts ─────────
+  // ── TTS: Edge TTS via @andresaya/edge-tts; premium voices via OpenRouter ─────────
 
   ipcMain.handle("tts:get-voices", async () => {
     const tts = new EdgeTTS();
@@ -329,7 +359,25 @@ function createWindow() {
     }));
   });
 
+  ipcMain.handle("tts:get-paid-voices", async (_event, force?: boolean) => {
+    try {
+      return await getPaidVoices().catalog(!!force);
+    } catch {
+      return { hasKey: false, models: [] };
+    }
+  });
+
   ipcMain.handle("tts:synthesize", async (_event, text: string, voice: string, rate: string, pitch?: string, volume?: string) => {
+    // Premium voices: errors come back as data (IPC would flatten an AIError into a string).
+    if (isPaidVoice(voice)) {
+      try {
+        return await getPaidVoices().synthesize(voice, text);
+      } catch (err) {
+        const e = err instanceof AIError ? err : new AIError("unknown", err instanceof Error ? err.message : String(err));
+        return { error: { code: e.code, message: e.message } };
+      }
+    }
+
     const options: { rate: string; pitch?: string; volume?: string } = { rate };
     if (pitch) options.pitch = pitch;
     if (volume) options.volume = volume;

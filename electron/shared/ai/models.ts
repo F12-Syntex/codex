@@ -44,5 +44,6 @@ export const TASK_LABELS: Record<TaskId, string> = {
   "branch.continue": "Simulate",
   "book.lookup": "Book lookup",
   "library.tag": "Library tagging",
+  "tts.speak": "Read aloud (premium voices)",
   "legacy.complete": "Other AI features",
 };

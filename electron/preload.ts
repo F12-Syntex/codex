@@ -234,6 +234,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
 
   // TTS
   ttsGetVoices: () => ipcRenderer.invoke("tts:get-voices"),
+  ttsGetPaidVoices: (force?: boolean) => ipcRenderer.invoke("tts:get-paid-voices", force),
   ttsSynthesize: (text: string, voice: string, rate: string, pitch?: string, volume?: string) =>
     ipcRenderer.invoke("tts:synthesize", text, voice, rate, pitch, volume),
   // Shell

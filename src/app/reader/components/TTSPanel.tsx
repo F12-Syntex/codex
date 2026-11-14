@@ -1,12 +1,15 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useState, useRef, useMemo } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useClickOutside } from "@/hooks/useClickOutside";
 import {
-  Play, Pause, Square, ChevronDown, Loader2, SkipBack, SkipForward, Search,
-  RotateCcw, Check,
+  Play, Pause, Square, ChevronDown, ChevronRight, Loader2, SkipBack, SkipForward, Search,
+  RotateCcw, Check, Sparkles, AlertCircle, RefreshCw,
 } from "lucide-react";
+import {
+  formatPerMillionChars, formatUsd, isPaidVoice, paidVoiceLabel, paidVoiceId, parsePaidVoice,
+} from "@shared/tts/voices";
 import { cn } from "@/lib/utils";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
@@ -20,6 +23,14 @@ interface TTSPanelProps {
   theme: ThemeClasses;
   state: TTSState;
   voices: EdgeVoice[];
+  /** Premium voices (OpenRouter), priced per character. */
+  paidCatalog: PaidVoiceCatalog;
+  /** Why playback stopped (premium voice failures). */
+  error: string | null;
+  /** Characters in this chapter's speech text, and from the current/next paragraph on. */
+  chapterChars: number;
+  remainingChars: number;
+  onRefreshPaidVoices: () => void;
   selectedVoice: string;
   rate: number;
   volume: number;
@@ -47,6 +58,8 @@ interface TTSPanelProps {
 
 const voiceName = (v: EdgeVoice) => v.shortName.split("-").pop()?.replace("Neural", "") ?? v.shortName;
 
+type VoiceTab = "free" | "premium";
+
 /**
  * Read Aloud — a small media player that rises in the left gutter (the Reader
  * insets the text column while it is open, so it never covers the page):
@@ -55,6 +68,11 @@ const voiceName = (v: EdgeVoice) => v.shortName.split("-").pop()?.replace("Neura
 export function TTSPanel({
   state,
   voices,
+  paidCatalog,
+  error,
+  chapterChars,
+  remainingChars,
+  onRefreshPaidVoices,
   selectedVoice,
   rate,
   volume,
@@ -89,8 +107,19 @@ export function TTSPanel({
 
   // ttsGetVoices can resolve null — never let that white-screen the reader.
   const voiceList: EdgeVoice[] = Array.isArray(voices) ? voices : [];
-  const voice = voiceList.find((v) => v.shortName === selectedVoice);
-  const voiceLabel = voice ? voiceName(voice) : "Select voice";
+  const paidModels = useMemo(() => paidCatalog?.models ?? [], [paidCatalog]);
+
+  const selectedPaid = parsePaidVoice(selectedVoice);
+  const paidModel = selectedPaid ? paidModels.find((m) => m.id === selectedPaid.model) : undefined;
+  const paidLabel = selectedPaid ? paidVoiceLabel(selectedPaid.voice) : null;
+  const voice = selectedPaid ? undefined : voiceList.find((v) => v.shortName === selectedVoice);
+  const voiceLabel = paidLabel ? paidLabel.name : voice ? voiceName(voice) : "Select voice";
+  const subtitle = paidLabel
+    ? `${paidLabel.name} · ${paidModel ? `${paidModel.provider} ${paidModel.name}` : selectedPaid?.model}`
+    : voice ? `${voiceLabel} · ${voice.locale}` : "Choose a voice";
+
+  const [tab, setTab] = useState<VoiceTab>(isPaidVoice(selectedVoice) ? "premium" : "free");
+  const [openModel, setOpenModel] = useState<string | null>(selectedPaid?.model ?? null);
 
   const isActive = state.status !== "idle";
   const isPlaying = state.status === "playing";
@@ -107,6 +136,29 @@ export function TTSPanel({
     return v.shortName.toLowerCase().includes(q) || v.locale.toLowerCase().includes(q) || v.gender.toLowerCase().includes(q);
   });
 
+  /** Premium models (cheapest first) with the voices that match the search. */
+  const filteredModels = useMemo(() => {
+    const q = voiceSearch.trim().toLowerCase();
+    return paidModels
+      .map((m) => {
+        const voices = m.voices.map((raw) => ({ raw, ...paidVoiceLabel(raw) }));
+        if (!q) return { model: m, voices, matched: false };
+        const modelHit = `${m.provider} ${m.name}`.toLowerCase().includes(q);
+        const hits = voices.filter((v) => `${v.name} ${v.locale ?? ""} ${v.raw}`.toLowerCase().includes(q));
+        return { model: m, voices: modelHit ? voices : hits, matched: !modelHit && hits.length > 0 };
+      })
+      .filter((g) => g.voices.length > 0);
+  }, [paidModels, voiceSearch]);
+
+  const chapterCost = paidModel ? chapterChars * paidModel.usdPerChar : 0;
+  const remainingCost = paidModel ? remainingChars * paidModel.usdPerChar : 0;
+
+  const pickVoice = (id: string) => {
+    onVoiceChange(id);
+    setShowVoicePicker(false);
+    setVoiceSearch("");
+  };
+
   return (
     <div className="pointer-events-none absolute bottom-17 left-3 z-30 flex">
       <motion.div
@@ -120,7 +172,7 @@ export function TTSPanel({
       >
         <PanelHeader
           title="Read Aloud"
-          subtitle={voice ? `${voiceLabel} · ${voice.locale}` : "Choose a voice"}
+          subtitle={subtitle}
           onClose={onClose}
           closeLabel="Close read aloud"
         />
@@ -219,21 +271,57 @@ export function TTSPanel({
             <div aria-hidden />
           </div>
 
+          {/* ── Error (premium voice failures stop playback instead of skipping) ── */}
+          {error && (
+            <div role="alert" className="mt-3 flex items-start gap-2 rounded-lg bg-danger/10 px-3 py-2 text-xs text-danger">
+              <AlertCircle className="mt-px size-3.5 shrink-0" strokeWidth={2} />
+              <span className="min-w-0 flex-1">{error}</span>
+            </div>
+          )}
+
           {/* ── Voice ───────────────────────────────── */}
           <div className="mt-3">
             <button
-              onClick={() => { setShowVoicePicker((v) => !v); setVoiceSearch(""); }}
+              onClick={() => {
+                setShowVoicePicker((v) => !v);
+                setVoiceSearch("");
+                setTab(isPaidVoice(selectedVoice) ? "premium" : "free");
+                setOpenModel(selectedPaid?.model ?? null);
+              }}
               aria-expanded={showVoicePicker}
               className="focus-ring group/voice flex h-8 w-full items-center gap-2 rounded-md text-left"
             >
               <span className="flex-1 text-sm text-label">Voice</span>
+              {selectedPaid && <Sparkles className="size-3.5 shrink-0 text-brand" strokeWidth={1.75} aria-label="Premium voice" />}
               <span className="min-w-0 truncate text-sm text-label-secondary transition-colors group-hover/voice:text-label">{voiceLabel}</span>
               {voice && <span className="shrink-0 text-2xs text-label-secondary">{voice.gender}</span>}
+              {selectedPaid && paidModel && chapterChars > 0 && (
+                <span className="shrink-0 text-2xs tabular-nums text-label-secondary">≈{formatUsd(chapterCost)}/ch</span>
+              )}
               <ChevronDown
                 className={cn("size-4 shrink-0 text-label-tertiary transition-transform duration-300 ease-apple", showVoicePicker && "rotate-180")}
                 strokeWidth={1.75}
               />
             </button>
+
+            {/* Selected premium voice: what this chapter costs */}
+            {selectedPaid && !showVoicePicker && (
+              <div className="mt-1 rounded-lg bg-fill-quaternary px-3 py-2">
+                {paidModel ? (
+                  <>
+                    <div className="flex items-baseline justify-between gap-3 text-xs">
+                      <span className="text-label">≈ {formatUsd(chapterCost)} this chapter</span>
+                      <span className="tabular-nums text-label-secondary">{formatUsd(remainingCost)} {isActive ? "left" : "from here"}</span>
+                    </div>
+                    <p className="mt-0.5 text-2xs text-label-secondary">
+                      {paidModel.provider} {paidModel.name} · {formatPerMillionChars(paidModel.usdPerChar)} · {chapterChars.toLocaleString()} chars
+                    </p>
+                  </>
+                ) : (
+                  <p className="text-2xs text-label-secondary">Price unavailable — this voice isn&apos;t in OpenRouter&apos;s current catalog.</p>
+                )}
+              </div>
+            )}
 
             <AnimatePresence initial={false}>
               {showVoicePicker && (
@@ -245,24 +333,115 @@ export function TTSPanel({
                   className="overflow-hidden"
                 >
                   <div className="mt-1 rounded-lg bg-fill-quaternary p-1.5">
+                    <SegmentedControl
+                      size="sm"
+                      className="mb-1.5 w-full"
+                      value={tab}
+                      onValueChange={(v) => { setTab(v); setVoiceSearch(""); }}
+                      options={[
+                        { value: "free", label: "Free" },
+                        { value: "premium", label: "Premium" },
+                      ]}
+                    />
                     <label className="flex h-8 items-center gap-2 rounded-full bg-fill-tertiary px-3">
                       <Search className="size-3.5 shrink-0 text-label-tertiary" strokeWidth={1.75} />
                       <input
                         type="text"
                         value={voiceSearch}
                         onChange={(e) => setVoiceSearch(e.target.value)}
-                        placeholder="Search voices"
+                        placeholder={tab === "premium" ? "Search models and voices" : "Search voices"}
                         autoFocus
                         className="min-w-0 flex-1 bg-transparent text-xs text-label outline-none placeholder:text-label-tertiary"
                       />
                     </label>
+                    {tab === "premium" ? (
+                      <div className="mt-1 max-h-72 overflow-y-auto">
+                        <p className="px-2 pb-1.5 pt-1 text-2xs text-label-secondary">
+                          {paidCatalog?.hasKey
+                            ? "Billed to your OpenRouter key per character read. Prices are for this chapter."
+                            : "Add an OpenRouter key in Settings → Intelligence to play these. Prices are for this chapter."}
+                        </p>
+                        {filteredModels.map(({ model, voices: mv, matched }) => {
+                          const open = openModel === model.id || matched;
+                          const perChapter = chapterChars * model.usdPerChar;
+                          const holdsSelected = selectedPaid?.model === model.id;
+                          return (
+                            <div key={model.id}>
+                              <button
+                                onClick={() => setOpenModel(open && !matched ? null : model.id)}
+                                aria-expanded={open}
+                                title={model.description || undefined}
+                                className="focus-ring flex h-11 w-full items-center gap-2 rounded-md px-2 text-left transition-colors hover:bg-fill-tertiary"
+                              >
+                                <ChevronRight
+                                  className={cn("size-3.5 shrink-0 text-label-tertiary transition-transform duration-200 ease-apple", open && "rotate-90")}
+                                  strokeWidth={2}
+                                />
+                                <span className="min-w-0 flex-1">
+                                  <span className="flex items-center gap-1.5">
+                                    <span className="truncate text-xs font-medium text-label">{model.name}</span>
+                                    {holdsSelected && <Check className="size-3 shrink-0 text-brand" strokeWidth={2.5} />}
+                                  </span>
+                                  <span className="block truncate text-2xs text-label-secondary">
+                                    {model.provider} · {mv.length} voice{mv.length === 1 ? "" : "s"} · {formatPerMillionChars(model.usdPerChar)}
+                                  </span>
+                                </span>
+                                <span className="shrink-0 text-right">
+                                  <span className="block text-xs tabular-nums text-label">{chapterChars > 0 ? `≈${formatUsd(perChapter)}` : "—"}</span>
+                                  <span className="block text-2xs text-label-secondary">per chapter</span>
+                                </span>
+                              </button>
+                              {open && (
+                                <div className="mb-1 ml-5 border-l border-separator pl-1.5">
+                                  {mv.map((v) => {
+                                    const id = paidVoiceId(model.id, v.raw);
+                                    const selected = id === selectedVoice;
+                                    return (
+                                      <button
+                                        key={v.raw}
+                                        onClick={() => pickVoice(id)}
+                                        className={cn(
+                                          "focus-ring flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-xs transition-colors",
+                                          selected ? "bg-brand text-brand-fg" : "text-label hover:bg-fill-tertiary",
+                                        )}
+                                      >
+                                        <Check className={cn("size-3.5 shrink-0", !selected && "invisible")} strokeWidth={2} />
+                                        <span className="min-w-0 flex-1 truncate">{v.name}</span>
+                                        {v.locale && (
+                                          <span className={cn("shrink-0 text-2xs", selected ? "opacity-80" : "text-label-secondary")}>{v.locale}</span>
+                                        )}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                        {paidModels.length === 0 && (
+                          <div className="flex flex-col items-center gap-2 px-2 py-4 text-center">
+                            <p className="text-xs text-label-secondary">Couldn&apos;t load premium voices.</p>
+                            <button
+                              onClick={onRefreshPaidVoices}
+                              className="focus-ring pressable flex h-7 items-center gap-1.5 rounded-full bg-fill-tertiary px-3 text-xs text-label transition-colors hover:bg-fill-secondary"
+                            >
+                              <RefreshCw className="size-3" strokeWidth={2} />
+                              Retry
+                            </button>
+                          </div>
+                        )}
+                        {paidModels.length > 0 && filteredModels.length === 0 && (
+                          <p className="px-2 py-3 text-center text-xs text-label-secondary">No voices match “{voiceSearch}”.</p>
+                        )}
+                      </div>
+                    ) : (
                     <div className="mt-1 max-h-52 overflow-y-auto">
                       {filteredVoices.map((v) => {
                         const selected = v.shortName === selectedVoice;
                         return (
                           <button
                             key={v.shortName}
-                            onClick={() => { onVoiceChange(v.shortName); setShowVoicePicker(false); setVoiceSearch(""); }}
+                            onClick={() => pickVoice(v.shortName)}
                             className={cn(
                               "focus-ring flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-xs transition-colors",
                               selected ? "bg-brand text-brand-fg" : "text-label hover:bg-fill-tertiary",
@@ -279,6 +458,7 @@ export function TTSPanel({
                         <p className="px-2 py-3 text-center text-xs text-label-secondary">Loading voices…</p>
                       )}
                     </div>
+                    )}
                   </div>
                 </motion.div>
               )}

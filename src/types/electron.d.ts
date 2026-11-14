@@ -91,6 +91,31 @@ interface WordBoundary {
 interface TTSSynthesisResult {
   audio: string;
   wordBoundaries: WordBoundary[];
+  /** Premium voices: the audio MIME type (Edge audio is always mp3). */
+  mime?: string;
+  /** Premium voices: estimated USD for this paragraph (0 when cached). */
+  costUsd?: number;
+  cached?: boolean;
+}
+
+/** A premium voice failed; playback stops and the panel shows the message. */
+interface TTSSynthesisError {
+  error: { code: string; message: string };
+}
+
+interface PaidVoiceModel {
+  id: string;
+  name: string;
+  provider: string;
+  description: string;
+  /** USD per input character. */
+  usdPerChar: number;
+  voices: string[];
+}
+
+interface PaidVoiceCatalog {
+  hasKey: boolean;
+  models: PaidVoiceModel[];
 }
 
 interface ReadingActivityRecord {
@@ -412,7 +437,8 @@ interface ElectronAPI {
 
   // TTS
   ttsGetVoices: () => Promise<Array<{ name: string; shortName: string; gender: string; locale: string }>>;
-  ttsSynthesize: (text: string, voice: string, rate: string, pitch?: string, volume?: string) => Promise<TTSSynthesisResult>;
+  ttsGetPaidVoices: (force?: boolean) => Promise<PaidVoiceCatalog>;
+  ttsSynthesize: (text: string, voice: string, rate: string, pitch?: string, volume?: string) => Promise<TTSSynthesisResult | TTSSynthesisError>;
   // Shell
   openExternal: (url: string) => Promise<void>;
   showItemInFolder: (filePath: string) => Promise<void>;

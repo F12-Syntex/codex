@@ -29,6 +29,8 @@ export type TaskId =
   | "assistant.turn" | "selection.define" | "selection.translate"
   | "quote.classify" | "branch.continue"
   | "book.lookup" | "library.tag"
+  /** Premium Read Aloud voices (OpenRouter `/audio/speech`); usage rows only, never scheduled. */
+  | "tts.speak"
   /** Phase 2 compatibility: raw chat completions from the legacy renderer modules
    *  (`src/lib/ai-client.ts`), routed through the one queue, cache and key. Removed in Phase 3. */
   | "legacy.complete";
