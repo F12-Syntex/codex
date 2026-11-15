@@ -12,6 +12,8 @@ import {
   AudioLines,
   Loader2,
   Zap,
+  Play,
+  Pause,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { ThemeClasses, TTSStatus } from "../lib/types";
@@ -44,6 +46,8 @@ interface ReaderFooterProps {
   showPlayback?: boolean;
   showTTS?: boolean;
   onTTSToggle?: () => void;
+  /** Pause while reading aloud, resume while paused (shown only while audio is active). */
+  onTTSPauseResume?: () => void;
   speedReaderActive?: boolean;
   onSpeedReaderToggle?: () => void;
   // Branch mode
@@ -208,6 +212,7 @@ export function ReaderFooter({
   showPlayback = false,
   showTTS = false,
   onTTSToggle,
+  onTTSPauseResume,
   speedReaderActive = false,
   onSpeedReaderToggle,
   branchMode = false,
@@ -364,6 +369,21 @@ export function ReaderFooter({
             <AudioWaveform label="Reading aloud" bars={5} barWidth={2} gap={2} height={14} playing={ttsStatus === "playing"} />
             <span className="w-13 text-xs font-medium tabular-nums">{eta}</span>
           </span>
+        )}
+        {ttsActive && onTTSPauseResume && (
+          <ChromeButton
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={onTTSPauseResume}
+            disabled={ttsStatus === "synthesizing"}
+            title={ttsStatus === "paused" ? "Resume reading aloud" : "Pause reading aloud"}
+            aria-label={ttsStatus === "paused" ? "Resume reading aloud" : "Pause reading aloud"}
+          >
+            {ttsStatus === "paused" ? (
+              <Play className="ml-px fill-current" strokeWidth={1.75} />
+            ) : (
+              <Pause className="fill-current" strokeWidth={1.75} />
+            )}
+          </ChromeButton>
         )}
 
         {showPlayback && onSpeedReaderToggle && (

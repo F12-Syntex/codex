@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useMemo } from "react";
+import { useState, useRef, useMemo, useEffect } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useClickOutside } from "@/hooks/useClickOutside";
 import {
@@ -18,6 +18,7 @@ import { AudioWaveform } from "@/components/ui/audio-waveform";
 import type { EdgeVoice, ThemeClasses, TTSState, TTSHighlightMode } from "../lib/types";
 import { PANEL_SPRING, PanelHeader, READER_PANEL, riseIn, stopNavKeys } from "./chrome";
 import { formatHms } from "../lib/format";
+import { useVoicePreview } from "../hooks/useVoicePreview";
 
 interface TTSPanelProps {
   theme: ThemeClasses;
@@ -126,6 +127,16 @@ export function TTSPanel({
   const isPaused = state.status === "paused";
   const isSynthesizing = state.status === "synthesizing";
   const progress = isActive && totalParagraphs > 0 ? (currentParagraph + 1) / totalParagraphs : undefined;
+
+  // Free samples of premium voices (bundled clips). A sample pauses the book; playing the book stops it.
+  const preview = useVoicePreview({
+    enabled: showVoicePicker && tab === "premium",
+    volume,
+    onStart: () => { if (isPlaying) onPause(); },
+  });
+  const stopPreview = preview.stop;
+  useEffect(() => { if (isPlaying) stopPreview(); }, [isPlaying, stopPreview]);
+  const anyPreviews = paidModels.some((m) => m.voices.some((v) => preview.has(m.id, v)));
 
   const mainAction = !isActive ? onPlayFromCurrent : isPlaying ? onPause : isPaused ? onResume : undefined;
   const mainLabel = !isActive ? "Play from here" : isPlaying ? "Pause" : isPaused ? "Resume" : "Preparing…";
@@ -360,6 +371,7 @@ export function TTSPanel({
                           {paidCatalog?.hasKey
                             ? "Billed to your OpenRouter key per character read. Prices are for this chapter."
                             : "Add an OpenRouter key in Settings → Intelligence to play these. Prices are for this chapter."}
+                          {anyPreviews && " Samples (▶) are free."}
                         </p>
                         {filteredModels.map(({ model, voices: mv, matched }) => {
                           const open = openModel === model.id || matched;
@@ -396,21 +408,43 @@ export function TTSPanel({
                                   {mv.map((v) => {
                                     const id = paidVoiceId(model.id, v.raw);
                                     const selected = id === selectedVoice;
+                                    const hasSample = preview.has(model.id, v.raw);
+                                    const sampling = preview.playingKey === `${model.id}|${v.raw}`;
                                     return (
-                                      <button
-                                        key={v.raw}
-                                        onClick={() => pickVoice(id)}
-                                        className={cn(
-                                          "focus-ring flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-xs transition-colors",
-                                          selected ? "bg-brand text-brand-fg" : "text-label hover:bg-fill-tertiary",
-                                        )}
-                                      >
-                                        <Check className={cn("size-3.5 shrink-0", !selected && "invisible")} strokeWidth={2} />
-                                        <span className="min-w-0 flex-1 truncate">{v.name}</span>
-                                        {v.locale && (
-                                          <span className={cn("shrink-0 text-2xs", selected ? "opacity-80" : "text-label-secondary")}>{v.locale}</span>
-                                        )}
-                                      </button>
+                                      <div key={v.raw} className="flex items-center gap-0.5">
+                                        <button
+                                          onClick={() => pickVoice(id)}
+                                          className={cn(
+                                            "focus-ring flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left text-xs transition-colors",
+                                            selected ? "bg-brand text-brand-fg" : "text-label hover:bg-fill-tertiary",
+                                          )}
+                                        >
+                                          <Check className={cn("size-3.5 shrink-0", !selected && "invisible")} strokeWidth={2} />
+                                          <span className="min-w-0 flex-1 truncate">{v.name}</span>
+                                          {v.locale && (
+                                            <span className={cn("shrink-0 text-2xs", selected ? "opacity-80" : "text-label-secondary")}>{v.locale}</span>
+                                          )}
+                                        </button>
+                                        {hasSample ? (
+                                          <button
+                                            onClick={() => preview.toggle(model.id, v.raw)}
+                                            aria-label={sampling ? `Stop ${v.name} sample` : `Play free ${v.name} sample`}
+                                            title={sampling ? "Stop sample" : "Play free sample"}
+                                            className={cn(
+                                              "focus-ring pressable grid size-7 shrink-0 place-items-center rounded-full transition-colors hover:bg-fill-tertiary",
+                                              sampling ? "text-brand" : "text-label-tertiary hover:text-label",
+                                            )}
+                                          >
+                                            {sampling ? (
+                                              <Square className="size-2.5 fill-current" strokeWidth={2} />
+                                            ) : (
+                                              <Play className="ml-px size-3 fill-current" strokeWidth={1.75} />
+                                            )}
+                                          </button>
+                                        ) : anyPreviews ? (
+                                          <span className="size-7 shrink-0" aria-hidden />
+                                        ) : null}
+                                      </div>
                                     );
                                   })}
                                 </div>

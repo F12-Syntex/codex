@@ -1094,6 +1094,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
           showPlayback={!isImageBook && !settings.immersiveMode}
           showTTS={showTTS}
           onTTSToggle={toggleTTS}
+          onTTSPauseResume={() => (tts.state.status === "paused" ? tts.actions.play() : tts.actions.pause())}
           speedReaderActive={speedReaderActive}
           onSpeedReaderToggle={handleSpeedReaderToggle}
           ttsStatus={tts.state.status}
