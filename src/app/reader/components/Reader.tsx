@@ -58,6 +58,8 @@ import { SpeedReaderView } from "./SpeedReaderView";
 import { EntityCard } from "./EntityCard";
 import { EntityContextMenu } from "./EntityContextMenu";
 import { RecapSheet } from "./RecapSheet";
+import { ReaderCompanions, type CompanionView } from "@/components/companion/ReaderCompanions";
+import { QUIZ_MIN_CHARS } from "@shared/assistant/types";
 import { AIToolsPanel, BulkDock } from "./ai-tools";
 import { AssistantLauncher, DefinePopover } from "@/components/assistant";
 import { openAssistant } from "@/lib/assistant/open";
@@ -127,6 +129,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   const [entityCard, setEntityCard] = useState<EntityCardState | null>(null);
   const [entityMenu, setEntityMenu] = useState<{ entity: EntityIndexItem; x: number; y: number; paraIndex: number } | null>(null);
   const [define, setDefine] = useState<SelectionPayload | null>(null);
+  const [companion, setCompanion] = useState<CompanionView | null>(null);
 
   // Quote toast
   const [quoteToastVisible, setQuoteToastVisible] = useState(false);
@@ -503,7 +506,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   // Words on the page, and time left at the reader's own pace.
   const attentionElsewhere = showTOC || showTTS || showTextSettings || showAI || assistantOpen || showNotebook || showBranchList
     || !!entityCard || !!entityMenu || !!define || !!markTarget
-    || nav.findOpen || nav.goToOpen || !!nav.note || !!nav.externalUrl || !!nav.viewer;
+    || !!companion || nav.findOpen || nav.goToOpen || !!nav.note || !!nav.externalUrl || !!nav.viewer;
   const { pageWords, timeLeft, recordTurn } = useReadingPace({
     book, chapter, currentChapter, pageInfo,
     distracted: attentionElsewhere || isTTSActive || speedReaderActive || !!sim.active,
@@ -787,6 +790,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
     filePath,
     bookTitle: title,
     showDefine: (s) => setDefine(s),
+    showSimplify: (selection) => setCompanion({ kind: "simplify", selection }),
     showWhoIs: (s) => setEntityCard({ entityId: findEntityByName(s.text), name: s.text.trim(), rect: rectOf(s.rect) }),
     saveQuote: handleSaveQuote,
     onQuoteClassified: (s, r) => {
@@ -952,6 +956,12 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
 
   const anyPanelOpen = (showTOC && totalChapters > 1) || (showTTS && !isImageBook) || showAI || assistantOpen || showNotebook || nav.findOpen;
 
+  // Last page of a chapter long enough for a check-in, and nothing else going on.
+  const hasStory = (i: number) => (chapters[i]?.paras.reduce((n, p) => n + p.text.length, 0) ?? 0) >= QUIZ_MIN_CHARS;
+  const endOfChapter = !isImageBook && !sim.active && !isTTSActive && !speedReaderActive
+    && measuredChapter === currentChapter && currentPage === totalPages - 1 && hasStory(currentChapter) ? currentChapter : null;
+  const justStarted = !isImageBook && !!frontier && !chapters.slice(0, frontier.chapterIndex + 1).some((_, i) => hasStory(i));
+
   const simulateMode = branchHere;
   const branchEntityName = sim.active?.entityName;
 
@@ -1055,6 +1065,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
           onClose={() => setShowAI(false)}
           onOpenWiki={() => openWiki()}
           onOpenStyleDictionary={() => window.electronAPI?.openStyleDictionary({ filePath, title })}
+          onOpenCompanion={isImageBook ? undefined : (v) => { setShowAI(false); setCompanion(v); }}
         />
       )}
       </AnimatePresence>
@@ -1191,6 +1202,19 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
             className="absolute bottom-2.5 left-4 z-40 max-w-[min(26rem,calc(50vw-334px))] xl:max-w-[min(26rem,calc(50vw-368px))]"
           />
         )}
+
+        <ReaderCompanions
+          filePath={filePath}
+          bookTitle={title}
+          view={companion}
+          onViewChange={setCompanion}
+          chapterLabel={chapterLabel}
+          onReveal={(ref, i) => navigateToRef(ref, i)}
+          frontier={frontier}
+          endOfChapter={endOfChapter}
+          justStarted={justStarted}
+          roomForOffer={!anyPanelOpen && !speedReaderActive && !sim.active}
+        />
 
         {!isImageBook && book && (
           <AssistantLauncher
@@ -1332,6 +1356,10 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
             const at = entityCard.paraIndex;
             setEntityCard(null);
             startSimulate(e, at);
+          }}
+          onStory={(entity) => {
+            setEntityCard(null);
+            setCompanion({ kind: "story", entity });
           }}
           onOpenWiki={(id) => openWiki(id)}
           onOpenEntity={(id) => setEntityCard((cur) => (cur ? { ...cur, entityId: id, name: undefined } : cur))}

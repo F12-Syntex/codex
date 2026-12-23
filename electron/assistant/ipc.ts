@@ -14,6 +14,8 @@
 import type { AreaContext } from "../ipc/context";
 import { peekAIRuntime } from "../ai/runtime";
 import { getBookContentReader } from "../book/content-cache";
+import { getKnowledgeService } from "../knowledge/ipc";
+import { getLibraryService } from "../library/ipc";
 import { AssistantService, type AssistantRuntime } from "./service";
 
 let service: AssistantService | null = null;
@@ -47,6 +49,7 @@ export function registerAssistant(ctx: AreaContext): AssistantService {
       getBook: (filePath) => getBookContentReader().getBook(filePath),
       getChapter: (filePath, index) => getBookContentReader().getChapter(filePath, index),
     },
+    companions: { knowledge: getKnowledgeService, library: getLibraryService },
   });
   if (pendingRuntime) svc.configure(pendingRuntime);
   pendingRuntime = null;
@@ -81,6 +84,8 @@ export function registerAssistant(ctx: AreaContext): AssistantService {
     svc.vocab.remove(id);
   });
   ctx.handle("vocab:stats", (_m, filePath) => svc.vocab.stats(filePath));
+
+  svc.companions.register(ctx);
 
   return svc;
 }

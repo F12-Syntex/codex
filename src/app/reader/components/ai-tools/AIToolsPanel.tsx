@@ -32,6 +32,8 @@ import { ChapterStatusList } from "./ChapterStatusList";
 import { BulkSheet } from "./BulkSheet";
 import { KIND_META, KIND_ORDER } from "./kind-meta";
 import { PanelHeader, READER_PANEL } from "../chrome";
+import { CompanionTools } from "./CompanionTools";
+import type { CompanionView } from "@/components/companion/ReaderCompanions";
 
 export interface AIToolsPanelProps {
   filePath: string;
@@ -46,6 +48,8 @@ export interface AIToolsPanelProps {
   onOpenWiki?: () => void;
   /** Shown when formatting is on. */
   onOpenStyleDictionary?: () => void;
+  /** Opens a reading companion (check-in, saved questions, series catch-up). */
+  onOpenCompanion?: (view: CompanionView) => void;
   /** Selector for elements whose clicks must not close the panel (default: the reader header). */
   ignoreOutsideSelector?: string;
   className?: string;
@@ -74,7 +78,7 @@ function patchFor(k: Exclude<ChapterKind, "rewrite">, on: boolean): Partial<Book
 
 export function AIToolsPanel({
   filePath, chapterIndex, onClose, totalChapters, chapterLabel = defaultLabel,
-  onOpenWiki, onOpenStyleDictionary, ignoreOutsideSelector = "[data-reader-header]", className,
+  onOpenWiki, onOpenStyleDictionary, onOpenCompanion, ignoreOutsideSelector = "[data-reader-header]", className,
 }: AIToolsPanelProps) {
   const ref = useRef<HTMLDivElement>(null);
   const reduce = useReducedMotion();
@@ -172,6 +176,8 @@ export function AIToolsPanel({
             onClear={(k) => void chapter.clear(k)}
           />
         </section>
+
+        {onOpenCompanion && <CompanionTools filePath={filePath} chapterIndex={chapterIndex} chapterLabel={chapterLabel} disabled={noKey} onOpen={onOpenCompanion} />}
 
         {/* Features (per-book prefs) */}
         <ListGroup title="Features">

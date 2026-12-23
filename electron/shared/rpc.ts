@@ -29,6 +29,7 @@ import type {
 import type {
   AssistantMessage, AssistantMode, AssistantSeed, AssistantThread, CreateBranchRequest, NewVocabItem, SimBranch, SimSegment,
   VocabFilter, VocabGrade, VocabItem, VocabStats,
+  DigestSources, NewQuizCard, QuizCard, QuizOverview, QuizResultInput, SeriesPlan, SeriesPosition,
 } from "./assistant/types";
 
 import type { FindRequest, FindResult } from "./find/types";
@@ -161,6 +162,20 @@ export interface RpcMap extends LibraryRpcMap {
   "vocab:review": (id: number, grade: VocabGrade) => VocabItem;
   "vocab:delete": (id: number) => void;
   "vocab:stats": (filePath?: string) => VocabStats;
+  // Reading companions (additive): chapter check-in cards, digest sources, series catch-up ────
+  /** Scores per chapter, and how many missed questions are due or waiting. */
+  "assistant:quiz:overview": (filePath: string) => QuizOverview;
+  "assistant:quiz:due": (filePath: string) => QuizCard[];
+  /** "Review later": schedules missed questions with SM-2 (first due tomorrow). */
+  "assistant:quiz:save": (cards: NewQuizCard[]) => QuizOverview;
+  "assistant:quiz:result": (r: QuizResultInput) => QuizOverview;
+  "assistant:quiz:review": (cardId: number, correct: boolean) => QuizCard;
+  /** How many of the reader's quotes, highlights and comments a digest may use. */
+  "assistant:digest:sources": (filePath: string) => DigestSources;
+  /** The series this book belongs to and its earlier volumes (no parsing), or null. */
+  "assistant:series:find": (filePath: string) => SeriesPosition | null;
+  /** What a catch-up would read and how many requests it needs. Parses the earlier volumes. */
+  "assistant:series:plan": (filePath: string) => SeriesPlan | null;
 }
 
 export type RpcChannel = keyof RpcMap;

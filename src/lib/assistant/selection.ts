@@ -25,6 +25,7 @@ export interface SelectionPayload {
 export interface SelectionActions {
   onAsk?: (s: SelectionPayload) => void;
   onExplain?: (s: SelectionPayload) => void;
+  onSimplify?: (s: SelectionPayload) => void;
   onDefine?: (s: SelectionPayload) => void;
   onWhoIs?: (s: SelectionPayload) => void;
   onSaveQuote?: (s: SelectionPayload) => void;
@@ -38,6 +39,8 @@ export interface SelectionActionHost {
   bookTitle?: string;
   /** Open the DefinePopover (host-owned state). */
   showDefine?: (s: SelectionPayload) => void;
+  /** Open Simplify (host-owned state). */
+  showSimplify?: (s: SelectionPayload) => void;
   /** Open WS-B's EntityCard / "Who's this?" for a name. */
   showWhoIs?: (s: SelectionPayload) => void;
   /** Persist the quote (legacy quotes store until WS-C moves quotes to ParaRef) and get its id. */
@@ -51,6 +54,7 @@ export function createSelectionActions(host: SelectionActionHost): SelectionActi
     onExplain: (s) =>
       openAssistant({ selection: { ref: s.ref, text: s.text } }, { mode: "explain", prompt: "Explain this passage.", autoSend: true, filePath: host.filePath }),
     ...(host.showDefine ? { onDefine: host.showDefine } : {}),
+    ...(host.showSimplify ? { onSimplify: host.showSimplify } : {}),
     ...(host.showWhoIs ? { onWhoIs: host.showWhoIs } : {}),
     onSaveQuote: async (s) => {
       await host.saveQuote?.(s);

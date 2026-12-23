@@ -45,7 +45,7 @@ function plan(svc: KnowledgeService, input: RecapInput): Plan {
   return { frontier, from, to };
 }
 
-function summarisedChapters(svc: KnowledgeService, filePath: string, from: number, to: number): Set<number> {
+export function summarisedChapters(svc: KnowledgeService, filePath: string, from: number, to: number): Set<number> {
   return new Set(
     svc.db
       .all<{ chapter_index: number }>("SELECT chapter_index FROM wiki_chapter_summaries WHERE file_path = ? AND chapter_index >= ? AND chapter_index <= ?", [filePath, from, to])
@@ -53,11 +53,43 @@ function summarisedChapters(svc: KnowledgeService, filePath: string, from: numbe
   );
 }
 
-function excerpt(ch: SourceChapter): string {
+export function excerpt(ch: SourceChapter): string {
   const text = ch.paras.filter((p) => p.kind !== "image" && p.text.trim()).map((p) => p.text.trim()).join("\n");
   if (text.length <= RECAP_EXCERPT_CHARS) return text;
   const half = Math.floor(RECAP_EXCERPT_CHARS / 2);
   return `${text.slice(0, half)}\n[…]\n${text.slice(-half)}`;
+}
+
+/** Ingest one chapter (wiki entries + its summary) through the knowledge lane; one request. */
+export async function summariseChapter(
+  svc: KnowledgeService,
+  ctx: TaskContext,
+  req: { filePath: string; chapterIndex: number; bookTitle?: string },
+  lane: KnowledgeLane = knowledgeLane,
+): Promise<void> {
+  await ingestChapter(
+    {
+      db: svc.db,
+      lane,
+      getChapter: (fp, idx) => ctx.books.getChapter(fp, idx),
+      labelOf: svc.labelsFor(req.filePath),
+      emit: svc.emit,
+      log: ctx.log,
+      async complete({ system, user }) {
+        const c = await ctx.complete({
+          role: "analysis",
+          messages: [{ role: "system", content: system }, { role: "user", content: user }],
+          json: { mode: "object" },
+          maxTokens: KNOWLEDGE_MAX_TOKENS,
+          temperature: 0.2,
+          allowTruncated: true,
+        });
+        if (c.finishReason === "length") throw new AIError("truncated", "Knowledge response truncated", { partial: c });
+        return c.text;
+      },
+    },
+    { ...req, signal: ctx.signal },
+  );
 }
 
 /** The last paragraphs read, never past the frontier. */
@@ -113,29 +145,7 @@ export function createRecapTask(svc: KnowledgeService, opts: { lane?: KnowledgeL
       for (const ch of missing) {
         if (ctx.signal.aborted) throw new AIError("cancelled", "Cancelled");
         try {
-          await ingestChapter(
-            {
-              db: svc.db,
-              lane: opts.lane ?? knowledgeLane,
-              getChapter: (fp, idx) => ctx.books.getChapter(fp, idx),
-              labelOf,
-              emit: svc.emit,
-              log: ctx.log,
-              async complete({ system, user }) {
-                const c = await ctx.complete({
-                  role: "analysis",
-                  messages: [{ role: "system", content: system }, { role: "user", content: user }],
-                  json: { mode: "object" },
-                  maxTokens: KNOWLEDGE_MAX_TOKENS,
-                  temperature: 0.2,
-                  allowTruncated: true,
-                });
-                if (c.finishReason === "length") throw new AIError("truncated", "Knowledge response truncated", { partial: c });
-                return c.text;
-              },
-            },
-            { filePath, chapterIndex: ch, bookTitle: input.bookTitle, signal: ctx.signal },
-          );
+          await summariseChapter(svc, ctx, { filePath, chapterIndex: ch, bookTitle: input.bookTitle }, opts.lane);
         } catch (err) {
           if (ctx.signal.aborted) throw err;
           ctx.log("warn", `recap: could not ingest chapter ${ch}`, err instanceof Error ? err.message : err);

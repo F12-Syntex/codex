@@ -186,6 +186,8 @@ export function SelectionToolbar({ containerRef, filePath, chapterId, chapterInd
   const show = {
     define: !!p && !!actions.onDefine && words <= 4,
     ask: !!p && !!actions.onAsk,
+    // Single words are for Define.
+    simplify: !!p && !!actions.onSimplify && words > 4,
     whoIs: !!p && !!actions.onWhoIs && looksLikeName(state.text),
     quote: !!p && !!actions.onSaveQuote,
   };
@@ -241,6 +243,7 @@ export function SelectionToolbar({ containerRef, filePath, chapterId, chapterInd
             <ToolbarButton label="Read" hint="Read aloud from here" onClick={handlePlay} />
           )}
           {show.ask && <ToolbarButton label="Ask" hint="Ask the assistant about this" onClick={run(actions.onAsk)} />}
+          {show.simplify && <ToolbarButton label="Simplify" hint="Rewrite in plain language" onClick={run(actions.onSimplify)} />}
           {show.whoIs && <ToolbarButton label="Who’s this?" hint="What the book has said so far" onClick={run(actions.onWhoIs)} />}
           {show.quote && <ToolbarButton label="Quote" hint="Save to quotes" onClick={run(actions.onSaveQuote)} />}
         </motion.div>

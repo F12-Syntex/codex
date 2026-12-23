@@ -29,6 +29,8 @@ export type TaskId =
   | "assistant.turn" | "selection.define" | "selection.translate"
   | "quote.classify" | "branch.continue"
   | "book.lookup" | "library.tag"
+  // Reading companions (user-started only; every one is clamped to the frontier in main).
+  | "chapter.quiz" | "selection.simplify" | "entity.timeline" | "book.digest" | "series.catchup" | "vocab.drill"
   /** Phase 2 compatibility: raw chat completions from the legacy renderer modules
    *  (`src/lib/ai-client.ts`), routed through the one queue, cache and key. Removed in Phase 3. */
   | "legacy.complete";

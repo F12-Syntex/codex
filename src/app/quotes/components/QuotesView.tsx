@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useSyncExternalStore } from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { Trash2, MessageSquare, BookOpen, Eye, Feather, Quote as QuoteIcon, Loader2, ChevronDown, Sparkles, Layers } from "lucide-react";
+import { Trash2, MessageSquare, BookOpen, Eye, Feather, Quote as QuoteIcon, Loader2, ChevronDown, Sparkles, Layers, Highlighter } from "lucide-react";
 import { WindowChrome, WindowShell } from "@/components/ui/window-chrome";
 import { SearchField } from "@/components/ui/search-field";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -11,10 +11,11 @@ import { SpotlightCard } from "@/components/ui/spotlight-card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { NumberTicker } from "@/components/ui/number-ticker";
 import { VocabularyDeck } from "@/components/assistant";
-import { vocab } from "@/lib/assistant/bridge";
+import { DigestModal } from "@/components/companion/DigestModal";
+import { companion, vocab } from "@/lib/assistant/bridge";
+import { book } from "@/lib/book/bridge";
 import { hasRpc } from "@/lib/ai/rpc";
 import { classifySavedQuote } from "@/lib/quotes/classify";
-import { book } from "@/lib/book/bridge";
 import { NotesExportMenu } from "@/components/notes/NotesExportMenu";
 import { NoticeToast, useNotice } from "@/components/notes/NoticeToast";
 import { ShareCardModal } from "@/components/notes/ShareCardModal";
@@ -81,6 +82,8 @@ export function QuotesView({ filePath: openedPath, bookTitle: openedTitle }: Quo
   const [classifyingId, setClassifyingId] = useState<number | null>(null);
   const [zoom, setZoom] = useState(100);
   const [wordsOpen, setWordsOpen] = useState(false);
+  const [digest, setDigest] = useState<{ filePath: string; title: string; open: boolean } | null>(null);
+  const [hasMarks, setHasMarks] = useState(false);
   const [wordsDue, setWordsDue] = useState<{ total: number; due: number } | null>(null);
   // No hydration branch on hasRpc() (conventions §13.12): false on the server and while hydrating.
   const rpcReady = useSyncExternalStore(noopSubscribe, hasRpc, noRpcOnServer);
@@ -107,6 +110,22 @@ export function QuotesView({ filePath: openedPath, bookTitle: openedTitle }: Quo
   }, [filePath]);
 
   useEffect(() => { load(); }, [load]);
+
+  // Highlights and comments live outside this list: a book without quotes can still have a digest.
+  useEffect(() => {
+    if (!filePath || !hasRpc()) return;
+    let live = true;
+    companion.digestSources(filePath).then((s) => { if (live) setHasMarks(s.total > 0); }, () => undefined);
+    return () => { live = false; };
+  }, [filePath]);
+
+  // Gone after its exit animation: closing stops a running job, reopening starts from today's marks.
+  const digestClosing = !!digest && !digest.open;
+  useEffect(() => {
+    if (!digestClosing) return;
+    const id = setTimeout(() => setDigest(null), 260);
+    return () => clearTimeout(id);
+  }, [digestClosing]);
 
   const uniqueBooks = useMemo(() => {
     const books = new Set([...quotes, ...passages.highlights].map((q) => q.bookTitle).filter(Boolean));
@@ -219,13 +238,40 @@ export function QuotesView({ filePath: openedPath, bookTitle: openedTitle }: Quo
     </button>
   );
 
+  // One book at a time: this window's book, the filtered one, or the only one there is.
+  const digestQuote = filterBook !== "all" || uniqueBooks.length === 1 ? quotes.find((q) => filterBook === "all" || q.bookTitle === filterBook) : undefined;
+  const digestBook = filePath ? { filePath, title: bookTitle ?? "" } : digestQuote ? { filePath: digestQuote.filePath, title: digestQuote.bookTitle } : null;
+  const digestButton = digestBook && rpcReady && (
+    <button
+      type="button"
+      onClick={() => setDigest({ ...digestBook, open: true })}
+      title="Themes and takeaways from what you saved"
+      className="focus-ring pressable inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-fill-tertiary px-3 text-xs font-medium text-label-secondary transition-colors duration-150 hover:bg-fill-secondary hover:text-label"
+    >
+      <Highlighter className="size-3.5" strokeWidth={1.75} />
+      Digest
+    </button>
+  );
+
   const deck = (
-    <VocabularyDeck
-      open={wordsOpen}
-      onClose={() => { setWordsOpen(false); loadWordStats(); }}
-      filePath={filePath}
-      scopeLabel={bookTitle}
-    />
+    <>
+      <VocabularyDeck
+        open={wordsOpen}
+        onClose={() => { setWordsOpen(false); loadWordStats(); }}
+        filePath={filePath}
+        scopeLabel={bookTitle}
+      />
+      {digest && (
+        <DigestModal
+          key={digest.filePath}
+          open={digest.open}
+          onClose={() => setDigest((d) => d && { ...d, open: false })}
+          filePath={digest.filePath}
+          bookTitle={digest.title || undefined}
+          onReveal={(ref) => void book.reveal(ref.filePath, ref)}
+        />
+      )}
+    </>
   );
 
   // Labels over glyphs (conventions §13.7): every kind segment carries its word.
@@ -248,7 +294,7 @@ export function QuotesView({ filePath: openedPath, bookTitle: openedTitle }: Quo
 
       <div className="min-h-0 flex-1 overflow-y-auto" style={{ zoom: zoom / 100 }}>
         {!loading && total === 0 ? (
-          <EmptyQuotes title={title} action={wordsButton || undefined} />
+          <EmptyQuotes title={title} action={wordsButton || (hasMarks && digestButton) ? <>{hasMarks && digestButton}{wordsButton}</> : undefined} />
         ) : (
           <>
             {/* Hero */}
@@ -285,7 +331,7 @@ export function QuotesView({ filePath: openedPath, bookTitle: openedTitle }: Quo
                   value={search}
                   onChange={setSearch}
                   placeholder="Search quotes"
-                  className="w-64"
+                  className={digestButton ? "w-44" : "w-64"}
                 />
                 <SegmentedControl
                   value={filterKind}
@@ -308,6 +354,7 @@ export function QuotesView({ filePath: openedPath, bookTitle: openedTitle }: Quo
                     <ChevronDown className="pointer-events-none absolute right-3 top-1/2 size-3.5 -translate-y-1/2 text-label-tertiary" strokeWidth={2} />
                   </div>
                 )}
+                {digestButton}
                 {wordsButton}
               </div>
             </div>
