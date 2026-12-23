@@ -64,6 +64,24 @@ test("resolver: fuzzy spelling variants of longer names, same type only", () => 
   assert.equal(levenshtein("kitten", "sitting"), 3);
 });
 
+test("resolver: people who only share a family name stay apart", () => {
+  const r = new EntityResolver(
+    [
+      { id: "kim-soyoung", name: "Kim Soyoung", type: "character", significance: 3 },
+      { id: "kael-ironforge", name: "Kael Ironforge", type: "character", significance: 4 },
+      { id: "floor-11", name: "Floor 11", type: "location", significance: 1 },
+    ],
+    [{ entry_id: "kim-soyoung", alias: "Kim", relevance: 4 }, { entry_id: "kael-ironforge", alias: "Kael", relevance: 4 }],
+  );
+  assert.equal(r.resolve("Kim Dokja", "character"), null);
+  assert.equal(r.resolve("Kim Dokja", "character", ["Kim"]), null);
+  assert.equal(r.resolve("Prince Kael", "character")?.id, "kael-ironforge", "a title does not make a new person");
+  assert.equal(r.resolve("Floor 12", "location"), null, "numbers are not spelling variants");
+  // Two Kims: the bare family name no longer says which one.
+  r.register("kim-dokja", "Kim Dokja", "character", []);
+  assert.equal(r.resolve("Young Kim", "character"), null);
+});
+
 test("resolver: cross-type exact names score low; register and remap", () => {
   const r = make();
   const m = r.resolve("Shadow", "character");

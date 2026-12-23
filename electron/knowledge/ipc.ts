@@ -150,6 +150,17 @@ export function registerKnowledge(ctx: AreaContext): void {
   });
   ctx.handle("knowledge:wiki", (_m, filePath, frontier) => svc.wiki(str(filePath, "filePath"), optFrontier(frontier)));
   ctx.handle("knowledge:recapStatus", (_m, filePath) => svc.recapStatus(str(filePath, "filePath")));
+  ctx.handle("knowledge:scene", (_m, filePath, req) => {
+    if (!req || typeof req !== "object") throw new Error("knowledge: request is required");
+    return svc.scene(str(filePath, "filePath"), {
+      chapterIndex: int(req.chapterIndex, "chapterIndex"),
+      paraId: typeof req.paraId === "string" ? req.paraId : undefined,
+      endParaId: typeof req.endParaId === "string" ? req.endParaId : undefined,
+      frontier: optFrontier(req.frontier),
+    });
+  });
+  ctx.handle("knowledge:mentions", (_m, filePath, entityId, frontier) =>
+    svc.mentions(str(filePath, "filePath"), str(entityId, "entityId"), optFrontier(frontier)));
   ctx.handle("knowledge:recapSeen", (_m, filePath, chapterIndex) => {
     svc.recapSeen(str(filePath, "filePath"), int(chapterIndex, "chapterIndex"));
   });

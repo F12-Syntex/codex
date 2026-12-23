@@ -20,8 +20,8 @@ import type {
   JobTicket, ModelInfo, Priority, PublicAISettings, StyleDictionary, UsageSummary, AIEvent, AIHealthStatus,
 } from "./ai/types";
 import type {
-  ApplyResult, EntityIndexItem, EntitySnapshot, Frontier, KnowledgeContext, KnowledgeContextRequest,
-  ReadingPosition, RecapStatus, SearchHit, WikiEdit, WikiSnapshot,
+  ApplyResult, EntityIndexItem, EntityMentions, EntitySnapshot, Frontier, KnowledgeContext, KnowledgeContextRequest,
+  ReadingPosition, RecapStatus, SceneRequest, SceneSnapshot, SearchHit, WikiEdit, WikiSnapshot,
 } from "./knowledge/types";
 import type {
   AnchorKind, BookAnchor, BookAnnotation, BookContentV2, ChapterId, Lexicon, LexiconEntry, NewBookAnnotation, ParaId, ParaRef,
@@ -120,6 +120,10 @@ export interface RpcMap extends LibraryRpcMap {
   "knowledge:recapStatus": (filePath: string) => RecapStatus;
   /** Additive (Phase 1): the recap up to `chapterIndex` was shown or dismissed. */
   "knowledge:recapSeen": (filePath: string, chapterIndex: number) => void;
+  /** Additive (v2): who, where and what is on the visible page. No AI call. */
+  "knowledge:scene": (filePath: string, req: SceneRequest) => SceneSnapshot;
+  /** Additive (v2): the chapters that name an entity, with a paragraph to jump to. */
+  "knowledge:mentions": (filePath: string, entityId: string, frontier?: Frontier) => EntityMentions;
 
   // ── WS-E: assistant ───────────────────────────────────────────────────────
   "assistant:threads": (filePath: string) => AssistantThread[];

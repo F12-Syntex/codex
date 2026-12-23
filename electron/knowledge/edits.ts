@@ -11,8 +11,8 @@ import type { SqlDb } from "../db/sql";
 import type { ApplyResult, WikiEdit } from "../shared/knowledge/types";
 import { gateAliases } from "./alias-gate";
 import {
-  addWikiRelationship, ensureBaselineVersion, mergeWikiEntries, TYPE_COLORS, uniqueEntryId, unmergeWikiEntries,
-  validateType, writeVersion, type EntryVersionRow, type WikiEntryRow,
+  addWikiRelationship, ensureBaselineVersion, mergeWikiEntries, syncRowToLatestVersion, tableExists, TYPE_COLORS, uniqueEntryId,
+  unmergeWikiEntries, validateType, writeVersion, type EntryVersionRow, type WikiEntryRow,
 } from "./store";
 
 interface EntrySnapshot {
@@ -23,6 +23,8 @@ interface EntrySnapshot {
   appearances: number[];
   versions: EntryVersionRow[];
   arcEntities: { arc_id: string; role: string }[];
+  /** Absent in snapshots taken before v2. */
+  notes?: Record<string, unknown>[];
 }
 
 type UndoRecord =
@@ -40,12 +42,18 @@ export function snapshotEntry(db: SqlDb, filePath: string, id: string): EntrySna
     appearances: db.all<{ chapter_index: number }>("SELECT chapter_index FROM wiki_appearances WHERE file_path = ? AND entry_id = ?", [filePath, id]).map((r) => r.chapter_index),
     versions: db.all<EntryVersionRow>("SELECT * FROM wiki_entry_versions WHERE file_path = ? AND entry_id = ?", [filePath, id]),
     arcEntities: db.all<{ arc_id: string; role: string }>("SELECT arc_id, role FROM wiki_arc_entities WHERE file_path = ? AND entry_id = ?", [filePath, id]),
+    notes: noteRows(db, filePath, id),
   };
+}
+
+function noteRows(db: SqlDb, filePath: string, id: string): Record<string, unknown>[] {
+  return tableExists(db, "wiki_entry_notes") ? db.all("SELECT * FROM wiki_entry_notes WHERE file_path = ? AND entry_id = ?", [filePath, id]) : [];
 }
 
 /** Put an entry back exactly as snapshotted (replacing whatever is there now). */
 export function restoreEntry(db: SqlDb, filePath: string, s: EntrySnapshot): void {
   const e = s.entry;
+  const notes = s.notes ?? noteRows(db, filePath, e.id);
   db.run("DELETE FROM wiki_entry_versions WHERE file_path = ? AND entry_id = ?", [filePath, e.id]);
   db.run("DELETE FROM wiki_entries WHERE file_path = ? AND id = ?", [filePath, e.id]); // cascades
   db.run(
@@ -61,6 +69,7 @@ export function restoreEntry(db: SqlDb, filePath: string, s: EntrySnapshot): voi
   };
   for (const a of s.aliases) insertRow("wiki_aliases", a);
   for (const d of s.details) insertRow("wiki_details", d);
+  for (const n of notes) insertRow("wiki_entry_notes", n);
   for (const r of s.relationships) {
     const other = r.source_id === e.id ? r.target_id : r.source_id;
     if (db.get("SELECT 1 FROM wiki_entries WHERE file_path = ? AND id = ?", [filePath, other as string])) insertRow("wiki_relationships", r);
@@ -75,17 +84,6 @@ export function restoreEntry(db: SqlDb, filePath: string, s: EntrySnapshot): voi
 }
 
 class EditError extends Error {}
-
-/** Make the entries row reflect its latest version (versions are the source of truth). */
-function syncRowToLatestVersion(db: SqlDb, filePath: string, id: string): void {
-  const v = db.get<EntryVersionRow>(
-    "SELECT * FROM wiki_entry_versions WHERE file_path = ? AND entry_id = ? ORDER BY chapter_index DESC LIMIT 1",
-    [filePath, id],
-  );
-  if (v) {
-    db.run("UPDATE wiki_entries SET short_description = ?, status = ?, significance = ? WHERE file_path = ? AND id = ?", [v.short_description, v.status, v.significance, filePath, id]);
-  }
-}
 
 function applyOne(db: SqlDb, filePath: string, edit: WikiEdit): { undo: UndoRecord; chapters: number[]; mergeLogId?: number } {
   const getEntry = (id: string) => db.get<WikiEntryRow>("SELECT * FROM wiki_entries WHERE file_path = ? AND id = ?", [filePath, id]);
