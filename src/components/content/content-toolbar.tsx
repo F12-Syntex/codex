@@ -81,7 +81,7 @@ const sortOptions: { field: SortField; label: string }[] = [
   { field: "format", label: "Format" },
 ];
 
-const formatOptions: FormatFilter[] = ["all", "EPUB", "PDF", "CBZ", "CBR", "MOBI"];
+const formatOptions: FormatFilter[] = ["all", "EPUB", "PDF", "MOBI", "AZW3", "FB2", "TXT", "HTML", "CBZ", "CBR"];
 
 export function ContentToolbar({
   viewMode,

@@ -20,9 +20,10 @@ import {
   ResizableHandle,
 } from "@/components/ui/resizable";
 import { SHORTCUT_REGISTRY, parseKeys, matchesShortcut, shouldIgnoreShortcut } from "@/lib/shortcuts";
-import { groupByView, libraryItemToMockItem, type LibraryData, type MockItem } from "@/lib/mock-data";
+import { groupByView, type LibraryData, type MockItem } from "@/lib/mock-data";
 import { DEFAULT_THEME, FONT_FAMILY_CSS, type ThemeConfig } from "@/lib/theme";
 import { BookDetailsModal } from "@/components/content/book-details-modal";
+import { DropOverlay, ImportNotice, useImport } from "@/components/content/import-drop";
 import { SeriesReviewModal } from "@/components/content/series-review-modal";
 import { hasRpc, rpc } from "@/lib/ai/rpc";
 import { useLibraryOverview, useLibraryTagRun } from "@/lib/library/useLibraryAI";
@@ -84,6 +85,7 @@ export default function Home() {
       setBookData(groupByView(books));
       setComicData(groupByView(comics));
     });
+    if (hasRpc()) rpc("library:progress").then(setReadingProgress).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -97,7 +99,7 @@ export default function Home() {
 
   // ── Load settings from database on mount ──────────
 
-  // Only the theme and reading progress are needed here: never pull every setting (AI blobs
+  // Only the theme is needed here (reading progress comes with the library): never pull every setting (AI blobs
   // included) over IPC at start-up (AI_AUDIT §7 #5).
   useEffect(() => {
     const api = window.electronAPI;
@@ -108,40 +110,6 @@ export default function Home() {
         const saved = JSON.parse(raw) as Partial<ThemeConfig>;
         setTheme((prev) => ({ ...prev, ...saved }));
       } catch { /* ignore invalid JSON */ }
-    });
-    if (hasRpc()) {
-      rpc("library:progress").then(setReadingProgress).catch(() => {});
-    }
-  }, []);
-
-  // ── Auto-scan on launch ───────────────────────────
-
-  useEffect(() => {
-    if (!window.electronAPI?.getSetting || !window.electronAPI?.scanFolder) return;
-    Promise.all([
-      window.electronAPI.getSetting("autoScan"),
-      window.electronAPI.getSetting("libraryPath"),
-    ]).then(([autoScan, libraryPath]) => {
-      if (autoScan === "true" && libraryPath) {
-        // Scan both sections
-        Promise.all([
-          window.electronAPI.scanFolder(libraryPath, "books", "bookshelf"),
-          window.electronAPI.scanFolder(libraryPath, "comic", "series"),
-        ]).then(([newBooks, newComics]) => {
-          if (newBooks?.length) {
-            setBookData((prev) => {
-              const items = newBooks.map(libraryItemToMockItem);
-              return { ...prev, bookshelf: [...(prev.bookshelf ?? []), ...items] };
-            });
-          }
-          if (newComics?.length) {
-            setComicData((prev) => {
-              const items = newComics.map(libraryItemToMockItem);
-              return { ...prev, series: [...(prev.series ?? []), ...items] };
-            });
-          }
-        });
-      }
     });
   }, []);
 
@@ -297,32 +265,15 @@ export default function Home() {
     });
   }, []);
 
-  /** Import files via Electron file dialog */
+  // Imports land on the shelf in view (comics always go to Comics). The library reloads itself
+  // through `onLibraryChanged` once files are in.
+  const shelf = PAGE_VIEWS.has(activeView) ? (activeSection === "books" ? "bookshelf" : "series") : activeView;
+  const importer = useImport({ section: activeSection, view: shelf });
+  const { choose } = importer;
   const handleImport = useCallback(async () => {
-    if (!window.electronAPI?.importFiles) return;
-    if (PAGE_VIEWS.has(activeView)) return;
-    const defaultView = activeView;
-    const items = await window.electronAPI.importFiles(activeSection, defaultView);
-    if (!items || items.length === 0) return;
-    const mockItems = items.map(libraryItemToMockItem);
-    const setter = activeSection === "books" ? setBookData : setComicData;
-    setter((prev) => ({
-      ...prev,
-      [activeView]: [...(prev[activeView] ?? []), ...mockItems],
-    }));
-  }, [activeSection, activeView]);
-
-  /** Import items from folder scan (called from Settings) */
-  const handleImportItems = useCallback((items: LibraryItem[]) => {
-    if (items.length === 0) return;
-    const mockItems = items.map(libraryItemToMockItem);
-    const setter = activeSection === "books" ? setBookData : setComicData;
-    const defaultView = activeSection === "books" ? "bookshelf" : "series";
-    setter((prev) => ({
-      ...prev,
-      [defaultView]: [...(prev[defaultView] ?? []), ...mockItems],
-    }));
-  }, [activeSection]);
+    if (PAGE_VIEWS.has(activeView) || !hasRpc()) return;
+    await choose();
+  }, [activeView, choose]);
 
   useEffect(() => {
     const parsed = SHORTCUT_REGISTRY.map((s) => ({
@@ -604,7 +555,7 @@ export default function Home() {
               <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
                 <div className="flex h-full min-h-0 flex-col">
                   {activeView === "settings" ? (
-                    <SettingsPage onImportItems={handleImportItems} onLibraryCleared={refreshLibrary} activeSection={activeSection} theme={theme} onThemeChange={handleThemeChange} />
+                    <SettingsPage onLibraryCleared={refreshLibrary} theme={theme} onThemeChange={handleThemeChange} />
                   ) : activeView === "changelog" ? (
                     <ChangelogPage />
                   ) : activeView === "installer" ? (
@@ -671,6 +622,8 @@ export default function Home() {
             </div>
           </ResizablePanel>
         </ResizablePanelGroup>
+        <DropOverlay onDrop={importer.add} target={viewLabelMap[shelf]} />
+        <ImportNotice notice={importer.notice} />
         <SearchOverlay
           open={searchOpen}
           onClose={() => setSearchOpen(false)}

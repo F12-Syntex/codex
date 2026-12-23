@@ -3,6 +3,7 @@ import path from "path";
 import { app } from "electron";
 import { wrapBetterSqlite, type SqlDb } from "./db/sql";
 import { runMigrations } from "./db/migrate";
+import { applyPendingRestore } from "./library/files/backup";
 import * as wiki from "./knowledge/store";
 import type {
   WikiEntryRow, WikiDetailRow, WikiAliasRow, WikiRelationshipRow, WikiChapterSummaryRow,
@@ -34,8 +35,22 @@ export function getDb(): SqlDb {
   return sqlDb;
 }
 
+/** Open another database file (a backup) behind the same interface. */
+export function openDatabaseFile(file: string): SqlDb {
+  return wrapBetterSqlite(new Database(file, { fileMustExist: true }));
+}
+
 export function initDatabase(): void {
   const dbPath = path.join(app.getPath("userData"), "codex.db");
+  // "Replace my library" from a backup finishes here, while nothing has the file open.
+  try {
+    applyPendingRestore(app.getPath("userData"), (file) => {
+      const old = new Database(file);
+      try { old.pragma("wal_checkpoint(TRUNCATE)"); } finally { old.close(); }
+    });
+  } catch (err) {
+    console.error("[db] could not finish restoring the backup", err);
+  }
   db = new Database(dbPath);
 
   // Enable WAL mode for better concurrent read performance
