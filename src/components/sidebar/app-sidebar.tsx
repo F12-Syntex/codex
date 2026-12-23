@@ -17,6 +17,7 @@ import {
   Settings,
   Gift,
   Download,
+  ChartColumn,
 } from "lucide-react";
 import { useState, useEffect, useId } from "react";
 import { motion, useReducedMotion } from "motion/react";
@@ -45,6 +46,7 @@ export type NavView =
   /** A collection; which one is `activeCollectionId`. */
   | "collection"
   | "settings"
+  | "stats"
   | "changelog"
   | "installer";
 
@@ -84,6 +86,7 @@ export const sectionNavItems: Record<Section, { id: NavView; label: string; icon
 };
 
 const bottomNavItems = [
+  { id: "stats" as const, label: "Stats", icon: ChartColumn },
   { id: "changelog" as const, label: "What's New", icon: Gift },
   { id: "settings" as const, label: "Settings", icon: Settings },
 ];

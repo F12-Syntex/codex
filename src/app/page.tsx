@@ -11,6 +11,7 @@ import { Dock, type DockModal } from "@/components/dock";
 import { SearchOverlay } from "@/components/search-overlay";
 import { SettingsPage } from "@/components/pages/settings-page";
 import { ChangelogPage } from "@/components/pages/changelog-page";
+import { StatsPage } from "@/components/pages/stats-page";
 import { InstallerPage } from "@/components/pages/installer-page";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { InkCanvas } from "@/components/ui/ink-canvas";
@@ -54,6 +55,7 @@ const viewLabelMap: Record<NavView, string> = {
   series: "Series",
   completed: "Finished",
   settings: "Settings",
+  stats: "Stats",
   changelog: "What's New",
   installer: "Discover",
 };
@@ -63,7 +65,7 @@ const countBooks = (n: number) => `${n} ${n === 1 ? "book" : "books"}`;
 const noopSubscribe = () => () => {};
 
 /** Full-page views that are not a library shelf (no import / filter there). */
-const PAGE_VIEWS = new Set<NavView>(["settings", "changelog", "installer"]);
+const PAGE_VIEWS = new Set<NavView>(["settings", "stats", "changelog", "installer"]);
 
 export default function Home() {
   const [activeSection, setActiveSection] = useState<Section>("books");
@@ -638,6 +640,8 @@ export default function Home() {
                 <div className="flex h-full min-h-0 flex-col">
                   {activeView === "settings" ? (
                     <SettingsPage onImportItems={handleImportItems} onLibraryCleared={refreshLibrary} activeSection={activeSection} theme={theme} onThemeChange={handleThemeChange} />
+                  ) : activeView === "stats" ? (
+                    <StatsPage items={libraryItems} onOpenItem={handleOpenItem} />
                   ) : activeView === "changelog" ? (
                     <ChangelogPage />
                   ) : activeView === "installer" ? (

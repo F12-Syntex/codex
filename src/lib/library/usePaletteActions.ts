@@ -7,7 +7,7 @@
 
 import * as React from "react";
 import {
-  ArrowRightLeft, BookOpen, Dices, Download, Folder, FolderOpen, FolderSearch, House, Info, Keyboard, LayoutGrid, Library, List, Moon, PanelLeft, Plus, Quote,
+  ArrowRightLeft, BookOpen, ChartColumn, Dices, Download, Folder, FolderOpen, FolderSearch, House, Info, Keyboard, LayoutGrid, Library, List, Moon, PanelLeft, Plus, Quote,
   Settings, Sun, SunDim,
 } from "lucide-react";
 import { sectionNavItems, type NavView, type Section } from "@/components/sidebar/app-sidebar";
@@ -124,6 +124,7 @@ export function usePaletteActions(deps: PaletteDeps): { actions: PaletteAction[]
         run: () => d().goTo(s, n.id),
       }))),
       { id: "go:settings", title: "Settings", group: "Go to", icon: Settings, keywords: "preferences options open", active: view === "settings", suggested: true, run: () => d().goTo(d().section, "settings") },
+      { id: "go:stats", title: "Reading stats", group: "Go to", icon: ChartColumn, keywords: "time streak goal year review minutes", active: view === "stats", run: () => d().goTo(d().section, "stats") },
       { id: "go:changelog", title: "What’s New", group: "Go to", icon: Info, keywords: "changelog release notes", active: view === "changelog", run: () => d().goTo(d().section, "changelog") },
 
       { id: "view:grid", title: "Grid view", group: "Appearance", icon: LayoutGrid, keywords: "covers layout", shortcut: keysOf("grid-view"), active: viewMode === "grid", run: () => d().setViewMode("grid") },

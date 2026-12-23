@@ -47,6 +47,7 @@ import { AutoTurnControl } from "./AutoTurnControl";
 import { useNavHistory } from "../hooks/useNavHistory";
 import { useBookNavigation, type JumpExtra } from "../hooks/useBookNavigation";
 import { NavigationLayer } from "./navigate/NavigationLayer";
+import { useReadingClock } from "../hooks/useReadingClock";
 import { ReaderHeader } from "./ReaderHeader";
 import { FOOTER_HEIGHT, ReaderFooter } from "./ReaderFooter";
 import { TOCSidebar } from "./TOCSidebar";
@@ -526,6 +527,16 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
     return () => { if (recordPageRef.current) clearTimeout(recordPageRef.current); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentChapter, currentPage, filePath, book]);
+
+  // Reading time per day, for the Stats page
+  useReadingClock({
+    filePath,
+    title,
+    ready: !!book,
+    page: `${currentChapter}:${currentPage}`,
+    listening: tts.state.status === "playing",
+    activity: speedReaderActive ? `${srChunkParaIndex}:${srChunkOffset}:${srChunkText}` : "",
+  });
 
   // Spoiler safety: report the position as you read (reading_state → frontier). A chapter is
   // finished on its last page, or when 90% of a long chapter's pages were viewed.
