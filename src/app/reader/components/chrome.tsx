@@ -129,5 +129,7 @@ export function PillDivider({ className }: { className?: string }) {
 export const PAPER_SWATCHES = [
   { id: "light", label: "White", paper: "#fafafa", ink: "#1a1a1a" },
   { id: "sepia", label: "Sepia", paper: "#f4ecd8", ink: "#5b4636" },
+  { id: "sage", label: "Sage", paper: "#dfe5da", ink: "#2f3a31" },
+  { id: "dusk", label: "Dusk", paper: "#221c16", ink: "#dccbb0" },
   { id: "dark", label: "Night", paper: "#1c1c1e", ink: "rgba(255,255,255,0.85)" },
 ] as const;

@@ -18,11 +18,15 @@ export function emitLibraryChanged(): void {
   if (typeof window !== "undefined") window.dispatchEvent(new Event(CHANGED));
 }
 
-/** Subscribe to local library-AI changes; returns an unsubscriber. */
+/** Subscribe to local library-AI changes, and to books changed by an import, a restore or a merge; returns an unsubscriber. */
 export function onLibraryChanged(fn: () => void): () => void {
   if (typeof window === "undefined") return () => {};
   window.addEventListener(CHANGED, fn);
-  return () => window.removeEventListener(CHANGED, fn);
+  const off = window.electronAPI?.onLibraryChanged?.(fn);
+  return () => {
+    window.removeEventListener(CHANGED, fn);
+    off?.();
+  };
 }
 
 async function changed<T>(p: Promise<T>): Promise<T> {

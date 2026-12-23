@@ -130,7 +130,7 @@ test("migration v2 is a no-op without a settings table", async () => {
   const db = await openSqlJsDb();
   const report = runMigrations(db, [{ area: "assistant", migrations: assistantMigrations }], () => {});
   assert.deepEqual(report.errors, []);
-  assert.equal(report.applied.length, 2);
+  assert.equal(report.applied.length, assistantMigrations.length);
 });
 
 test("legacy sim branches are anchored to ParaIds on first listing; segments are sanitised", async () => {

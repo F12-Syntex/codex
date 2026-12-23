@@ -126,6 +126,7 @@ export function SpeedReaderView({
       currentChunk.wordCount > 0
         ? Math.round((currentChunk.wordCount / duration) * 60000)
         : targetWpm;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the pace depends on refs that only advance with the timer below
     setEffectiveWpm(actualWpm);
 
     timerRef.current = setTimeout(() => {

@@ -3,6 +3,7 @@ import path from "path";
 import { app } from "electron";
 import { wrapBetterSqlite, type SqlDb } from "./db/sql";
 import { runMigrations } from "./db/migrate";
+import { applyPendingRestore } from "./library/files/backup";
 import * as wiki from "./knowledge/store";
 import type {
   WikiEntryRow, WikiDetailRow, WikiAliasRow, WikiRelationshipRow, WikiChapterSummaryRow,
@@ -34,8 +35,22 @@ export function getDb(): SqlDb {
   return sqlDb;
 }
 
+/** Open another database file (a backup) behind the same interface. */
+export function openDatabaseFile(file: string): SqlDb {
+  return wrapBetterSqlite(new Database(file, { fileMustExist: true }));
+}
+
 export function initDatabase(): void {
   const dbPath = path.join(app.getPath("userData"), "codex.db");
+  // "Replace my library" from a backup finishes here, while nothing has the file open.
+  try {
+    applyPendingRestore(app.getPath("userData"), (file) => {
+      const old = new Database(file);
+      try { old.pragma("wal_checkpoint(TRUNCATE)"); } finally { old.close(); }
+    });
+  } catch (err) {
+    console.error("[db] could not finish restoring the backup", err);
+  }
   db = new Database(dbPath);
 
   // Enable WAL mode for better concurrent read performance
@@ -327,45 +342,19 @@ export function addItem(item: Omit<LibraryItem, "id" | "addedAt">): number {
   return Number(result.lastInsertRowid);
 }
 
-export function addItems(items: Omit<LibraryItem, "id" | "addedAt">[]): LibraryItem[] {
-  const insert = db.prepare(`
-    INSERT OR IGNORE INTO items (title, author, cover, gradient, format, filePath, size, section, view)
-    VALUES (@title, @author, @cover, @gradient, @format, @filePath, @size, @section, @view)
-  `);
-
-  const insertMany = db.transaction((rows: Omit<LibraryItem, "id" | "addedAt">[]) => {
-    const inserted: LibraryItem[] = [];
-    for (const row of rows) {
-      const result = insert.run(row);
-      if (result.changes > 0) {
-        const id = Number(result.lastInsertRowid);
-        inserted.push({ ...row, id, addedAt: new Date().toISOString() });
-      }
-    }
-    return inserted;
-  });
-
-  return insertMany(items);
-}
-
 export function deleteItem(id: number): void {
   // Record the file path as excluded so auto-scan won't re-add it
   const item = db.prepare("SELECT filePath FROM items WHERE id = ?").get(id) as { filePath: string } | undefined;
   if (item) {
     db.prepare("INSERT OR IGNORE INTO excluded_paths (filePath) VALUES (?)").run(item.filePath);
     // Drop the book's library-AI rows (tags, series, AI results) — mirrors LibraryStore.forget.
-    for (const t of ["item_tags", "item_series", "item_series_dismissed", "item_ai"]) {
+    for (const t of ["item_tags", "item_series", "item_series_dismissed", "item_ai", "item_reading", "item_shelf", "collection_items"]) {
       try {
         db.prepare(`DELETE FROM ${t} WHERE file_path = ?`).run(item.filePath);
       } catch { /* table not created yet (library migrations not run) */ }
     }
   }
   db.prepare("DELETE FROM items WHERE id = ?").run(id);
-}
-
-export function getExcludedPaths(): Set<string> {
-  const rows = db.prepare("SELECT filePath FROM excluded_paths").all() as { filePath: string }[];
-  return new Set(rows.map((r) => r.filePath));
 }
 
 export function removeExcludedPath(filePath: string): void {

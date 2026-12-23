@@ -94,4 +94,43 @@ export const assistantMigrations: Migration[] = [
       importLegacyChats(db, { onError: (filePath, err) => console.error(`[assistant] legacy chat import failed for ${filePath}`, err) });
     },
   },
+  {
+    // Chapter check-in: missed questions kept for later (SM-2 columns as in vocab_items) and the
+    // latest score per chapter.
+    version: 3,
+    name: "chapter check-in cards and results",
+    up: `
+      CREATE TABLE IF NOT EXISTS quiz_cards (
+        id INTEGER PRIMARY KEY,
+        file_path TEXT NOT NULL,
+        chapter_id TEXT NOT NULL,
+        para_id TEXT NOT NULL,
+        chapter_index INTEGER NOT NULL,
+        question_id TEXT NOT NULL,
+        question TEXT NOT NULL,
+        options TEXT NOT NULL,
+        answer INTEGER NOT NULL,
+        explanation TEXT NOT NULL,
+        snippet TEXT NOT NULL DEFAULT '',
+        created_at INTEGER NOT NULL,
+        due_at INTEGER NOT NULL,
+        interval_days REAL NOT NULL DEFAULT 0,
+        ease REAL NOT NULL DEFAULT 2.5,
+        reps INTEGER NOT NULL DEFAULT 0,
+        lapses INTEGER NOT NULL DEFAULT 0,
+        UNIQUE (file_path, question_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_quiz_cards_due ON quiz_cards(file_path, due_at);
+
+      CREATE TABLE IF NOT EXISTS quiz_results (
+        file_path TEXT NOT NULL,
+        chapter_id TEXT NOT NULL,
+        chapter_index INTEGER NOT NULL,
+        score INTEGER NOT NULL,
+        total INTEGER NOT NULL,
+        taken_at INTEGER NOT NULL,
+        PRIMARY KEY (file_path, chapter_id)
+      );
+    `,
+  },
 ];

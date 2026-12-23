@@ -2,7 +2,8 @@
  * The AI job scheduler (owner: WS-A). One per app, in main. AI_AUDIT §4.4.3.
  *
  * - Priorities: Interactive < Visible < Prefetch < Background (lower runs first), FIFO within one.
- * - Concurrency: at most `concurrency` jobs run; `reservedInteractive` of those slots are only
+ * - Concurrency: at most `concurrency` jobs run and as many requests are in flight. A job's first
+ *   request uses its own slot; more at once only use slots no queued job can take; `reservedInteractive` of those slots are only
  *   ever used by Interactive jobs, so a bulk run can never starve the user.
  * - Per-task caps (`TaskDefinition.maxConcurrency`) and lanes (`TaskDefinition.lane`: one running
  *   job per lane, e.g. `knowledge:<filePath>`).
@@ -468,10 +469,54 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     return Math.max(0, Math.min(reservedWanted, concurrency - 1));
   }
 
-  function runningNonInteractive(): number {
+  /** Requests in flight per running job, and those waiting for a slot. */
+  const inFlight = new Map<Job, number>();
+  let waiting: { job: Job; grant: () => void }[] = [];
+
+  /** Slots in use: one per running job, plus every request beyond a job's first. */
+  function slotsUsed(which: (j: Job) => boolean = () => true): number {
     let n = 0;
-    for (const j of running) if (j.priority !== Priority.Interactive) n++;
+    for (const j of running) if (which(j)) n += Math.max(1, inFlight.get(j) ?? 0);
     return n;
+  }
+  const notInteractive = (j: Job) => j.priority !== Priority.Interactive;
+
+  function canRequest(job: Job): boolean {
+    if ((inFlight.get(job) ?? 0) === 0) return true;
+    return slotsUsed() < concurrency && (!notInteractive(job) || slotsUsed(notInteractive) < concurrency - reserved());
+  }
+
+  function grantRequests() {
+    for (const w of [...waiting]) if (canRequest(w.job)) w.grant();
+  }
+
+  /** Takes a request slot and returns its release, or a promise of it when none is free. */
+  function requestSlot(job: Job, signal: AbortSignal): (() => void) | Promise<() => void> {
+    const take = () => {
+      inFlight.set(job, (inFlight.get(job) ?? 0) + 1);
+      return () => {
+        const n = (inFlight.get(job) ?? 1) - 1;
+        if (n > 0) inFlight.set(job, n);
+        else inFlight.delete(job);
+        // The job's own next request first, then queued jobs, then other extra requests.
+        if (n <= 0) waiting.find((w) => w.job === job)?.grant();
+        pump();
+      };
+    };
+    if (canRequest(job)) return take();
+    return new Promise((resolve, reject) => {
+      const leave = () => {
+        waiting = waiting.filter((w) => w !== entry);
+        signal.removeEventListener("abort", onAbort);
+      };
+      const onAbort = () => {
+        leave();
+        reject(cancelledError());
+      };
+      const entry = { job, grant: () => { leave(); resolve(take()); } };
+      waiting.push(entry);
+      signal.addEventListener("abort", onAbort, { once: true });
+    });
   }
 
   function scheduleWake(at: number) {
@@ -496,9 +541,9 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       scheduleWake(pausedUntil);
       return;
     }
-    while (running.size < concurrency && queued.length) {
+    while (queued.length && slotsUsed() < concurrency) {
       const nonInteractiveCap = concurrency - reserved();
-      let nonInteractive = runningNonInteractive();
+      const nonInteractive = slotsUsed(notInteractive);
       let picked: Job | null = null;
       for (const job of queued) {
         if (job.priority !== Priority.Interactive && nonInteractive >= nonInteractiveCap) continue;
@@ -509,9 +554,9 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
         break;
       }
       if (!picked) break;
-      if (picked.priority !== Priority.Interactive) nonInteractive++;
       start(picked);
     }
+    grantRequests();
   }
 
   function start(job: Job) {
@@ -610,9 +655,12 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
         if (breaker) throw new AIError(breaker.code, breaker.message, { retryable: false });
         const blocked = opts.guard?.({ task: job.task, scope: job.spec.scope });
         if (blocked) throw blocked;
-        await opts.limiter.acquire(signal);
-        job.attempts++;
+        // Held until the outcome is dealt with: a 429 must pause the limiter before the slot is reused.
+        const slot = requestSlot(job, signal);
+        const releaseSlot = typeof slot === "function" ? slot : await slot;
         try {
+          await opts.limiter.acquire(signal);
+          job.attempts++;
           const c = await opts.client.complete({
             temperature: def.temperature,
             maxTokens: def.maxTokens,
@@ -657,6 +705,8 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
             continue;
           }
           throw err;
+        } finally {
+          releaseSlot();
         }
       }
     };

@@ -154,8 +154,55 @@ function createSearchTables(db: SqlDb): void {
   `);
 }
 
+/**
+ * v4 (additive; no existing row is rewritten except alias chapters that were never recorded):
+ * - details know the paragraph that supports them and whether their quote is really in the book;
+ * - description parts, main-character stats and arc status keep their history per chapter, so a
+ *   read at any frontier shows what was true there;
+ * - chapters are split into scenes anchored to paragraphs.
+ */
+const KNOWLEDGE_V4 = `
+  ALTER TABLE wiki_details ADD COLUMN para_id TEXT;
+  ALTER TABLE wiki_details ADD COLUMN para_ord INTEGER;
+  ALTER TABLE wiki_details ADD COLUMN source_ok INTEGER;
+  CREATE TABLE wiki_entry_notes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    file_path TEXT NOT NULL, entry_id TEXT NOT NULL, chapter_index INTEGER NOT NULL, text TEXT NOT NULL,
+    FOREIGN KEY (file_path, entry_id) REFERENCES wiki_entries(file_path, id) ON DELETE CASCADE
+  );
+  CREATE INDEX idx_entry_notes ON wiki_entry_notes(file_path, entry_id, chapter_index);
+  CREATE TABLE wiki_mc_stat_history (
+    file_path TEXT NOT NULL, stat_key TEXT NOT NULL, chapter_index INTEGER NOT NULL,
+    category TEXT NOT NULL, display_name TEXT NOT NULL, value TEXT, is_active INTEGER NOT NULL,
+    PRIMARY KEY (file_path, stat_key, chapter_index)
+  );
+  CREATE TABLE wiki_arc_status (
+    file_path TEXT NOT NULL, arc_id TEXT NOT NULL, chapter_index INTEGER NOT NULL, status TEXT NOT NULL,
+    PRIMARY KEY (file_path, arc_id, chapter_index),
+    FOREIGN KEY (file_path, arc_id) REFERENCES wiki_arcs(file_path, id) ON DELETE CASCADE
+  );
+  CREATE TABLE wiki_scenes (
+    file_path TEXT NOT NULL, chapter_index INTEGER NOT NULL, seq INTEGER NOT NULL,
+    title TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', location TEXT, location_id TEXT,
+    time_label TEXT, mood TEXT, start_para TEXT NOT NULL, start_ord INTEGER NOT NULL,
+    PRIMARY KEY (file_path, chapter_index, seq)
+  );
+  UPDATE wiki_aliases SET first_chapter = (
+    SELECT e.first_appearance FROM wiki_entries e WHERE e.file_path = wiki_aliases.file_path AND e.id = wiki_aliases.entry_id
+  ) WHERE first_chapter IS NULL;
+`;
+
 export const knowledgeMigrations: Migration[] = [
   { version: 1, name: "wiki base tables (if missing)", up: WIKI_BASE },
   { version: 2, name: "reading_state, entry versions, alias first_chapter, runs, edit log", up: KNOWLEDGE_V2 },
   { version: 3, name: "book full-text index", up: createSearchTables },
+  { version: 4, name: "paragraph anchors, scenes, and history for descriptions, stats and arcs", up: KNOWLEDGE_V4 },
+  // A description part that came from a merged entry stays hidden until the merge is revealed. Its
+  // own chapter is kept, so clearing or re-running that chapter still finds it.
+  { version: 5, name: "description parts hidden until a merge is revealed", up: "ALTER TABLE wiki_entry_notes ADD COLUMN revealed_chapter INTEGER;" },
+  // The same for the merged entry's details and relationships.
+  {
+    version: 6, name: "details and relationships hidden until a merge is revealed",
+    up: "ALTER TABLE wiki_details ADD COLUMN revealed_chapter INTEGER; ALTER TABLE wiki_relationships ADD COLUMN revealed_chapter INTEGER;",
+  },
 ];

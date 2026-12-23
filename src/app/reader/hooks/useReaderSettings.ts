@@ -34,6 +34,7 @@ export function useReaderSettings() {
   // Load settings on mount
   useEffect(() => {
     const stored = loadFromStorage();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the page is prerendered, so storage can only be read after mount
     setSettings(stored);
     setIsLoaded(true);
   }, []);

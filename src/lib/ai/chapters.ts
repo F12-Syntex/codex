@@ -96,9 +96,14 @@ export function useBookAIPrefs(filePath: string | null | undefined): BookAIPrefs
     const off = onPrefs((fp, p) => {
       if (fp === filePath) setState(p);
     });
+    // The choices for every book may have changed under this one.
+    const offSettings = onAIEvent("settings", () => {
+      chaptersRpc.getPrefs(filePath).then((p) => alive && setState(p), () => {});
+    });
     return () => {
       alive = false;
       off();
+      offSettings();
     };
   }, [filePath, setState]);
 

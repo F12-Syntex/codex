@@ -32,12 +32,14 @@ import type { KnowledgeReader } from "../shared/knowledge/types";
 import type {
   BookContentV2, ChapterId, FormatEntry, FormatLayer, ParaId, RewriteLayer, RewriteMode, SourceChapter,
 } from "../shared/pipeline/types";
+import { REWRITE_MODES } from "../shared/pipeline/reading-modes";
 import type { ArtifactMeta, SqlArtifactStore, SqlPrefsStore } from "./artifacts";
 import { buildStyleContext, type SqlStyleStore } from "./style";
 import { formatRenamedTitle, isStructuralTitle, needsTitle, TITLE_BATCH_MAX, TITLE_PREVIEW_CHARS } from "./prompts/title";
 import { DEFAULT_COMMENT_PERSONA, COMMENTS_MAX_PER_CHAPTER } from "./prompts/comments";
 import { hashOf } from "./prompts/util";
 import { REWRITE_TASK_VERSION, type RewriteInput, type RewriteOutput } from "./tasks/condense";
+import { gameParaIds, gameProfile, type GameProfile } from "../shared/pipeline/game";
 import { FORMAT_TASK_VERSION, type FormatInput, type FormatOutput } from "./tasks/format";
 import { TITLE_TASK_VERSION, type TitleInput, type TitleOutput } from "./tasks/title";
 import { COMMENTS_TASK_VERSION, type CommentsInput, type CommentsOutput } from "./tasks/comments";
@@ -350,7 +352,7 @@ export class ChapterOrchestrator {
         if (!this.eligible(ch, k)) continue;
         totals[k].total++;
         if (k === "rewrite" && prefs.rewrite === "off") {
-          if (this.validRewrite(ch, "concise", idx) || this.validRewrite(ch, "polish", idx)) totals[k].ready++;
+          if (REWRITE_MODES.some((m) => this.validRewrite(ch, m, idx))) totals[k].ready++;
         } else if (this.artifactState(ch, k, prefs, idx) === "ready") {
           totals[k].ready++;
         }
@@ -621,7 +623,9 @@ export class ChapterOrchestrator {
       book: this.bookTitle(e.filePath),
       sourceHash: ch.sourceHash,
       paras: ch.paras.map((p) => ({ id: p.id, kind: p.kind, text: p.text, html: p.html })),
+      game: await this.gameProfile(e.filePath),
     };
+    if (e.aborted) return "cancelled";
     const r = await this.submit<RewriteInput, RewriteOutput>([e], "chapter.condense", input, ch);
     const out = this.settle([e], r);
     if (typeof out === "string") return out;
@@ -651,6 +655,14 @@ export class ChapterOrchestrator {
     } catch { /* speakers are a hint; formatting works without them */ }
     for (const [name, c] of Object.entries(cls)) if (!out.has(name)) out.set(name, { name, class: c });
     return [...out.values()].slice(0, 40);
+  }
+
+  private async gameProfile(filePath: string): Promise<GameProfile | null> {
+    try {
+      return gameProfile((await this.deps.books.getBook(filePath)).chapters);
+    } catch {
+      return null; // the whole chapter goes to the AI, as before
+    }
   }
 
   private async runFormat(e: Entry, ch: SourceChapter): Promise<Outcome> {
@@ -685,16 +697,24 @@ export class ChapterOrchestrator {
       baseHash = rewrite.artifactHash;
     }
 
+    // Game elements the reader lays out by itself (`shared/pipeline/game.ts`) need no AI.
+    const onPage = ch.paras.map((p) => {
+      const r = rewrite?.paras[p.id];
+      const hidden = !!rewrite && (!r || "dropped" in r);
+      return { id: p.id, kind: p.kind, hidden, html: r && "html" in r ? r.html : p.html };
+    });
+    const cards = gameParaIds(onPage, await this.gameProfile(e.filePath));
+    if (e.aborted) return "cancelled";
     const paras: FormatInput["paras"] = [];
-    for (const p of ch.paras) {
-      if (p.kind === "image" || p.kind === "rule" || p.html.includes("data:image/")) continue;
-      if (rewrite) {
-        const r = rewrite.paras[p.id];
-        if (!r || "dropped" in r) continue;
-        paras.push({ id: p.id, html: r.html });
-      } else {
-        paras.push({ id: p.id, html: p.html });
+    let gap = false;
+    for (const p of onPage) {
+      if (p.hidden) continue;
+      if (p.kind === "image" || p.kind === "rule" || p.html.includes("data:image/") || cards.has(p.id)) {
+        gap = true;
+        continue;
       }
+      paras.push(gap ? { id: p.id, html: p.html, gap } : { id: p.id, html: p.html });
+      gap = false;
     }
     const dict = this.deps.style.get(e.filePath, this.bookTitle(e.filePath));
     const input: FormatInput = {
@@ -803,7 +823,7 @@ export class ChapterOrchestrator {
   // ── Clear ────────────────────────────────────────────────────────────────
 
   /** Per chapter and per kind ("all" = every artifact kind). Cancels matching in-flight work first. */
-  clear(filePath: string, kind: ChapterKind | "all" | "recap", chapterIndex?: number): number {
+  clear(filePath: string, kind: ChapterKind | "all" | "recap" | "voice", chapterIndex?: number): number {
     for (const e of [...this.inflight.values()]) {
       if (e.filePath !== filePath) continue;
       if (kind !== "all" && e.kind !== kind) continue;
@@ -1087,7 +1107,7 @@ export class ChapterOrchestrator {
       const paras = { ...art.data.paras };
       for (const [id, html] of Object.entries(u.paras)) {
         if (!paras[id] || !("html" in paras[id])) continue;
-        paras[id] = { html };
+        paras[id] = { html, pinned: true };
         htmls.push(html);
         n++;
       }

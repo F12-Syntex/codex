@@ -227,6 +227,11 @@ Apple's discipline, with a bookish identity on top:
    to a window edge on the shared lines (top 60, bottom 68, inset 12), one open at a time. Opening a
    panel never reflows or re-paginates the text column. Header/footer pills are `glass-thin` (no drop
    shadow), like the main window's toolbars.
+   One exception, chosen by the reader: *pinning* the Scene panel ("Keep beside the page") is a layout
+   setting like Margins. It gives the panel its own space and turns back to the same paragraph.
+   Everything about the page on screen goes through the scene engine (`electron/shared/scene`, pure
+   and tested) and is written once as a section in `components/scene/sections.tsx`, which the margin
+   cards and the panel both render. Margin cards appear only where they can't cover text.
 7. **Labels over glyphs** for toolbars with more than three non-universal actions.
 8. **Magnification is for things, not utilities.** The dock does not fisheye.
 9. **Esc never closes a window.** Esc dismisses the topmost transient UI (menu, popover,
@@ -242,3 +247,18 @@ Apple's discipline, with a bookish identity on top:
     `useSyncExternalStore` with a `false` server snapshot.
 13. **Every window boots through one theme hook** (`useAppTheme` via `WindowShell`), so
     accent, appearance and tint apply in every window, not just the main one.
+
+## 14. Game elements in the text
+
+System messages, stat screens, level-ups, skills, quests and items in LitRPG novels are laid out by
+`electron/shared/pipeline/game.ts` (recognising and markup, pure and tested) and styled by
+`src/lib/game-elements-css.ts` (`ai-fmt-game-*`).
+
+- The book's characters all stay, in order. The card may only add tags; punctuation it stands in
+  for goes in `ai-fmt-game-mark`, hidden but still there for search, copying and read-aloud.
+- One hue per kind, replaced by the rarity's hue when there is one. Everything else is mixed from
+  the page's ink, so all five papers work. Only level-ups and epic or better items may glow, and only
+  inwards: an outer glow shows on the edge of the page beside it.
+- Bar widths are classes (`ai-fmt-game-fill-0` … `-100`): inline styles never pass the sanitizer.
+- New stat names, skill fields and rarity words go in `game-words.ts`. Bump `GAME_VERSION` when the
+  same text would come out differently.

@@ -57,6 +57,7 @@ export function BookTableOfContents({
   // Focus search on Ctrl+F
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return; // Find in book took it
       if ((e.ctrlKey || e.metaKey) && e.key === "f") {
         e.preventDefault();
         inputRef.current?.focus();

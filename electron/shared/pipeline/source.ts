@@ -9,6 +9,7 @@
 
 import type { BookContentV2, ChapterId, SourceChapter, SourcePara, SourceParaKind, TocEntry } from "./types";
 import { walkText, tokenizeHtml, escapeAttr } from "./html";
+import { attachBookLinks, type RawMarks } from "./links";
 import { assignParaIds, bookIdOf, chapterIdOf, PARSER_VERSION, sourceHashOf } from "./ids";
 
 /** Visible text of html: entities decoded, block boundaries as "\n", runs of spaces collapsed. */
@@ -44,6 +45,8 @@ export interface LegacyChapterLike {
   htmlParagraphs: string[];
   /** Spine href (EPUB) used for the ChapterId; index otherwise. */
   sourceKey?: string;
+  /** Links and link targets the sanitizer saw (EPUB). */
+  marks?: RawMarks;
 }
 
 export interface LegacyBookLike {
@@ -80,8 +83,8 @@ export function buildSourceChapter(input: {
 }
 
 /**
- * Legacy parser output → `BookContentV2`. Image books (CBZ) carry bare data URIs in the legacy
- * arrays; their paras get `<img>` html and kind "image", and the legacy mirrors stay as they were.
+ * Legacy parser output → `BookContentV2`. Image books (comics) carry bare page links in the legacy
+ * arrays; their paras get `<img>` html and kind "image".
  */
 export function toBookContentV2(filePath: string, legacy: LegacyBookLike): BookContentV2 {
   const keys = new Map<string, number>();
@@ -97,8 +100,9 @@ export function toBookContentV2(filePath: string, legacy: LegacyBookLike): BookC
       if (n > 0) key = `${key}#${n}`;
     }
     const src = buildSourceChapter({ index, title: ch.title, key, paras });
-    return { ...src, paragraphs: ch.paragraphs, htmlParagraphs: ch.htmlParagraphs };
+    return src;
   });
+  attachBookLinks(chapters, legacy.chapters.map((c) => c.sourceKey), legacy.chapters.map((c) => c.marks));
   const toc: TocEntry[] = legacy.toc.map((e) => ({
     label: e.label,
     chapterIndex: e.chapterIndex,
@@ -121,7 +125,7 @@ export function findChapterById(book: BookContentV2, id: ChapterId): BookContent
   return book.chapters.find((c) => c.id === id) ?? null;
 }
 
-/** Strip the legacy mirrors (e.g. before handing a chapter to an AI task). */
-export function toSourceChapter(ch: SourceChapter & Partial<{ paragraphs: string[]; htmlParagraphs: string[] }>): SourceChapter {
+/** Just the `SourceChapter` fields (e.g. before handing a chapter to an AI task). */
+export function toSourceChapter(ch: SourceChapter): SourceChapter {
   return { id: ch.id, index: ch.index, title: ch.title, sourceHash: ch.sourceHash, paras: ch.paras };
 }

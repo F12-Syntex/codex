@@ -3,18 +3,28 @@ import path from "path";
 import fs from "fs";
 import pdfParse from "pdf-parse";
 import { sanitizeHtml as sanitizeAllowlist, plainTextToHtml } from "./shared/pipeline/sanitize";
+import { decodeEntities } from "./shared/pipeline/html";
 import { toBookContentV2 } from "./shared/pipeline/source";
+import { LinkCollector, mayHaveMarks, type RawMarks } from "./shared/pipeline/links";
 import type { BookContentV2 } from "./shared/pipeline/types";
+import { comicBookContent } from "./book/comic-store";
+import { readMobi } from "./book/formats/mobi";
+import { readFb2 } from "./book/formats/fb2";
+import { readTxt } from "./book/formats/txt";
+import { readHtml } from "./book/formats/html";
+import { BookFormatError, type RawBook } from "./book/formats/types";
 
 export interface BookChapter {
   title: string;
   /** Plain text paragraphs (for TTS) */
   paragraphs: string[];
   /** Sanitized HTML paragraphs (for native rendering with drop caps, etc.). For image books
-   *  (CBZ) these are bare data URIs. */
+   *  (CBZ, CBR) these are bare `codex-page://` page links. */
   htmlParagraphs: string[];
   /** Spine href (EPUB) the chapter came from; basis of the stable ChapterId. Optional, additive. */
   sourceKey?: string;
+  /** Links and link targets of this file (EPUB), resolved by `toBookContentV2`. Additive. */
+  marks?: RawMarks;
 }
 
 export interface TocEntry {
@@ -25,7 +35,7 @@ export interface TocEntry {
 
 export interface BookContent {
   chapters: BookChapter[];
-  /** For CBZ: chapters contain base64 image URIs instead of text */
+  /** Comics: chapters contain page links instead of text */
   isImageBook: boolean;
   /** Custom table of contents built from NCX/NAV skeleton or inferred from chapters */
   toc: TocEntry[];
@@ -38,12 +48,6 @@ export interface BookContent {
 }
 
 // ── Helpers ──────────────────────────────────────────
-
-const IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg"];
-
-function isImageFile(name: string): boolean {
-  return IMAGE_EXTENSIONS.includes(path.extname(name).toLowerCase());
-}
 
 function bufferToDataUri(buffer: Buffer, filePath: string): string {
   const ext = path.extname(filePath).toLowerCase();
@@ -76,19 +80,18 @@ function noticeChapter(title: string, message: string): BookChapter {
   return { title, paragraphs: [message], htmlParagraphs: [textPara(message)] };
 }
 
-/** Strip HTML tags and decode common entities */
+/** Strip HTML tags and decode entities */
 function stripHtml(html: string): string {
-  return html
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#039;|&apos;/g, "'")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(parseInt(n)))
-    .trim();
+  return decodeEntities(html.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "")).replace(/\u00a0/g, " ").trim();
+}
+
+/** `decodeURIComponent` that keeps the text when it has a stray "%" ("50% off.png"). */
+function safeDecode(s: string): string {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
 }
 
 /** Extract a chapter title from XHTML content */
@@ -122,23 +125,32 @@ function resolveRelativePath(base: string, relative: string): string {
   return resolved.join("/");
 }
 
+/** Lowercased name → first entry with it. Built once per archive: a book with broken image links
+ *  would otherwise scan every entry several times per link. */
+const lowerCaseEntries = new WeakMap<AdmZip, Map<string, AdmZip.IZipEntry>>();
+
 /** Case-insensitive fallback for zip entry lookup */
 function findEntryCaseInsensitive(zip: AdmZip, entryPath: string): AdmZip.IZipEntry | null {
-  const lower = entryPath.toLowerCase();
-  for (const entry of zip.getEntries()) {
-    if (entry.entryName.toLowerCase() === lower) return entry;
+  let index = lowerCaseEntries.get(zip);
+  if (!index) {
+    index = new Map();
+    for (const entry of zip.getEntries()) {
+      const lower = entry.entryName.toLowerCase();
+      if (!index.has(lower)) index.set(lower, entry);
+    }
+    lowerCaseEntries.set(zip, index);
   }
-  return null;
+  return index.get(entryPath.toLowerCase()) ?? null;
 }
 
 /** Look up a ZIP entry trying several path variants */
 function getZipEntry(zip: AdmZip, entryPath: string): AdmZip.IZipEntry | null {
   return (
     zip.getEntry(entryPath) ||
-    zip.getEntry(decodeURIComponent(entryPath)) ||
+    zip.getEntry(safeDecode(entryPath)) ||
     zip.getEntry(encodeURIComponent(entryPath).replace(/%2F/g, "/")) ||
     findEntryCaseInsensitive(zip, entryPath) ||
-    findEntryCaseInsensitive(zip, decodeURIComponent(entryPath)) ||
+    findEntryCaseInsensitive(zip, safeDecode(entryPath)) ||
     null
   );
 }
@@ -154,7 +166,7 @@ function preprocessSvgImages(xhtml: string, zip: AdmZip, chapterDir: string): st
     let m: RegExpExecArray | null;
     while ((m = imageRegex.exec(svgBlock)) !== null) {
       const src = m[1];
-      const decoded = decodeURIComponent(src);
+      const decoded = safeDecode(src);
       const entryPath = resolveRelativePath(chapterDir, decoded);
       const entry =
         getZipEntry(zip, entryPath) ||
@@ -175,7 +187,7 @@ function resolveImages(html: string, zip: AdmZip, chapterDir: string): string {
   return html.replace(
     /<img\b([^>]*?)src=["'](?!data:)([^"']+)["']([^>]*?)\/?>/gi,
     (_match, pre, src, post) => {
-      const decoded = decodeURIComponent(src);
+      const decoded = safeDecode(src);
       // Resolve relative to the chapter file's directory
       const entryPath = resolveRelativePath(chapterDir, decoded);
       const entry =
@@ -195,7 +207,7 @@ function resolveImages(html: string, zip: AdmZip, chapterDir: string): string {
  *  Strategy: resolve ALL images/SVGs on the full body HTML first, sanitize once,
  *  then split into blocks by <p> boundaries. Content between <p> tags (images,
  *  figures, divs, etc.) becomes its own block — nothing is dropped. */
-function extractParagraphs(xhtml: string, zip?: AdmZip, chapterDir?: string): { plain: string[]; html: string[] } {
+function extractParagraphs(xhtml: string, zip?: AdmZip, chapterDir?: string): { plain: string[]; html: string[]; marks?: RawMarks } {
   const plain: string[] = [];
   const html: string[] = [];
 
@@ -213,8 +225,9 @@ function extractParagraphs(xhtml: string, zip?: AdmZip, chapterDir?: string): { 
     content = resolveImages(content, zip, chapterDir);
   }
 
-  // 4. Sanitize the entire content at once
-  content = sanitizeHtml(content);
+  // 4. Sanitize the entire content at once, noting where links and their targets were
+  const links = mayHaveMarks(content) ? new LinkCollector() : undefined;
+  content = sanitizeAllowlist(content, "book", links);
 
   // 5. Split into blocks using <p> tags as boundaries.
   //    Gaps between <p> tags (images, figures, any HTML) become their own blocks.
@@ -308,7 +321,7 @@ function extractParagraphs(xhtml: string, zip?: AdmZip, chapterDir?: string): { 
     splitHtml.push(sanitizeHtml(h));
   }
 
-  return { plain: splitPlain, html: splitHtml };
+  return { plain: splitPlain, html: splitHtml, marks: links?.marks };
 }
 
 /** Extract font-family, font-size, and raw CSS from EPUB CSS files */
@@ -407,7 +420,7 @@ function parseNcx(zip: AdmZip, opfXml: string, opfDir: string): Map<string, stri
   const hrefMatch = ncxMatch[0].match(/\bhref=["']([^"']+)["']/i);
   if (!hrefMatch) return map;
 
-  const ncxPath = resolveRelativePath(opfDir, decodeURIComponent(hrefMatch[1]));
+  const ncxPath = resolveRelativePath(opfDir, safeDecode(hrefMatch[1]));
   const entry = getZipEntry(zip, ncxPath);
   if (!entry) return map;
 
@@ -424,7 +437,7 @@ function parseNcx(zip: AdmZip, opfXml: string, opfDir: string): Map<string, stri
     if (textMatch && srcMatch) {
       const label = stripHtml(textMatch[1]).trim();
       // Normalize href: resolve relative to NCX dir, strip fragment
-      const rawHref = decodeURIComponent(srcMatch[1]).split("#")[0];
+      const rawHref = safeDecode(srcMatch[1]).split("#")[0];
       const resolved = resolveRelativePath(ncxDir, rawHref);
       if (label) map.set(resolved, label);
     }
@@ -443,7 +456,7 @@ function parseNav(zip: AdmZip, opfXml: string, opfDir: string): Map<string, stri
   const hrefMatch = navMatch[0].match(/\bhref=["']([^"']+)["']/i);
   if (!hrefMatch) return map;
 
-  const navPath = resolveRelativePath(opfDir, decodeURIComponent(hrefMatch[1]));
+  const navPath = resolveRelativePath(opfDir, safeDecode(hrefMatch[1]));
   const entry = getZipEntry(zip, navPath);
   if (!entry) return map;
 
@@ -458,7 +471,7 @@ function parseNav(zip: AdmZip, opfXml: string, opfDir: string): Map<string, stri
   const linkRegex = /<a\b[^>]*?href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
   let m: RegExpExecArray | null;
   while ((m = linkRegex.exec(tocNav[1])) !== null) {
-    const rawHref = decodeURIComponent(m[1]).split("#")[0];
+    const rawHref = safeDecode(m[1]).split("#")[0];
     const label = stripHtml(m[2]).trim();
     const resolved = resolveRelativePath(navDir, rawHref);
     if (label) map.set(resolved, label);
@@ -466,8 +479,7 @@ function parseNav(zip: AdmZip, opfXml: string, opfDir: string): Map<string, stri
   return map;
 }
 
-/** Patterns that indicate a spine item is a TOC/nav page (by href or title) */
-const TOC_HREF_PATTERNS = [/\btoc\b/i, /\bnav\b/i, /table.?of.?contents/i, /\bcontents\b/i];
+/** Titles that indicate a spine item is a TOC/nav page */
 const TOC_TITLE_PATTERNS = [/^(table\s+of\s+contents|contents|toc)$/i];
 
 function isTocItem(href: string, title: string): boolean {
@@ -554,7 +566,7 @@ function parseEpubChapters(filePath: string): BookContent {
     const href = manifest.get(id);
     if (!href) continue;
 
-    const decodedHref = decodeURIComponent(href);
+    const decodedHref = safeDecode(href);
     const entryPath = opfDir === "." ? decodedHref : `${opfDir}/${decodedHref}`;
     const entry =
       getZipEntry(zip, entryPath) ||
@@ -567,7 +579,7 @@ function parseEpubChapters(filePath: string): BookContent {
     // Derive chapter directory for image resolution (relative to chapter, not OPF)
     const chapterDir = path.posix.dirname(entryPath);
 
-    const { plain, html } = extractParagraphs(xhtml, zip, chapterDir);
+    const { plain, html, marks } = extractParagraphs(xhtml, zip, chapterDir);
 
     // Skip truly empty chapters (no text, no images)
     if (plain.length === 0) continue;
@@ -584,7 +596,7 @@ function parseEpubChapters(filePath: string): BookContent {
     if (isTocItem(entryPath, title)) continue;
     if (isTocItem(decodedHref, extractedTitle)) continue;
 
-    chapters.push({ title, paragraphs: plain, htmlParagraphs: html, sourceKey: entryPath });
+    chapters.push({ title, paragraphs: plain, htmlParagraphs: html, sourceKey: entryPath, ...(marks ? { marks } : {}) });
   }
 
   if (chapters.length === 0) {
@@ -651,37 +663,35 @@ function buildToc(chapters: BookChapter[], ncxTitles: Map<string, string>, navTi
   return chapters.map((ch, i) => ({ label: ch.title, chapterIndex: i }));
 }
 
-// ── CBZ Parser ───────────────────────────────────────
+// ── MOBI, AZW3, FB2, TXT, HTML ───────────────────────
 
-function parseCbzPages(filePath: string): BookContent {
-  const zip = new AdmZip(filePath);
-  const entries = zip.getEntries()
-    .filter((e) => !e.isDirectory && isImageFile(e.entryName))
-    .sort((a, b) => a.entryName.localeCompare(b.entryName));
+/** Many Kindle and web books use a <div> per paragraph; make each innermost one a real paragraph. */
+const LEAF_DIV_RE = /<(div|center)\b([^>]*)>((?:(?!<\/?(?:div|center|p|h[1-6]|ul|ol|li|dl|table|t[rdh]|blockquote|section|article|pre|hr|figure)\b)[\s\S])*?)<\/\1>/gi;
 
-  if (entries.length === 0) {
-    return { chapters: [noticeChapter("Empty", "No images found in CBZ archive.")], isImageBook: false, toc: [] };
-  }
+/** A short first line that is all bold is a heading in books that don't use heading tags. */
+function boldTitle(html: string[]): string {
+  const m = /^<(p|div)\b[^>]*>\s*<(b|strong)\b[^>]*>([\s\S]*)<\/\2>\s*<\/\1>$/i.exec(html[0]?.trim() ?? "");
+  const t = m ? stripHtml(m[3]).replace(/\s+/g, " ").trim() : "";
+  return t.length <= 120 ? t : "";
+}
 
-  // Group all pages into a single "chapter" for simplicity, or one chapter per ~20 pages
-  const PAGES_PER_CHAPTER = 20;
+/** Sections from `book/formats/*` → chapters, with the same synthetic contents chapter EPUBs get. */
+function assembleTextBook(raw: RawBook): BookContent {
   const chapters: BookChapter[] = [];
-
-  for (let i = 0; i < entries.length; i += PAGES_PER_CHAPTER) {
-    const slice = entries.slice(i, i + PAGES_PER_CHAPTER);
-    const pages = slice.map((entry) => bufferToDataUri(entry.getData(), entry.entryName));
-
-    chapters.push({
-      title: entries.length <= PAGES_PER_CHAPTER
-        ? "All Pages"
-        : `Pages ${i + 1}–${Math.min(i + PAGES_PER_CHAPTER, entries.length)}`,
-      paragraphs: pages,
-      htmlParagraphs: pages,
-    });
+  raw.sections.forEach((section, i) => {
+    const { plain, html } = extractParagraphs(section.html.replace(LEAF_DIV_RE, "<p$2>$3</p>"));
+    if (plain.length === 0) return;
+    const title = section.title || extractTitle(section.html) || boldTitle(html) || (chapters.length === 0 ? raw.title : "") || `Chapter ${chapters.length + 1}`;
+    if (TOC_TITLE_PATTERNS.some((p) => p.test(title.trim()))) return;
+    // The key follows the section's place in the file, so ids survive changes in what gets skipped.
+    chapters.push({ title, paragraphs: plain, htmlParagraphs: html, sourceKey: `section-${i}` });
+  });
+  if (chapters.length === 0) {
+    return { chapters: [noticeChapter("Empty", "This book has no readable text.")], isImageBook: false, toc: [] };
   }
-
-  const toc: TocEntry[] = chapters.map((ch, i) => ({ label: ch.title, chapterIndex: i }));
-  return { chapters, isImageBook: true, toc };
+  const labels = chapters.map((ch) => ch.title);
+  chapters.unshift({ title: "Table of Contents", paragraphs: labels, htmlParagraphs: labels.map(textPara), sourceKey: "#toc" });
+  return { chapters, isImageBook: false, toc: labels.map((label, i) => ({ label, chapterIndex: i + 1 })) };
 }
 
 // ── PDF parser ───────────────────────────────────────
@@ -747,7 +757,20 @@ export function parseBookContent(filePath: string, format: string): BookContent 
         break;
       case "CBZ":
       case "CBR":
-        result = parseCbzPages(filePath);
+        throw new Error("Use parseBookContentV2() for comics (async).");
+      case "MOBI":
+      case "AZW3":
+      case "AZW":
+        result = assembleTextBook(readMobi(fs.readFileSync(filePath)));
+        break;
+      case "FB2":
+        result = assembleTextBook(readFb2(fs.readFileSync(filePath)));
+        break;
+      case "TXT":
+        result = assembleTextBook(readTxt(fs.readFileSync(filePath)));
+        break;
+      case "HTML":
+        result = assembleTextBook(readHtml(fs.readFileSync(filePath), path.dirname(filePath)));
         break;
       case "PDF":
         throw new Error("Use parsePdfContent() for PDF files (async).");
@@ -767,6 +790,9 @@ export function parseBookContent(filePath: string, format: string): BookContent 
     }
     return result;
   } catch (err) {
+    if (err instanceof BookFormatError) {
+      return { chapters: [noticeChapter("Can't open this book", err.message)], isImageBook: false, toc: [] };
+    }
     console.error(`[book-parser] EXCEPTION parsing "${filePath}":`, err);
     return {
       chapters: [noticeChapter("Error", `Failed to parse book: ${err instanceof Error ? err.message : String(err)}`)],
@@ -776,13 +802,29 @@ export function parseBookContent(filePath: string, format: string): BookContent 
   }
 }
 
+/** Any supported format, including the asynchronous ones (PDF, comics). */
+export async function parseAnyFormat(filePath: string, format: string): Promise<BookContent> {
+  switch (format.toUpperCase()) {
+    case "PDF":
+      return parsePdfContent(filePath);
+    case "CBZ":
+    case "CBR":
+      try {
+        return await comicBookContent(filePath);
+      } catch (err) {
+        return { chapters: [noticeChapter("Error", err instanceof Error ? err.message : String(err))], isImageBook: false, toc: [] };
+      }
+    default:
+      return parseBookContent(filePath, format);
+  }
+}
+
 /**
  * Parse any supported format into `BookContentV2`: the same chapters and paragraphs as the
- * legacy `BookContent` (kept as `paragraphs` / `htmlParagraphs` mirrors, same indices), plus
+ * legacy `BookContent` (same indices), plus
  * stable ChapterIds/ParaIds, paragraph kinds, visible text and `sourceHash`. Used by the main-side
  * content cache (`electron/book/content-cache.ts`) behind `book:content`.
  */
 export async function parseBookContentV2(filePath: string, format: string): Promise<BookContentV2> {
-  const legacy = format.toUpperCase() === "PDF" ? await parsePdfContent(filePath) : parseBookContent(filePath, format);
-  return toBookContentV2(filePath, legacy);
+  return toBookContentV2(filePath, await parseAnyFormat(filePath, format));
 }

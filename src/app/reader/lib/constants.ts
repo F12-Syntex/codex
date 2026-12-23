@@ -1,4 +1,5 @@
 import type { ReaderSettings, ThemeClasses, CustomFont } from "./types";
+import { DEFAULT_WPM } from "@shared/reading-pace";
 import { READER_FONTS, readerFontFaceCss, DEFAULT_READER_FONT, type ReaderFont } from "@shared/reader-fonts";
 
 export const SETTINGS_KEY = "readerSettings";
@@ -28,6 +29,7 @@ export const DEFAULT_SETTINGS: ReaderSettings = {
   ttsAutoAdvance: false,
   ttsHighlightMode: "both",
   ttsShowReadMark: true,
+  ttsFullCast: false,
   fontFamily: DEFAULT_READER_FONT.stack,
   fontSize: 18,
   lineHeight: 1.8,
@@ -35,8 +37,22 @@ export const DEFAULT_SETTINGS: ReaderSettings = {
   textPadding: 48,
   // Column measure in px (also capped at 70ch by TextContent).
   maxTextWidth: 680,
+  pageFlow: "pages",
   animatedPageTurn: true,
   immersiveMode: false,
+  letterSpacing: 0,
+  wordSpacing: 0,
+  textAlign: "left",
+  hyphenate: false,
+  paraIndent: "indent",
+  gameElements: true,
+  rulerOn: false,
+  rulerLines: 3,
+  rulerDim: 65,
+  autoTurnWpm: DEFAULT_WPM,
+  sceneCompanion: true,
+  scenePinned: false,
+  sceneAmbience: true,
 };
 
 // Theme classes following conventions.md
@@ -80,5 +96,33 @@ export const THEMES: Record<string, ThemeClasses> = {
     btnActive: "bg-[#5b4636]/15 text-[#5b4636]/90",
     subtle: "bg-[#5b4636]/[0.08]",
     input: "bg-[#5b4636]/[0.06]",
+  },
+  // Soft grey-green, for long sessions in daylight.
+  sage: {
+    bg: "bg-[#dfe5da]",
+    bgRaw: "#dfe5da",
+    text: "text-[#2f3a31]",
+    muted: "text-[#2f3a31]/50",
+    surface: "bg-[#d3dbcd]",
+    panel: "bg-[#e8ede4]",
+    border: "border-[#2f3a31]/10",
+    btn: "text-[#2f3a31]/60 hover:bg-[#2f3a31]/10 hover:text-[#2f3a31]/90 disabled:text-[#2f3a31]/20",
+    btnActive: "bg-[#2f3a31]/15 text-[#2f3a31]/90",
+    subtle: "bg-[#2f3a31]/[0.08]",
+    input: "bg-[#2f3a31]/[0.06]",
+  },
+  // Warm night: brown-black paper with candle-lit ink.
+  dusk: {
+    bg: "bg-[#221c16]",
+    bgRaw: "#221c16",
+    text: "text-[#dccbb0]",
+    muted: "text-[#dccbb0]/50",
+    surface: "bg-[#2b241d]",
+    panel: "bg-[#2b241d]",
+    border: "border-[#dccbb0]/10",
+    btn: "text-[#dccbb0]/60 hover:bg-[#dccbb0]/10 hover:text-[#dccbb0]/90 disabled:text-[#dccbb0]/20",
+    btnActive: "bg-[#dccbb0]/15 text-[#dccbb0]/90",
+    subtle: "bg-[#dccbb0]/[0.08]",
+    input: "bg-[#dccbb0]/[0.06]",
   },
 };

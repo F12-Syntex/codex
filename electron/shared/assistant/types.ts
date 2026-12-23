@@ -78,3 +78,4 @@ export type AssistantToolName = "search_book" | "read_passage" | "get_entity" | 
 
 // ── Additive (WS-E Phase 1): task I/O, simulate branches, vocabulary deck ───
 export * from "./tasks";
+export * from "./companion";

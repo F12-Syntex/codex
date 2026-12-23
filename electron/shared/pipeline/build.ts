@@ -1,15 +1,16 @@
 /**
  * `buildChapter`: the fixed layer order in one pure function (owner: WS-C). AI_AUDIT §4.5.
  *
- *   0 source → 1 rewrite → 2 format → 3 sanitize → 4 lexicon → 5 annotate → 6 decorate → 7 project
+ *   0 source → 1 rewrite → 2 format (+ game elements) → 3 sanitize → 4 lexicon → 5 annotate → 6 decorate → 7 project
  *
  * PURE: no `electron`, Node or DOM imports. Deterministic for equal inputs. The page, the speed
  * reader and TTS all consume the same `RenderedChapter`, so they can't disagree.
  */
 
 import type {
-  Annotation, BlockMarker, BuildChapterFn, ParaId, RenderedChapter, RenderedPara, ResolveAnchorFn, VariantKeyOfFn,
+  Annotation, BlockMarker, BuildChapterFn, BuildOptions, FormatEntry, FormatLayer, ParaId, RenderedChapter, RenderedPara, ResolveAnchorFn, VariantKeyOfFn,
 } from "./types";
+import { applyGame, GAME_VERSION, type GameProfile } from "./game";
 import { applyLayers, isFormatFresh, isRewriteFresh, type LayerResult } from "./layers";
 import { applyLexicon, compileLexicon } from "./lexicon";
 import { compileEntities, locateQuote, locateQuoteFuzzy, matchEntities } from "./annotate";
@@ -17,17 +18,33 @@ import { decorate, entityWrapper, highlightWrapper, searchWrapper, type DecorRan
 import { walkText } from "./html";
 import { buildSpeech } from "./speech";
 import { hashOf } from "../ai/hash";
+import { isHighlightColor } from "../notes/types";
+import { injectLinks, placeLinks, unitsOfHtml, type PlacedLink } from "./links";
 
 const PRIORITY = { highlight: 0, entity: 1, search: 2 } as const;
 
-function variantKey(sourceHash: string, rewriteHash: string, formatHash: string, lexiconVersion: string): string {
-  return "v" + hashOf(sourceHash, rewriteHash, formatHash, lexiconVersion).slice(0, 12);
+function variantKey(sourceHash: string, rewriteHash: string, formatHash: string, lexiconVersion: string, game?: GameProfile | null): string {
+  const parts = [sourceHash, rewriteHash, formatHash, lexiconVersion, ...(game?.active ? [GAME_VERSION] : [])];
+  return "v" + hashOf(...parts).slice(0, 12);
 }
 
+/** The format layer without the game cards AI formatting drew: those paragraphs show as written. */
+function withoutCards(format: FormatLayer): FormatLayer {
+  const isCard = (e: FormatEntry | undefined) => !!e && "html" in e && !e.pinned && e.html.startsWith('<div class="ai-fmt-game ');
+  const paras = Object.fromEntries(Object.entries(format.paras).filter(([, e]) => !isCard("mergedInto" in e ? format.paras[e.mergedInto] : e)));
+  if (Object.keys(paras).length === Object.keys(format.paras).length) return format;
+  // The hash is part of the variant key: a page without the cards is a different page.
+  return { ...format, artifactHash: `${format.artifactHash}-plain`, paras };
+}
+
+/** null: the reader switched game elements off, whoever recognised them. */
+const formatShown = (opts: Pick<BuildOptions, "format" | "game">) => (opts.game === null && opts.format ? withoutCards(opts.format) : opts.format);
+
 export const variantKeyOf: VariantKeyOfFn = (src, opts) => {
+  const format = formatShown(opts);
   const rw = isRewriteFresh(src, opts.rewrite) ? opts.rewrite! : null;
-  const fmt = isFormatFresh(src, rw, opts.format) ? opts.format! : null;
-  return variantKey(src.sourceHash, rw?.artifactHash ?? "", fmt?.artifactHash ?? "", opts.lexicon.version);
+  const fmt = isFormatFresh(src, rw, format) ? format! : null;
+  return variantKey(src.sourceHash, rw?.artifactHash ?? "", fmt?.artifactHash ?? "", opts.lexicon.version, opts.game);
 };
 
 function mergeMarker(into: BlockMarker | undefined, m: BlockMarker, hostId: ParaId): BlockMarker {
@@ -59,9 +76,30 @@ function resolveIn(layered: LayerResult["paras"], byId: Map<ParaId, number>, par
   return -1;
 }
 
+/** `html` with the links of every source paragraph it shows marked up (`data-link`). */
+function withLinks(src: Parameters<BuildChapterFn>[0], covers: readonly ParaId[], index: Map<ParaId, number>, html: string): string {
+  let placed: PlacedLink[] | null = null;
+  covers.forEach((id, k) => {
+    const i = index.get(id);
+    if (i === undefined || !src.paras[i].links) return;
+    // Merged paragraphs follow their host in order.
+    const base = covers.slice(0, k).reduce((n, c) => n + unitsOfHtml(src.paras[index.get(c)!].html), 0);
+    (placed ??= []).push(...placeLinks(src.paras[i].links, i, html, base));
+  });
+  return placed ? injectLinks(html, placed) : html;
+}
+
 export const buildChapter: BuildChapterFn = (src, opts) => {
   const lex = compileLexicon(opts.lexicon);
-  const layers = applyLayers(src, opts.rewrite, opts.format);
+  const layers = applyLayers(src, opts.rewrite, formatShown(opts));
+  if (opts.game?.active) {
+    const base = layers.appliedFormat ? applyLayers(src, opts.rewrite).paras : layers.paras;
+    const entries = layers.appliedFormat?.paras;
+    layers.paras = applyGame(layers.paras, base, src.paras, opts.game, (id) => {
+      const e = entries?.[id];
+      return !!e && "html" in e && !!e.pinned;
+    });
+  }
   const ids = src.paras.map((p) => p.id);
   const byIdMap = new Map<ParaId, number>();
   ids.forEach((id, i) => byIdMap.set(id, i));
@@ -93,7 +131,7 @@ export const buildChapter: BuildChapterFn = (src, opts) => {
     }
 
     // 4. lexicon (display)
-    const dispHtml = applyLexicon(lp.html, opts.lexicon, "display");
+    const dispHtml = applyLexicon(withLinks(src, lp.covers, byIdMap, lp.html), opts.lexicon, "display");
     const map = walkText(dispHtml);
 
     // 5. annotate
@@ -106,7 +144,15 @@ export const buildChapter: BuildChapterFn = (src, opts) => {
       }
     }
     for (const { a, direct } of annByPara.get(i) ?? []) {
-      if (a.kind === "highlight") {
+      if (a.kind === "highlight" && isHighlightColor(a.tone)) {
+        // The reader's own colour. It must never land on words they didn't pick: only look in the
+        // paragraph it was made on (or the one that paragraph was merged into). If a rewrite
+        // replaced the words, mark that paragraph as a whole, drawn as an outline.
+        if (!lp.covers.includes(a.paraId)) continue;
+        const loc = locateQuote(map.text, a.quote, direct ? a.near : undefined) ?? locateQuoteFuzzy(map.text, a.quote);
+        const range = loc ?? { start: 0, end: map.text.length };
+        ranges.push({ ...range, priority: PRIORITY.highlight, ...highlightWrapper(a.id, a.tone, { noted: a.noted, approx: !loc }) });
+      } else if (a.kind === "highlight") {
         // A quote saved from another variant (e.g. Concise) may not occur verbatim: fall back to
         // the best word-overlap span of its host paragraph (QA-P2-2).
         const loc = locateQuote(map.text, a.quote) ?? locateQuoteFuzzy(map.text, a.quote);
@@ -153,6 +199,7 @@ export const buildChapter: BuildChapterFn = (src, opts) => {
       layers.appliedRewrite?.artifactHash ?? "",
       layers.appliedFormat?.artifactHash ?? "",
       opts.lexicon.version,
+      opts.game,
     ),
     paras,
     visible,

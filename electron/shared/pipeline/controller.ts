@@ -16,6 +16,7 @@ import type {
   Annotation, BlockMarker, BookContentV2, EntityMatcher, LayerState, Lexicon, RenderedChapter, SourceChapter,
 } from "./types";
 import { buildChapter } from "./build";
+import { gameProfile } from "./game";
 import { isFormatFresh, isRewriteFresh } from "./layers";
 import { EMPTY_LEXICON } from "./lexicon";
 
@@ -38,6 +39,8 @@ export interface ChapterPipelineOptions {
   showRewrite: boolean;
   /** Show the format layer if one is available and fresh. */
   showFormat: boolean;
+  /** Lay out system messages, stat screens, quests … as cards, in books that have them. */
+  showGame: boolean;
   /** Highlight entities (≤ frontier). */
   entities: boolean;
   /** Also build `original` (no rewrite/format layers), for `readAloud: "original"`. */
@@ -80,8 +83,16 @@ export interface ChapterPipeline {
 }
 
 const DEFAULT_OPTIONS: ChapterPipelineOptions = {
-  showRewrite: true, showFormat: true, entities: true, withOriginal: false, annotations: [], blocks: [],
+  showRewrite: true, showFormat: true, showGame: true, entities: true, withOriginal: false, annotations: [], blocks: [],
 };
+
+function sameMatchers(a: EntityMatcher[], b: EntityMatcher[]): boolean {
+  return a.length === b.length && a.every((x, i) => {
+    const y = b[i];
+    return x.id === y.id && x.color === y.color && x.type === y.type
+      && x.names.length === y.names.length && x.names.every((n, k) => n === y.names[k]);
+  });
+}
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -145,12 +156,13 @@ export function createChapterPipeline(sources: ChapterPipelineSources, initial?:
     let chapter: RenderedChapter | null = null;
     let original: RenderedChapter | null = null;
     if (src && lexicon && status === "ready") {
-      const inputs = [src, rewrite, format, lexicon, opts.entities ? entities : null, opts.annotations, opts.blocks, opts.withOriginal];
+      const game = opts.showGame && !book!.isImageBook ? gameProfile(book!.chapters) : null;
+      const inputs = [src, rewrite, format, game, lexicon, opts.entities ? entities : null, opts.annotations, opts.blocks, opts.withOriginal];
       if (lastBuild && lastBuild.inputs.length === inputs.length && lastBuild.inputs.every((v, i) => v === inputs[i])) {
         chapter = lastBuild.chapter;
         original = lastBuild.original;
       } else {
-        const common = { lexicon, entities: opts.entities ? entities : [], annotations: opts.annotations, blocks: opts.blocks };
+        const common = { lexicon, game, entities: opts.entities ? entities : [], annotations: opts.annotations, blocks: opts.blocks };
         chapter = buildChapter(src, { ...common, rewrite, format });
         original = opts.withOriginal ? (rewrite || format ? buildChapter(src, common) : chapter) : null;
         lastBuild = { inputs, chapter, original };
@@ -235,7 +247,11 @@ export function createChapterPipeline(sources: ChapterPipelineSources, initial?:
     track(sources.getEntities(fp)).then(
       (list) => {
         if (disposed || g !== gen.entities) return;
-        entities = Array.isArray(list) ? list : [];
+        const next = Array.isArray(list) ? list : [];
+        // Re-fetched on every frontier move, usually unchanged: keep the old list so the chapter
+        // isn't rebuilt (and the page re-rendered) for nothing.
+        if (sameMatchers(entities, next)) return;
+        entities = next;
         recompute();
       },
       (err) => {

@@ -1,5 +1,7 @@
 // Reader UI types. Book content types live in @shared/pipeline/types (BookContentV2, TocEntry).
 
+import type { ParaIndent, TextAlign } from "@shared/reader-comfort";
+
 export interface ReaderBookmark {
   id: number;
   filePath: string;
@@ -16,7 +18,9 @@ export interface WordBoundary {
   text: string;
 }
 
-export type ReadingTheme = "dark" | "light" | "sepia";
+export type ReadingTheme = "dark" | "light" | "sepia" | "sage" | "dusk";
+/** "pages": turn a page at a time. "scroll": the chapter is one scrolling column. */
+export type PageFlow = "pages" | "scroll";
 export type TTSHighlightMode = "word" | "paragraph" | "both" | "none";
 export type TTSProvider = "edge";
 
@@ -32,14 +36,37 @@ export interface ReaderSettings {
   ttsAutoAdvance: boolean;
   ttsHighlightMode: TTSHighlightMode;
   ttsShowReadMark: boolean;
+  /** Read each character's lines in their own voice. */
+  ttsFullCast: boolean;
   fontFamily: string;
   fontSize: number;
   lineHeight: number;
   paraSpacing: number;
   textPadding: number;
   maxTextWidth: number;
+  pageFlow: PageFlow;
   animatedPageTurn: boolean;
   immersiveMode: boolean;
+  /** em added between letters / words. */
+  letterSpacing: number;
+  wordSpacing: number;
+  textAlign: TextAlign;
+  hyphenate: boolean;
+  paraIndent: ParaIndent;
+  /** Show system messages, stat screens, quests and items of game novels as cards. */
+  gameElements: boolean;
+  /** Reading ruler: on/off, lines kept clear, how far the rest steps back (percent). */
+  rulerOn: boolean;
+  rulerLines: number;
+  rulerDim: number;
+  /** Auto page turn speed (words a minute). Whether it runs is never saved. */
+  autoTurnWpm: number;
+  /** Cards beside the page about who and what is on it. */
+  sceneCompanion: boolean;
+  /** Keep the Scene panel open beside the page (the text column makes room for it). */
+  scenePinned: boolean;
+  /** Tint the page edges to match the mood of the text. */
+  sceneAmbience: boolean;
 }
 
 export interface CustomFont {

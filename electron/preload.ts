@@ -1,10 +1,10 @@
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 
 // ── RPC / event allowlists ──────────────────────────────────────────────────
 // Sandboxed preloads cannot `require` local modules, so these are copies of `isAllowedChannel` /
 // `isAllowedEvent` from `electron/shared/rpc.ts`. `electron/foundation.test.ts` fails if they drift.
-const RPC_CHANNEL_RE = /^(ai|chapters|bulk|style|book|lexicon|knowledge|assistant|vocab|library):/;
-const EVENT_CHANNELS: readonly string[] = ["ai:event"];
+const RPC_CHANNEL_RE = /^(ai|chapters|bulk|style|book|lexicon|knowledge|assistant|vocab|library|stats):/;
+const EVENT_CHANNELS: readonly string[] = ["ai:event", "library:event"];
 
 function isAllowedChannel(channel: unknown): channel is string {
   return typeof channel === "string" && channel.length <= 128 && RPC_CHANNEL_RE.test(channel);
@@ -29,7 +29,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
     }
     return ipcRenderer.invoke(channel, ...args);
   },
-  // Main → renderer events (currently only "ai:event"). Returns an unsubscriber.
+  // Main → renderer events ("ai:event", "library:event"). Returns an unsubscriber.
   on: (event: string, callback: (payload: unknown) => void) => {
     if (!isAllowedEvent(event)) throw new Error(`on: event "${String(event)}" is not allowed`);
     return subscribe(event, (_event, payload) => callback(payload));
@@ -44,11 +44,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
     subscribe("window:maximized", (_event, maximized) => callback(maximized)),
 
   // Library operations
-  importFiles: (section: string, view: string) =>
-    ipcRenderer.invoke("library:import-files", section, view),
-  selectFolder: () => ipcRenderer.invoke("library:select-folder"),
-  scanFolder: (folderPath: string, section: string, view: string) =>
-    ipcRenderer.invoke("library:scan-folder", folderPath, section, view),
+  /** Where a dropped file or folder is on disk ("" if it isn't on disk). */
+  getPathForFile: (file: File) => webUtils.getPathForFile(file),
   getItems: (section: string) =>
     ipcRenderer.invoke("library:get-items", section),
   deleteItem: (id: number) =>

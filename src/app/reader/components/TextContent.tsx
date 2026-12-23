@@ -1,17 +1,37 @@
 "use client";
 
 import { useRef, useEffect, useLayoutEffect, useState, useCallback, useMemo } from "react";
-import { User, MessageCircle, Plus, X, Sparkles, ArrowRight } from "lucide-react";
+import { MessageCircle, X, Sparkles, ArrowRight } from "lucide-react";
 import type { RenderedPara } from "@shared/pipeline/types";
 import type { BranchChoice } from "@shared/assistant/types";
 import { BLOCK_ELEMENTS } from "@shared/pipeline/html";
 import { wordRangesInNodes } from "@shared/pipeline/speech";
+import { Button } from "@/components/ui/button";
 import { TypingDots } from "@/components/ui/typing-dots";
 import type { SelectionActions } from "@/lib/assistant/selection";
 import { AI_FORMATTING_STYLES } from "@/lib/ai-formatting-css";
+import { GAME_ELEMENT_STYLES } from "@/lib/game-elements-css";
 import { CommentInput } from "./CommentInput";
-import type { ThemeClasses, ReadingTheme, TTSStatus, TTSHighlightMode } from "../lib/types";
+import { CommentAvatar, ImageParagraph, Paragraph } from "./Paragraph";
+import type { PageFlow, ThemeClasses, ReadingTheme, TTSStatus, TTSHighlightMode } from "../lib/types";
 import { SelectionToolbar } from "./SelectionToolbar";
+import { flashPassage } from "../lib/highlight-selection";
+import { hyphenateHtml, type ParaIndent, type TextAlign } from "@shared/reader-comfort";
+import { isLightPaper, paperBase } from "../lib/theme";
+import { hasNativeHyphens } from "../lib/native-hyphens";
+import { usePageAnchor, type PositionControl } from "../hooks/usePageAnchor";
+import { useScrollFlow } from "../hooks/useScrollFlow";
+import { scrollPages } from "@shared/reader-comfort";
+import { ReadingRuler, type RulerSettings } from "./ReadingRuler";
+
+/** Fine typography (Text settings); lengths in em. */
+export interface Typography {
+  letterSpacing: number;
+  wordSpacing: number;
+  textAlign: TextAlign;
+  hyphenate: boolean;
+  paraIndent: ParaIndent;
+}
 
 /** A margin note on a paragraph: AI (artifact, read-only) or the user's (annotation). */
 export interface ReaderComment {
@@ -41,15 +61,33 @@ interface TextContentProps {
   paraSpacing: number;
   padding: number;
   maxTextWidth: number;
+  typography: Typography;
+  /** Keeps the page on the same words through layout changes (`useReadingPosition`). */
+  position: PositionControl;
+  ruler?: (RulerSettings & { onTurn: (dir: "next" | "prev") => void }) | null;
   animated: boolean;
+  /** Turn pages, or scroll the chapter as one column. */
+  flow: PageFlow;
+  /** Scroll flow: the page scrolled to. `byHand`: not a jump or a page key. */
+  onScrolled?: (page: number, byHand: boolean) => void;
+  /** Scroll flow: scrolled on past the end or the start of the chapter. */
+  onPastEdge?: (dir: "next" | "prev") => void;
+  /** Scroll flow: what comes after this chapter (null = the end of the book). */
+  nextChapterTitle?: string | null;
   currentPage: number;
   totalPages: number;
   onMeasure: (totalPages: number) => void;
+  /** Free space on each side of the text block, in px (from the window edge to the text). */
+  onGutterChange?: (px: number) => void;
   /** First and last paragraph index visible on the current page. */
   onVisibleRangeChange?: (first: number, last: number) => void;
   onPageRequest?: (page: number) => void;
   /** Turn to the page showing this paragraph index, then call `onRevealed`. */
   revealParaIndex?: number | null;
+  /** Mark (`data-hl-id`) inside that paragraph to land on, when it starts on a later page. */
+  revealMark?: string;
+  /** The spot inside that paragraph to show (a paragraph can span pages). Default: its start. */
+  revealLocate?: (paraEl: HTMLElement) => Range | null;
   onRevealed?: () => void;
   ttsStatus?: TTSStatus;
   /** Paragraph index being read aloud (-1 = none). */
@@ -88,12 +126,15 @@ interface TextContentProps {
 }
 
 /*
- * Paginated two-column text renderer.
+ * Paginated two-column text renderer (or, with `flow="scroll"`, one scrolling column).
  *
  * Layout:
  *   outerRef   — full-height container with padding, overflow:hidden
  *   └─ clipper — clipped to exactly pageWidth × contentHeight (plus the badge gutter on the right), mx-auto
  *      └─ slider — position:absolute, column-width layout, translateX with CSS transition
+ *
+ * Scrolling, outerRef is the scroller and the clipper and slider take the height of the text, so
+ * the overlays (drawn relative to the clipper) travel with it. See useScrollFlow.
  */
 
 /** Comment badges sit this far into the column gap / page margin (badge 10px off the column + up to 34px). */
@@ -104,6 +145,8 @@ const SELECTION_COLORS: Record<string, { bg: string; fg: string }> = {
   dark: { bg: "oklch(0.60 0.20 264 / 45%)", fg: "white" },
   light: { bg: "oklch(0.60 0.20 264 / 35%)", fg: "black" },
   sepia: { bg: "oklch(0.60 0.14 55 / 40%)", fg: "#3d2b1f" },
+  sage: { bg: "oklch(0.60 0.10 150 / 40%)", fg: "#1d2620" },
+  dusk: { bg: "oklch(0.62 0.12 60 / 45%)", fg: "white" },
 };
 
 // TTS word highlight colors — more prominent than selection
@@ -111,6 +154,8 @@ const TTS_HIGHLIGHT_COLORS: Record<string, { bg: string; fg: string }> = {
   dark: { bg: "oklch(0.65 0.18 264 / 40%)", fg: "white" },
   light: { bg: "oklch(0.55 0.18 264 / 30%)", fg: "black" },
   sepia: { bg: "oklch(0.65 0.14 55 / 35%)", fg: "#3d2b1f" },
+  sage: { bg: "oklch(0.58 0.11 150 / 32%)", fg: "#1d2620" },
+  dusk: { bg: "oklch(0.68 0.12 65 / 38%)", fg: "white" },
 };
 
 // TTS paragraph highlight colors — subtle background
@@ -118,6 +163,8 @@ const TTS_PARA_COLORS: Record<string, string> = {
   dark: "oklch(0.65 0.15 264 / 12%)",
   light: "oklch(0.55 0.15 264 / 10%)",
   sepia: "oklch(0.65 0.12 55 / 12%)",
+  sage: "oklch(0.55 0.10 150 / 12%)",
+  dusk: "oklch(0.70 0.11 65 / 12%)",
 };
 
 const EMPTY_COMMENTS = new Map<number, ReaderComment[]>();
@@ -176,13 +223,23 @@ export function TextContent({
   paraSpacing,
   padding,
   maxTextWidth,
+  typography,
+  position,
+  ruler = null,
   animated,
+  flow,
+  onScrolled,
+  onPastEdge,
+  nextChapterTitle,
   currentPage,
   totalPages,
   onMeasure,
+  onGutterChange,
   onVisibleRangeChange,
   onPageRequest,
   revealParaIndex = null,
+  revealMark,
+  revealLocate,
   onRevealed,
   ttsStatus,
   ttsParagraphIndex = -1,
@@ -255,14 +312,49 @@ export function TextContent({
   const singleColFrozenRef = useRef(false);
   const [slideClass] = useState<string | null>(null);
 
+  const scrolling = flow === "scroll";
   const columnGap = 48;
   const forceSingleCol = containerWidth > 0 && containerWidth < 1200;
-  const useSingleCol = forceSingleCol || contentFitsSingleCol;
+  const useSingleCol = scrolling || forceSingleCol || contentFitsSingleCol;
   // In single-col mode clamp column to at least 800px so CSS columns won't split
   const colWidth = useSingleCol
     ? Math.max(pageWidth, 800)
     : Math.max(1, Math.floor((pageWidth - columnGap) / 2));
   const stride = pageWidth + columnGap;
+  /** A page key keeps two lines of the screen before, so the eye finds its place. */
+  const scrollStride = Math.max(1, contentHeight - Math.round(fontSize * lineHeight * 2));
+  const { letterSpacing, wordSpacing, textAlign, hyphenate, paraIndent } = typography;
+  /** Everything that can move text without changing it. */
+  const layoutKey = [
+    fontFamily, fontSize, lineHeight, paraSpacing, letterSpacing, wordSpacing, textAlign, hyphenate, paraIndent,
+    pageWidth, contentHeight, colWidth, extraParagraphs.length, simulateMode, simulateInputVisible, flow,
+  ].join("|");
+  const laidOut = pageWidth > 0 && contentHeight > 0;
+  const pages = usePageAnchor({
+    control: position, sliderRef, chapterId, currentPage, stride: laidOut && !scrolling ? stride : 0, layoutKey, content: shown,
+  });
+  const scroll = useScrollFlow({
+    enabled: scrolling, control: position, scrollerRef: outerRef, sliderRef, chapterId, currentPage,
+    viewHeight: laidOut ? contentHeight : 0, stride: scrollStride, layoutKey, content: shown, animated,
+    onScrolled, onVisibleRange: onVisibleRangeChange, onPastEdge, arrowKeys: !ruler,
+  });
+  const { scrollToY } = scroll;
+  const relocate = scrolling ? scroll.relocate : pages.relocate;
+  /** Scrolling: bring a paragraph into view, unless enough of it already is. */
+  const followPara = useCallback((el: HTMLElement) => {
+    const view = outerRef.current;
+    if (!view) return;
+    const top = el.offsetTop - view.scrollTop;
+    if (top < 0 || top > contentHeight * 0.7) scrollToY(el.offsetTop - contentHeight * 0.2);
+  }, [contentHeight, scrollToY]);
+  /** Same for a line further down a long paragraph (`y` in slider space). */
+  const followLine = useCallback((y: number) => {
+    const view = outerRef.current;
+    if (!view) return;
+    const top = y - view.scrollTop;
+    const line = fontSize * lineHeight;
+    if (top > contentHeight - line * 2 && top < contentHeight + line * 3) scrollToY(y - contentHeight * 0.2);
+  }, [contentHeight, fontSize, lineHeight, scrollToY]);
   /** Distance between the left edges of adjacent layout columns. */
   const columnPitch = useSingleCol ? stride : stride / 2;
 
@@ -280,15 +372,15 @@ export function TextContent({
     const innerH = outer.clientHeight - padding * 2;
     // Measure: a column never exceeds maxTextWidth or 70ch. A single-column
     // page is one such column; a two-column spread is two plus the gap.
-    const colMax = Math.min(maxTextWidth, Math.round(70 * measureCh(fontFamily, fontSize)));
-    const singleCol = outerW < 1200 || singleColFrozenRef.current;
+    const colMax = Math.min(maxTextWidth, Math.round(70 * (measureCh(fontFamily, fontSize) + letterSpacing * fontSize)));
+    const singleCol = scrolling || outerW < 1200 || singleColFrozenRef.current;
     const pw = Math.max(1, Math.min(innerW, singleCol ? colMax : colMax * 2 + columnGap));
 
     setContainerWidth(outerW);
     setPageWidth(pw);
     setContentHeight(innerH);
 
-  }, [padding, maxTextWidth, columnGap, fontFamily, fontSize, commentsEnabled]);
+  }, [padding, maxTextWidth, columnGap, fontFamily, fontSize, letterSpacing, commentsEnabled, scrolling]);
 
   // Count pages from the laid-out DOM. Runs after every commit that can change the layout, so the
   // count always matches the columns on screen (a count read before the new column width was
@@ -296,6 +388,11 @@ export function TextContent({
   const countPages = useCallback(() => {
     const slider = sliderRef.current;
     if (!slider || pageWidth <= 0 || contentHeight <= 0) return;
+    if (scrolling) {
+      const view = outerRef.current;
+      if (view) onMeasure(scrollPages({ max: view.scrollHeight - view.clientHeight, stride: scrollStride }));
+      return;
+    }
     const scrollW = slider.scrollWidth;
     const pages = Math.max(1, Math.ceil(scrollW / (pageWidth + columnGap)));
     onMeasure(pages);
@@ -308,24 +405,24 @@ export function TextContent({
         setContentFitsSingleCol(true);
       }
     }
-  }, [pageWidth, contentHeight, columnGap, onMeasure, shown.length]);
+  }, [pageWidth, contentHeight, columnGap, onMeasure, shown.length, scrolling, scrollStride]);
 
   useLayoutEffect(() => {
     countPages();
-  }, [countPages, colWidth, shown, extraParagraphs, streamText, fontFamily, fontSize, lineHeight, paraSpacing, simulateMode, simulateGenerating, simulateInputVisible]);
+  }, [countPages, layoutKey, colWidth, shown, extraParagraphs, streamText, fontFamily, fontSize, lineHeight, paraSpacing, simulateMode, simulateGenerating, simulateInputVisible]);
 
   // Late layout shifts: web fonts swapping in, images decoding.
   useEffect(() => {
     const slider = sliderRef.current;
     let alive = true;
-    void document.fonts?.ready.then(() => { if (alive) countPages(); });
-    const onLoad = () => countPages();
+    void document.fonts?.ready.then(() => { if (alive) { countPages(); relocate(); } });
+    const onLoad = () => { countPages(); relocate(); };
     slider?.addEventListener("load", onLoad, true);
     return () => {
       alive = false;
       slider?.removeEventListener("load", onLoad, true);
     };
-  }, [countPages]);
+  }, [countPages, relocate]);
 
 
   useEffect(() => {
@@ -348,7 +445,7 @@ export function TextContent({
   // Report the paragraphs visible on the current page (bookmarks, frontier, "read from here").
   useEffect(() => {
     const slider = sliderRef.current;
-    if (!slider || stride <= 0 || !onVisibleRangeChange) return;
+    if (scrolling || !slider || stride <= 0 || !onVisibleRangeChange) return;
     const pageStart = currentPage * stride;
     const pageEnd = pageStart + pageWidth;
     let first = -1;
@@ -365,20 +462,39 @@ export function TextContent({
       }
     }
     onVisibleRangeChange(Math.max(0, first), Math.max(0, last));
-  }, [currentPage, stride, pageWidth, onVisibleRangeChange, shown, totalPages]);
+  }, [scrolling, currentPage, stride, pageWidth, onVisibleRangeChange, shown, totalPages, layoutKey]);
 
   // Reveal a paragraph (bookmark, citation, branch): turn to its page once laid out.
   useEffect(() => {
     if (revealParaIndex === null || revealParaIndex < 0 || stride <= 0) return;
     const slider = sliderRef.current;
-    const el = slider?.querySelector<HTMLElement>(`[data-para-idx="${revealParaIndex}"]`);
+    if (!slider) return;
+    // The chapter title repeated as a paragraph isn't rendered: show the one after it.
+    const el = slider.querySelector<HTMLElement>(`[data-para-idx="${revealParaIndex}"]`)
+      ?? Array.from(slider.querySelectorAll<HTMLElement>("[data-para-idx]")).find((x) => Number(x.dataset.paraIdx) > revealParaIndex);
     if (!el) return;
-    const page = Math.floor(el.offsetLeft / stride);
+    const mark = revealMark ? el.querySelector(`[data-hl-id="${CSS.escape(revealMark)}"]`) : null;
+    const spot = (mark ?? revealLocate?.(el))?.getClientRects()[0];
+    if (scrolling) {
+      const y = spot ? spot.top - slider.getBoundingClientRect().top : el.offsetTop;
+      scrollToY(y - contentHeight * 0.2, false);
+      onRevealed?.();
+      if (mark || !revealLocate) flashPassage(mark ?? el);
+      return;
+    }
+    const left = spot ? spot.left - slider.getBoundingClientRect().left : el.offsetLeft;
+    const page = Math.floor((Math.max(0, left) + 1) / stride);
     if (page >= 0 && page < totalPages) {
       onPageRequest?.(page);
       onRevealed?.();
+      // A located spot (search match, link target) has its own marking.
+      if (mark || !revealLocate) flashPassage(mark ?? el);
     }
-  }, [revealParaIndex, stride, totalPages, onPageRequest, onRevealed]);
+  }, [revealParaIndex, revealMark, revealLocate, stride, totalPages, onPageRequest, onRevealed, scrolling, scrollToY, contentHeight]);
+
+  useEffect(() => {
+    if (containerWidth > 0 && pageWidth > 0) onGutterChange?.(Math.floor((containerWidth - pageWidth) / 2));
+  }, [containerWidth, pageWidth, onGutterChange]);
 
   // Reset single-col detection on chapter change
   useEffect(() => {
@@ -397,6 +513,7 @@ export function TextContent({
       if (h === "<p></p>" || h.trim() === "" || p.kind === "image") continue;
       if (h.includes("<img ") && !h.includes("<p")) continue;
       if (/<h[1-6][^>]*>/i.test(h)) continue;
+      if (h.startsWith('<div class="ai-fmt-game ')) continue; // a card takes no drop cap
       const text = p.text.trim();
       if (text.length < 80 && /^(chapter|part|story|book|prologue|epilogue|volume)\s/i.test(text)) continue;
       return i;
@@ -418,7 +535,21 @@ export function TextContent({
     );
   }, [fontSize, lineHeight]);
 
+  const canAddComment = !!onAddComment;
+  const toggleComments = useCallback((i: number) => {
+    setExpandedCommentPara((prev) => (prev === i ? null : i));
+    setAddingCommentPara(null);
+    setCommentInput("");
+  }, []);
+  const toggleAddComment = useCallback((i: number) => {
+    setAddingCommentPara((prev) => (prev === i ? null : i));
+    setExpandedCommentPara(null);
+    setCommentInput("");
+  }, []);
+
   const paragraphsJSX = useMemo(() => {
+    const softHyphens = hyphenate && !hasNativeHyphens();
+    const indentOf = (k: number) => (k > 0 && paraIndent === "indent" ? fontSize * 1.5 : undefined);
     const isRead = (idx: number) => ttsShowReadMark && ttsHighWaterMark >= 0 && (
       ttsParagraphIndex >= 0
         ? (idx < ttsParagraphIndex && idx <= ttsHighWaterMark)
@@ -439,108 +570,46 @@ export function TextContent({
 
       if (p.kind === "image" || (html.includes("<img ") && !html.includes("<p"))) {
         return (
-          <div
-            key={p.id}
-            data-para-idx={i}
-            data-para-id={p.id}
-            className="reader-image"
-            style={{ marginBottom: `${paraSpacing}px`, breakInside: "avoid" }}
-            dangerouslySetInnerHTML={{ __html: html }}
-          />
+          <ImageParagraph key={p.id} index={i} paraId={p.id} html={html} marginBottom={paraSpacing} />
         );
       }
 
       const isFirst = i === firstTextIndex;
-      const renderedHtml = isFirst ? buildFirstParagraph(html) : html;
+      const withBreaks = softHyphens ? hyphenateHtml(html) : html;
+      const renderedHtml = isFirst ? buildFirstParagraph(withBreaks) : withBreaks;
       const paraComments = commentsByPara.get(i);
       const hasComments = commentsEnabled && !!paraComments && paraComments.length > 0;
 
       return (
-        <div
+        <Paragraph
           key={p.id}
-          data-para-idx={i}
-          data-para-id={p.id}
-          className="comment-para-wrap"
-          style={{
-            marginBottom: `${paraSpacing}px`,
-            textIndent: !isFirst && k > 0 ? `${fontSize * 1.5}px` : undefined,
-            opacity: opacityOf(i),
-            transition: "opacity 0.45s cubic-bezier(0.32, 0.72, 0, 1)",
-            position: "relative",
-          }}
-        >
-          <span data-para-content dangerouslySetInnerHTML={{ __html: renderedHtml }} />
-          {/* Comment indicator — absolutely positioned, zero layout impact */}
-          {hasComments && (
-            <span
-              className="comment-badge"
-              data-comment-para={i}
-              onClick={(e) => {
-                e.stopPropagation();
-                setExpandedCommentPara(prev => prev === i ? null : i);
-                setAddingCommentPara(null);
-                setCommentInput("");
-              }}
-              style={{
-                position: "absolute", left: "calc(100% + 10px)", right: "auto", top: "2px",
-                display: "inline-flex", alignItems: "center", gap: "2px",
-                cursor: "pointer", opacity: 0.7, transition: "opacity 0.15s ease",
-                zIndex: 5,
-              }}
-            >
-              {paraComments!.some((c) => c.author === "ai") && (
-                <CommentAvatar author="ai" />
-              )}
-              {paraComments!.some((c) => c.author === "user") && (
-                <CommentAvatar
-                  author="user"
-                  className={paraComments!.some((c) => c.author === "ai") ? "-ml-1.5" : undefined}
-                />
-              )}
-            </span>
-          )}
-          {/* Add comment icon — absolutely positioned, hidden until hover */}
-          {commentsEnabled && !hasComments && onAddComment && (
-            <span
-              className="comment-add-btn"
-              onClick={(e) => {
-                e.stopPropagation();
-                setAddingCommentPara(prev => prev === i ? null : i);
-                setExpandedCommentPara(null);
-                setCommentInput("");
-              }}
-              style={{
-                position: "absolute", left: "calc(100% + 10px)", right: "auto", top: "2px",
-                display: "inline-flex", alignItems: "center",
-                cursor: "pointer", opacity: 0, transition: "opacity 0.15s ease",
-                zIndex: 5,
-              }}
-            >
-              <span className="inline-flex size-5 items-center justify-center rounded-full bg-current/10 shadow-xs">
-                <Plus className="size-3.5" strokeWidth={2} />
-              </span>
-            </span>
-          )}
-        </div>
+          index={i}
+          paraId={p.id}
+          html={renderedHtml}
+          marginBottom={paraSpacing}
+          textIndent={isFirst ? undefined : indentOf(k)}
+          opacity={opacityOf(i)}
+          hasAiComment={hasComments && paraComments.some((c) => c.author === "ai")}
+          hasUserComment={hasComments && paraComments.some((c) => c.author === "user")}
+          canAddComment={commentsEnabled && !hasComments && canAddComment}
+          onToggleComments={toggleComments}
+          onToggleAdd={toggleAddComment}
+        />
       );
     });
     // A "what if" branch: the generated continuation follows the branch point.
     const extra = extraParagraphs.map((html, k) => {
       const idx = paras.length + k;
       return (
-        <div
+        <Paragraph
           key={`branch-${k}`}
-          data-para-idx={idx}
+          index={idx}
+          html={softHyphens ? hyphenateHtml(html) : html}
           className="reader-branch-para"
-          style={{
-            marginBottom: `${paraSpacing}px`,
-            textIndent: `${fontSize * 1.5}px`,
-            opacity: opacityOf(idx),
-            transition: "opacity 0.45s cubic-bezier(0.32, 0.72, 0, 1)",
-          }}
-        >
-          <span data-para-content dangerouslySetInnerHTML={{ __html: html }} />
-        </div>
+          marginBottom={paraSpacing}
+          textIndent={indentOf(1)}
+          opacity={opacityOf(idx)}
+        />
       );
     });
     return [...body, ...extra];
@@ -553,12 +622,16 @@ export function TextContent({
     firstTextIndex,
     fontSize,
     paraSpacing,
+    paraIndent,
+    hyphenate,
     ttsShowReadMark,
     ttsHighWaterMark,
     ttsParagraphIndex,
     commentsEnabled,
     commentsByPara,
-    onAddComment,
+    canAddComment,
+    toggleComments,
+    toggleAddComment,
     buildFirstParagraph,
   ]);
 
@@ -579,7 +652,9 @@ export function TextContent({
   const titleJSX = showTitle ? (
     <div
       style={{
-        columnSpan: "all" as const,
+        // In the flow, not `column-span: all`: a spanning title shortens every later page of the
+        // chapter by its own height, not just the first.
+        breakInside: "avoid",
         textAlign: "center",
         marginBottom: `${paraSpacing * 2}px`,
         paddingTop: `${Math.round(paraSpacing * 1.5)}px`,
@@ -688,6 +763,8 @@ export function TextContent({
     const paraEl = slider.querySelector(`[data-para-idx="${ttsParagraphIndex}"]`) as HTMLElement | null;
     if (!paraEl) return;
 
+    if (scrolling) { followPara(paraEl); return; }
+
     // The paragraph's left offset relative to the slider tells us which page it's on
     const paraLeft = paraEl.offsetLeft;
     const targetPage = Math.floor(paraLeft / stride);
@@ -703,12 +780,12 @@ export function TextContent({
   const showParaHighlight = ttsHighlightMode === "paragraph" || ttsHighlightMode === "both";
   const showWordBold = ttsHighlightMode === "both";
 
-  const [wordRects, setWordRects] = useState<DOMRect[]>([]);
-  const [paraRects, setParaRects] = useState<DOMRect[]>([]);
+  const [wordRects, setWordRects] = useRects();
+  const [paraRects, setParaRects] = useRects();
 
-  // Word highlight rects (for "word" mode)
+  // Rects of the spoken word: a filled highlight in "word" mode, an underline in "both" mode.
   useEffect(() => {
-    if (!showWordHighlight) { setWordRects([]); return; }
+    if (!showWordHighlight && !showWordBold) { setWordRects([]); return; }
 
     const ttsPlaying = ttsStatus === "playing" || ttsStatus === "synthesizing";
     if (!ttsPlaying || ttsActiveWordIndex < 0 || ttsParagraphIndex < 0) {
@@ -742,7 +819,7 @@ export function TextContent({
     } catch {
       setWordRects([]);
     }
-  }, [showWordHighlight, ttsStatus, ttsParagraphIndex, ttsActiveWordIndex, fontSize, lineHeight, shown]);
+  }, [showWordHighlight, showWordBold, ttsStatus, ttsParagraphIndex, ttsActiveWordIndex, fontSize, lineHeight, shown, setWordRects]);
 
   // Paragraph highlight rects (for "paragraph" and "both" modes)
   // Uses Range over all text nodes to get accurate column-aware rects
@@ -797,7 +874,7 @@ export function TextContent({
         const x = Math.max(0, minX - pad);
         const y = Math.max(0, minY - pad / 2);
         const right = Math.min(pageWidth, maxX + pad);
-        const bottom = Math.min(contentHeight, maxY + pad / 2);
+        const bottom = scrolling ? maxY + pad / 2 : Math.min(contentHeight, maxY + pad / 2);
         return new DOMRect(x, y, right - x, bottom - y);
       });
 
@@ -805,49 +882,12 @@ export function TextContent({
     } catch {
       setParaRects([]);
     }
-  }, [showParaHighlight, ttsStatus, ttsParagraphIndex, ttsActiveWordIndex, columnPitch, pageWidth, contentHeight]);
-
-  // Word underline rects for "both" mode (overlay approach — no DOM mutation)
-  const [bothWordRects, setBothWordRects] = useState<DOMRect[]>([]);
-
-  useEffect(() => {
-    if (!showWordBold) { setBothWordRects([]); return; }
-
-    const ttsPlaying = ttsStatus === "playing" || ttsStatus === "synthesizing";
-    if (!ttsPlaying || ttsActiveWordIndex < 0 || ttsParagraphIndex < 0) {
-      setBothWordRects([]);
-      return;
-    }
-
-    const slider = sliderRef.current;
-    const clipper = slider?.parentElement;
-    if (!slider || !clipper) { setBothWordRects([]); return; }
-
-    const paraEl = slider.querySelector(`[data-para-idx="${ttsParagraphIndex}"]`);
-    if (!paraEl) { setBothWordRects([]); return; }
-
-    try {
-      const range = wordRangeIn(paraEl, ttsActiveWordIndex);
-      if (!range) { setBothWordRects([]); return; }
-      const clipperRect = clipper.getBoundingClientRect();
-      const computedLH = parseFloat(getComputedStyle(paraEl).lineHeight) || (fontSize * lineHeight);
-      const rects = Array.from(range.getClientRects()).map(r => {
-        const heightDiff = computedLH - r.height;
-        return new DOMRect(
-          r.x - clipperRect.x,
-          r.y - clipperRect.y - heightDiff / 2,
-          r.width,
-          computedLH,
-        );
-      });
-      setBothWordRects(rects);
-    } catch {
-      setBothWordRects([]);
-    }
-  }, [showWordBold, ttsStatus, ttsParagraphIndex, ttsActiveWordIndex, fontSize, lineHeight, shown]);
+  }, [showParaHighlight, ttsStatus, ttsParagraphIndex, ttsActiveWordIndex, columnPitch, pageWidth, contentHeight, scrolling, setParaRects]);
 
   // ── Speed Reader: auto-navigate + highlight ──
 
+  // Scrolling, `currentPage` changes under the reader's hand: only a new paragraph is followed.
+  const followedPage = scrolling ? 0 : currentPage;
   // Auto-navigate to page containing the speed reader paragraph
   useEffect(() => {
     if (!speedReaderActive || speedReaderParaIndex < 0) return;
@@ -857,15 +897,16 @@ export function TextContent({
     const paraEl = slider.querySelector(`[data-para-idx="${speedReaderParaIndex}"]`) as HTMLElement | null;
     if (!paraEl) return;
 
+    if (scrolling) { followPara(paraEl); return; }
     const paraLeft = paraEl.offsetLeft;
     const targetPage = Math.floor(paraLeft / stride);
-    if (targetPage !== currentPage && targetPage >= 0 && targetPage < totalPages) {
+    if (targetPage !== followedPage && targetPage >= 0 && targetPage < totalPages) {
       onPageRequest?.(targetPage);
     }
-  }, [speedReaderActive, speedReaderParaIndex, stride, currentPage, totalPages, onPageRequest]);
+  }, [speedReaderActive, speedReaderParaIndex, stride, followedPage, totalPages, onPageRequest, scrolling, followPara]);
 
   // Speed reader chunk underline: find the chunk text within the paragraph and underline it
-  const [srChunkRects, setSrChunkRects] = useState<DOMRect[]>([]);
+  const [srChunkRects, setSrChunkRects] = useRects();
 
   useEffect(() => {
     if (!speedReaderActive || speedReaderParaIndex < 0 || !speedReaderChunkText) {
@@ -942,17 +983,21 @@ export function TextContent({
     } catch {
       setSrChunkRects([]);
     }
-  }, [speedReaderActive, speedReaderParaIndex, speedReaderChunkText, speedReaderChunkOffset, currentPage, fontSize, lineHeight]);
+  }, [speedReaderActive, speedReaderParaIndex, speedReaderChunkText, speedReaderChunkOffset, currentPage, fontSize, lineHeight, setSrChunkRects]);
+
+  // Scrolling: keep up with the voice and the pacer down a paragraph taller than the screen.
+  const lineY = scrolling ? (speedReaderActive ? srChunkRects : wordRects)[0]?.y : undefined;
+  useEffect(() => {
+    if (lineY !== undefined) followLine(lineY);
+  // Only a new line is followed, never a new layout.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lineY]);
 
   // ── Render ──────────────────────────────────────────
 
   const translateX = currentPage * stride;
 
-  const readingTheme: ReadingTheme = theme.bgRaw === "#f4ecd8"
-    ? "sepia"
-    : theme.bgRaw === "#fafafa"
-      ? "light"
-      : "dark";
+  const readingTheme: ReadingTheme = readingThemeProp ?? "dark";
   const sel = SELECTION_COLORS[readingTheme] ?? SELECTION_COLORS.dark;
   const ttsCol = TTS_HIGHLIGHT_COLORS[readingTheme] ?? TTS_HIGHLIGHT_COLORS.dark;
   const ttsParaCol = TTS_PARA_COLORS[readingTheme] ?? TTS_PARA_COLORS.dark;
@@ -963,7 +1008,7 @@ export function TextContent({
       className="reader-content h-full select-text"
       style={{
         padding: `${padding}px`,
-        overflow: "hidden",
+        ...(scrolling ? { overflowX: "hidden", overflowY: "auto", overscrollBehavior: "contain" } : { overflow: "hidden" }),
         position: "relative",
       }}
     >
@@ -971,36 +1016,43 @@ export function TextContent({
       <div
         ref={clipperRef}
         className={`mx-auto${slideClass ? ` ${slideClass}` : ""}`}
-        data-reading-theme={readingThemeProp ?? readingTheme}
+        data-reading-theme={paperBase(readingTheme)}
         style={{
           width: `${pageWidth}px`,
-          height: `${contentHeight}px`,
+          height: scrolling ? undefined : `${contentHeight}px`,
           // Clip to the page, but let the right column's comment badges sit in the margin beside
           // it (they live in the gutter, never on glyphs). The next page starts a 48px gap away.
-          clipPath: `inset(0 -${BADGE_GUTTER}px 0 0)`,
+          clipPath: scrolling ? undefined : `inset(0 -${BADGE_GUTTER}px 0 0)`,
           position: "relative",
         }}
       >
         {hasAiFormatting && <style>{AI_FORMATTING_STYLES}</style>}
+        {hasAiFormatting && <style>{GAME_ELEMENT_STYLES}</style>}
         {/* Slider: absolutely positioned, CSS transition handles page animation */}
         <div
           ref={sliderRef}
           className={theme.text}
           style={{
-            position: "absolute",
-            top: 0,
-            left: 0,
-            height: `${contentHeight}px`,
-            columnWidth: `${colWidth}px`,
-            columnGap: `${columnGap}px`,
-            columnFill: "auto" as const,
+            ...(scrolling ? { position: "relative" as const } : {
+              position: "absolute" as const,
+              top: 0,
+              left: 0,
+              height: `${contentHeight}px`,
+              columnWidth: `${colWidth}px`,
+              columnGap: `${columnGap}px`,
+              columnFill: "auto" as const,
+              transform: `translateX(-${translateX}px)`,
+              transition: animated
+                ? "transform 0.3s cubic-bezier(0.22, 1, 0.36, 1)"
+                : "none",
+            }),
             fontFamily,
             fontSize: `${fontSize}px`,
             lineHeight,
-            transform: `translateX(-${translateX}px)`,
-            transition: animated
-              ? "transform 0.3s cubic-bezier(0.22, 1, 0.36, 1)"
-              : "none",
+            letterSpacing: letterSpacing ? `${letterSpacing}em` : undefined,
+            wordSpacing: wordSpacing ? `${wordSpacing}em` : undefined,
+            textAlign,
+            hyphens: hyphenate ? "auto" : "manual",
           }}
         >
           {titleJSX}
@@ -1183,7 +1235,7 @@ export function TextContent({
         ))}
 
         {/* TTS current word underline ("both" mode only) */}
-        {showWordBold && bothWordRects.map((r, i) => (
+        {showWordBold && wordRects.map((r, i) => (
           <div
             key={`both-${i}`}
             style={{
@@ -1193,7 +1245,7 @@ export function TextContent({
               width: `${r.width + 4}px`,
               height: "2px",
               borderRadius: "1px",
-              backgroundColor: ttsCol.fg === "white" ? "rgba(255,255,255,0.55)" : "rgba(0,0,0,0.35)",
+              backgroundColor: !isLightPaper(readingTheme) ? "rgba(255,255,255,0.55)" : "rgba(0,0,0,0.35)",
               pointerEvents: "none",
               transition: "left 0.05s ease, top 0.05s ease, width 0.05s ease",
               zIndex: 1,
@@ -1224,6 +1276,21 @@ export function TextContent({
           />
         ))}
 
+        {ruler && !speedReaderActive && (
+          <ReadingRuler
+            {...ruler}
+            sliderRef={sliderRef} pageRef={clipperRef}
+            // Scrolling, the whole chapter is one page and the band scrolls with it.
+            currentPage={scrolling ? 0 : currentPage} stride={stride} pageWidth={pageWidth}
+            onBand={scrolling ? (y) => { if (y < (outerRef.current?.scrollTop ?? 0) || y > (outerRef.current?.scrollTop ?? 0) + contentHeight - fontSize * lineHeight * 2) scrollToY(y - contentHeight * 0.3); } : undefined}
+            columnPitch={columnPitch} columnGap={columnGap}
+            linePx={fontSize * lineHeight} fontSize={fontSize}
+            layoutKey={layoutKey} content={shown}
+            // Night's paper is a see-through tint (--bg-inset) over the canvas; the ruler needs it solid.
+            paper={readingTheme === "dark" ? "color-mix(in srgb, black 28%, var(--canvas))" : theme.bgRaw}
+          />
+        )}
+
         {/* Text selection toolbar */}
         <SelectionToolbar
           theme={theme}
@@ -1235,6 +1302,9 @@ export function TextContent({
           onPlayFromParagraph={onPlayFromParagraph}
         />
 
+        {scrolling && !simulateMode && (
+          <ChapterEnd next={nextChapterTitle} muted={theme.muted} onNext={() => onPastEdge?.("next")} />
+        )}
       </div>
 
       {/* Comment popover — rendered outside the paginated slider, fixed to viewport */}
@@ -1349,6 +1419,8 @@ export function TextContent({
         .comment-badge:hover {
           opacity: 1 !important;
         }
+        /* Break marker of hyphenateHtml(): the soft hyphen is drawn, never part of the text. */
+        .hy::before { content: "\\00AD"; }
         .reader-image img {
           max-width: 100%;
           height: auto;
@@ -1415,20 +1487,23 @@ export function TextContent({
   );
 }
 
-// ── Comment avatar (AI = accent sparkle, you = success person) ──
-function CommentAvatar({ author, className }: { author: string; className?: string }) {
-  const ai = author === "ai";
+/** Below the last line when scrolling: what comes next. */
+function ChapterEnd({ next, muted, onNext }: { next?: string | null; muted: string; onNext: () => void }) {
   return (
-    <span
-      aria-label={ai ? "AI note" : "Your note"}
-      className={`inline-flex size-5 shrink-0 items-center justify-center rounded-full shadow-xs ${
-        ai ? "bg-brand text-brand-fg" : "bg-success text-brand-fg"
-      } ${className ?? ""}`}
-    >
-      {ai
-        ? <Sparkles className="size-3.5" strokeWidth={2} />
-        : <User className="size-3.5" strokeWidth={2} />}
-    </span>
+    <div className="flex flex-col items-center gap-3 pt-16 pb-24 text-center select-none">
+      <span aria-hidden className="h-0.5 w-10 rounded-full bg-brand/40" />
+      {next ? (
+        <>
+          <Button variant="secondary" shape="pill" onClick={onNext} className="max-w-full">
+            <span className="truncate">{next}</span>
+            <ArrowRight strokeWidth={1.75} />
+          </Button>
+          <p className={`text-xs ${muted}`}>Or keep scrolling</p>
+        </>
+      ) : (
+        <p className={`font-display text-base ${muted}`}>The end</p>
+      )}
+    </div>
   );
 }
 
@@ -1446,6 +1521,23 @@ function isTitleParagraph(html: string, title: string): boolean {
 
 function stripTags(s: string): string {
   return s.replace(/<[^>]+>/g, "").replace(/&[^;]+;/g, " ").trim();
+}
+
+/**
+ * Overlay rects that keep their identity while the geometry is unchanged. The highlight effects run
+ * on every spoken word, and a fresh array each time would re-render the page for nothing.
+ */
+function useRects(): [DOMRect[], (next: DOMRect[]) => void] {
+  const [rects, setRects] = useState<DOMRect[]>([]);
+  const set = useCallback((next: DOMRect[]) => {
+    setRects((prev) => (sameRects(prev, next) ? prev : next));
+  }, []);
+  return [rects, set];
+}
+
+function sameRects(a: DOMRect[], b: DOMRect[]): boolean {
+  return a.length === b.length
+    && a.every((r, i) => r.x === b[i].x && r.y === b[i].y && r.width === b[i].width && r.height === b[i].height);
 }
 
 /** Width of the "0" glyph (CSS `ch`) for a font, in px. Falls back to 0.5em. */

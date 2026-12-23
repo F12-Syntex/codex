@@ -8,6 +8,8 @@
  * legacy `items` table change when a book is re-imported).
  */
 
+import type { Collection, CollectionInput, ShelfInfo, ShelfOverview, ShelfPatch } from "./collections";
+
 // ── Taxonomy ────────────────────────────────────────────────────────────────
 
 /** Fixed genre taxonomy the model must choose from (output is validated against it). */
@@ -221,10 +223,76 @@ export interface LibraryRpcMap {
   /** Reading progress of every book (`readProgress:*` settings), without loading every setting
    *  over IPC at start-up (AI_AUDIT §7 #5). */
   "library:progress": () => Record<string, LibraryProgress>;
+  /** The reader reached the end of the book's last chapter by reading, not by a jump. */
+  "library:reading:end": (filePath: string) => void;
+  /** Reverts an automatic shelf move (`shelved` event); null when the book was moved again since. */
+  "library:reading:undo": (undoId: string) => ShelfMove | null;
+  "library:bulk:apply": (req: BulkEditRequest) => BulkEditResult;
+  /** Puts back everything one bulk edit changed. */
+  "library:bulk:undo": (undoId: string) => BulkEditedItem[];
+  /** Rating, finish date and last page turn of every book that has any. */
+  "library:shelf:overview": () => ShelfOverview;
+  "library:shelf:set": (filePath: string, patch: ShelfPatch) => ShelfInfo;
+  "library:collections:list": () => Collection[];
+  /** Creates (no id) or updates. Rejects without a name, or for a smart one without a usable rule. */
+  "library:collections:save": (input: CollectionInput) => Collection;
+  "library:collections:delete": (id: number) => void;
+  /** Add or remove books of a hand-picked collection. */
+  "library:collections:members": (id: number, filePaths: string[], member: boolean) => Collection;
 }
 
 export interface LibraryProgress {
   /** 0-based chapter the reader is on. */
   chapter: number;
   totalChapters: number;
+  /** 0-based page within the chapter, and the chapter's page count at the reader's layout. */
+  page?: number;
+  totalPages?: number;
+  /** The number the reader shows for this chapter, of how many. Null on a cover, contents page or
+   *  other page outside the story; missing in places saved before 1.18. */
+  number?: number | null;
+  numbered?: number;
+  /** Epoch ms. */
+  lastReadAt?: number;
+  /** The end of the last chapter was reached. */
+  finished?: boolean;
+}
+
+/** Where a book now is, after a move made in main. */
+export interface ShelfMove {
+  id: number;
+  filePath: string;
+  section: "books" | "comic";
+  view: string;
+}
+
+/** Broadcast to every window on `library:event`. */
+export type LibraryEvent =
+  | { type: "progress"; filePath: string; progress: LibraryProgress }
+  | { type: "shelved"; reason: "opened" | "finished"; title: string; move: ShelfMove; undoId: string };
+
+// ── Bulk edit ───────────────────────────────────────────────────────────────
+
+/** Only the given fields change. */
+export interface BulkEditRequest {
+  ids: number[];
+  author?: string;
+  /** `name: null` takes the books out of their series. Books missing from `numbers` get none. */
+  series?: { name: string | null; numbers?: Record<number, number | null> };
+  addGenres?: string[];
+  removeGenres?: string[];
+  section?: "books" | "comic";
+  view?: string;
+}
+
+export interface BulkEditedItem {
+  id: number;
+  author: string;
+  section: "books" | "comic";
+  view: string;
+}
+
+export interface BulkEditResult {
+  undoId: string;
+  items: BulkEditedItem[];
 }

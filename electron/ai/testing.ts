@@ -156,7 +156,7 @@ export function fakeBooks(books: Record<string, SourceChapter[]>): BookContentRe
         parserVersion: 1,
         isImageBook: false,
         toc: chapters.map((c) => ({ label: c.title, chapterIndex: c.index, chapterId: c.id })),
-        chapters: chapters.map((c) => ({ ...c, paragraphs: c.paras.map((p) => p.text), htmlParagraphs: c.paras.map((p) => p.html) })),
+        chapters: chapters,
       };
     },
   };

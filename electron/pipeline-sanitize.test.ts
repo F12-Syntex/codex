@@ -120,7 +120,7 @@ test("malicious EPUB: nothing executable reaches legacy or V2 output", async () 
   ]);
   const legacy = parseBookContent(file, "EPUB");
   const v2 = await parseBookContentV2(file, "EPUB");
-  for (const ch of [...legacy.chapters, ...v2.chapters]) {
+  for (const ch of legacy.chapters) {
     for (const h of ch.htmlParagraphs) assertSafe(h, `legacy ${ch.title}`);
   }
   for (const ch of v2.chapters) for (const p of ch.paras) assertSafe(p.html, `v2 ${p.id}`);

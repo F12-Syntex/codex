@@ -11,14 +11,15 @@
  */
 
 import fs from "fs";
-import path from "path";
 import type { BookContentV2, SourceChapter } from "../shared/pipeline/types";
 import type { BookContentReader } from "../ai/registry";
+import { extensionOf, formatOf } from "../shared/library/formats";
 import { PARSER_VERSION } from "../shared/pipeline/ids";
 import { toSourceChapter } from "../shared/pipeline/source";
 
 export interface ContentCacheDeps {
-  parse(filePath: string, format: string): Promise<BookContentV2>;
+  /** `key` identifies this version of the file (path, mtime, size, parser version). */
+  parse(filePath: string, format: string, key: string): Promise<BookContentV2>;
   /** Library format for the file (e.g. "EPUB"), or null if unknown. */
   lookupFormat?(filePath: string): string | null;
   /** Null when the file doesn't exist. */
@@ -36,7 +37,7 @@ interface Entry {
 }
 
 export function formatFromExtension(filePath: string): string {
-  return path.extname(filePath).slice(1).toUpperCase();
+  return formatOf(filePath) ?? extensionOf(filePath).toUpperCase();
 }
 
 function defaultStat(filePath: string): { mtimeMs: number; size: number } | null {
@@ -52,8 +53,6 @@ function sizeOf(book: BookContentV2): number {
   let n = 0;
   for (const ch of book.chapters) {
     for (const p of ch.paras) n += p.html.length + p.text.length;
-    // legacy mirrors are separate strings for text books (shared refs for image books)
-    if (!book.isImageBook) for (const h of ch.htmlParagraphs) n += h.length;
   }
   return n;
 }
@@ -96,7 +95,7 @@ export class BookContentCache implements BookContentReader {
     const inflight = this.pending.get(key);
     if (inflight) return inflight;
 
-    const p = this.deps.parse(filePath, this.resolveFormat(filePath)).then(
+    const p = this.deps.parse(filePath, this.resolveFormat(filePath), key).then(
       (book) => {
         this.pending.delete(key);
         // Only store if the file didn't change while parsing.

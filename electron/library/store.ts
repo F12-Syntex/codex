@@ -19,6 +19,7 @@ const SOURCES: readonly LibrarySource[] = ["ai", "web", "user", "local"];
 
 interface TagRow { file_path: string; kind: string; tag: string; source: string; status: string }
 interface SeriesRow { file_path: string; name: string; series_key: string; number: number | null; source: string }
+interface ReadingRow { file_path: string; last_read_at: number | null; reached_end: number }
 interface AIRow {
   file_path: string; version: number; language: string | null; one_line: string | null;
   ai_series: string | null; ai_series_number: number | null; tagged_at: number;
@@ -35,6 +36,25 @@ function toTag(r: TagRow): LibraryTag {
     status: pick(r.status, DECISIONS, "suggested"),
     source: pick(r.source, SOURCES, "ai"),
   };
+}
+
+/** A stored reader position (`readProgress:*` value), or null when malformed. */
+export function parseProgress(raw: string): LibraryProgress | null {
+  try {
+    const p = JSON.parse(raw) as { chapter?: unknown; totalChapters?: unknown; page?: unknown; totalPages?: unknown; number?: unknown; numbered?: unknown };
+    if (typeof p.chapter !== "number" || typeof p.totalChapters !== "number" || p.totalChapters <= 0) return null;
+    return {
+      chapter: p.chapter, totalChapters: p.totalChapters,
+      ...(typeof p.page === "number" && typeof p.totalPages === "number" ? { page: p.page, totalPages: p.totalPages } : {}),
+      ...(typeof p.numbered === "number" && p.numbered > 0 ? { number: typeof p.number === "number" ? p.number : null, numbered: p.numbered } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function withReading(p: LibraryProgress, r: ReadingRow | undefined): LibraryProgress {
+  return { ...p, ...(r?.last_read_at ? { lastReadAt: Number(r.last_read_at) } : {}), ...(r?.reached_end ? { finished: true } : {}) };
 }
 
 const num = (v: unknown): number | null => (v === null || v === undefined || !Number.isFinite(Number(v)) ? null : Number(v));
@@ -225,21 +245,26 @@ export class LibraryStore {
     } catch {
       return out; // no settings table (tests)
     }
+    const reading = new Map(this.db.all<ReadingRow>("SELECT file_path, last_read_at, reached_end FROM item_reading").map((r) => [r.file_path, r]));
     for (const r of rows) {
-      try {
-        const p = JSON.parse(r.value) as { chapter?: unknown; totalChapters?: unknown };
-        if (typeof p.chapter === "number" && typeof p.totalChapters === "number" && p.totalChapters > 0) {
-          out[r.key.slice(prefix.length)] = { chapter: p.chapter, totalChapters: p.totalChapters };
-        }
-      } catch { /* malformed row */ }
+      const filePath = r.key.slice(prefix.length);
+      const p = parseProgress(r.value);
+      if (p) out[filePath] = withReading(p, reading.get(filePath));
     }
     return out;
+  }
+
+  /** One book's `readingProgress()` entry. */
+  progressOf(filePath: string): LibraryProgress | null {
+    const raw = this.db.get<{ value: string }>("SELECT value FROM settings WHERE key = ?", [`readProgress:${filePath}`])?.value;
+    const p = raw ? parseProgress(raw) : null;
+    return p && withReading(p, this.db.get<ReadingRow>("SELECT file_path, last_read_at, reached_end FROM item_reading WHERE file_path = ?", [filePath]));
   }
 
   /** Remove everything for a book (e.g. deleted from the library). */
   forget(filePath: string): void {
     this.db.transaction(() => {
-      for (const t of ["item_tags", "item_series", "item_series_dismissed", "item_ai"]) {
+      for (const t of ["item_tags", "item_series", "item_series_dismissed", "item_ai", "item_reading", "item_shelf", "collection_items"]) {
         this.db.run(`DELETE FROM ${t} WHERE file_path = ?`, [filePath]);
       }
     });

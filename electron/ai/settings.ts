@@ -19,6 +19,7 @@
 
 import type { AISettings, BookAIPrefs, ModelRole, PublicAISettings } from "../shared/ai/types";
 import { MODEL_ROLES } from "../shared/ai/types";
+import { isReadingMode } from "../shared/pipeline/reading-modes";
 import type { SqlDb } from "../db/sql";
 import { DEFAULT_MODELS } from "../shared/ai/models";
 
@@ -138,7 +139,7 @@ function normalisePrefs(v: unknown, base: BookAIPrefs): BookAIPrefs {
   const bool = (k: keyof BookAIPrefs) => (typeof p[k] === "boolean" ? (p[k] as boolean) : (base[k] as boolean));
   return {
     titles: bool("titles"),
-    rewrite: pickEnum(p.rewrite, ["off", "polish", "concise"] as const, base.rewrite),
+    rewrite: isReadingMode(p.rewrite) ? p.rewrite : base.rewrite,
     formatting: bool("formatting"),
     knowledge: bool("knowledge"),
     comments: bool("comments"),

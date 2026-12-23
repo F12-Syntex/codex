@@ -5,12 +5,18 @@
  * renderer through the `@shared/*` path alias.
  *
  * Fixed layer order (AI_AUDIT §4.5):
- *   0 source → 1 rewrite → 2 format → 3 sanitize → 4 lexicon → 5 annotate → 6 decorate → 7 project
+ *   0 source → 1 rewrite → 2 format (+ game elements) → 3 sanitize → 4 lexicon → 5 annotate → 6 decorate → 7 project
  *
  * Everything derived from book text is anchored by stable ids (`ChapterId`, `ParaId`), never by
  * array index. A layer may only replace a paragraph's html, drop it, or merge it into another
  * paragraph; it may never reorder or insert paragraphs.
  */
+
+import type { HighlightColor } from "../notes/types";
+import type { GameProfile } from "./game";
+import type { SanitizeSink } from "./links";
+
+export type HighlightTone = "quote" | "vocab" | HighlightColor;
 
 // ── Identity ────────────────────────────────────────────────────────────────
 
@@ -30,6 +36,9 @@ export interface ParaRef {
   filePath: string;
   chapterId: ChapterId;
   paraId: ParaId;
+  /** `data-hl-id` of a mark inside the paragraph. A reveal lands on the page showing the mark
+   *  (a long paragraph can start a page earlier). */
+  mark?: string;
 }
 
 // ── Layer 0: source ─────────────────────────────────────────────────────────
@@ -45,7 +54,26 @@ export interface SourcePara {
   html: string;
   /** Visible plain text of `html` (no tags, entities decoded). AI inputs use this, pre-lexicon. */
   text: string;
+  /** (Additive) Footnote, cross-reference and external links, resolved by the parser. Kept beside
+   *  the html, never in it, so ids and `sourceHash` don't depend on them (`links.ts`). */
+  links?: ParaLink[];
 }
+
+/** A position inside a paragraph: `at` counts visible non-whitespace characters (`links.ts`). */
+export interface LinkTarget {
+  chapterId: ChapterId;
+  paraId: ParaId;
+  at: number;
+}
+
+/** `start`/`end` use the same units as `LinkTarget.at`; `label` is the text between them. */
+export type ParaLink = { start: number; end: number; label: string } & (
+  | { kind: "note"; target: LinkTarget; noteEnd: { paraId: ParaId; at: number } }
+  /** `back`: from a note to its reference. `ref`: any other place in the book. */
+  | { kind: "ref" | "back"; target: LinkTarget }
+  /** Validated http(s) only (`safeExternalUrl`). */
+  | { kind: "external"; url: string }
+);
 
 export interface SourceChapter {
   id: ChapterId;
@@ -72,11 +100,7 @@ export interface BookContentV2 {
   parserVersion: number;
   isImageBook: boolean;
   toc: TocEntry[];
-  chapters: (SourceChapter & {
-    /** Legacy mirrors of `paras[].text` / `paras[].html`, kept until Phase 3. */
-    paragraphs: string[];
-    htmlParagraphs: string[];
-  })[];
+  chapters: SourceChapter[];
   /** Pass-through of the legacy `BookContent` presentation hints. */
   fontFamily?: string;
   fontSizePx?: number;
@@ -88,7 +112,8 @@ export interface BookContentV2 {
 /** Keyed by SOURCE ParaId, strictly 1:1. A dropped paragraph is explicit, never a missing key. */
 export type RewriteEntry = { html: string } | { dropped: true };
 
-export type RewriteMode = "polish" | "concise";
+/** Labels and one-line descriptions: `reading-modes.ts`. */
+export type RewriteMode = "polish" | "clean" | "concise" | "brief";
 
 export interface RewriteLayer {
   mode: RewriteMode;
@@ -102,7 +127,10 @@ export interface RewriteLayer {
 // ── Layer 2: format (markup only) ───────────────────────────────────────────
 
 /** Markup-only. Text must be preserved (validated in main). Keys absent → paragraph unchanged. */
-export type FormatEntry = { html: string } | { mergedInto: ParaId };
+export type FormatEntry =
+  /** `pinned`: the reader asked for this look (style dictionary), so game cards don't replace it. */
+  | { html: string; pinned?: boolean }
+  | { mergedInto: ParaId };
 
 export interface FormatLayer {
   artifactHash: string;
@@ -147,7 +175,16 @@ export interface EntityMatcher {
 /** Offsets are UTF-16 code-unit offsets into `RenderedPara.text` (visible, post-lexicon). */
 export type Annotation =
   | { kind: "entity"; paraId: ParaId; start: number; end: number; entityId: string; color: string }
-  | { kind: "highlight"; paraId: ParaId; quote: string; id: string; tone: "quote" | "vocab" }
+  | {
+      kind: "highlight"; paraId: ParaId; quote: string; id: string;
+      /** A named colour is a reader's own highlight; "quote" and "vocab" are quiet marks. */
+      tone: HighlightTone;
+      /** Offset of the quote in the paragraph's text when it was made: picks the right one of
+       *  several identical phrases. */
+      near?: number;
+      /** The reader wrote a note on it. */
+      noted?: boolean;
+    }
   | { kind: "search"; paraId: ParaId; start: number; end: number };
 
 /** Block-level decorations rendered as attributes on the paragraph element. */
@@ -193,7 +230,7 @@ export interface RenderedPara {
 
 export interface RenderedChapter {
   chapterId: ChapterId;
-  /** hash(sourceHash, rewrite/format artifactHash, lexicon.version). Changes ⇒ re-render; TTS
+  /** hash(sourceHash, rewrite/format artifactHash, lexicon.version, game elements on). Changes ⇒ re-render; TTS
    *  finishes the current paragraph and resumes at `resolveAnchor(new, currentParaId) + 1`. */
   variantKey: string;
   /** Same order and length as `SourceChapter.paras`. */
@@ -207,6 +244,9 @@ export interface BuildOptions {
   rewrite?: RewriteLayer | null;
   format?: FormatLayer | null;
   lexicon: Lexicon;
+  /** Lay out game elements (`game.ts`): the book's profile, or null when switched off,
+   *  which also takes out the cards AI formatting drew. */
+  game?: GameProfile | null;
   entities?: EntityMatcher[];
   annotations?: Annotation[];
   blocks?: BlockMarker[];
@@ -230,7 +270,7 @@ export interface SpeechBoundary {
 export type BuildChapterFn = (src: SourceChapter, opts: BuildOptions) => RenderedChapter;
 
 /** `shared/pipeline/build.ts`. Equal to `buildChapter(src, opts).variantKey` without building. */
-export type VariantKeyOfFn = (src: SourceChapter, opts: Pick<BuildOptions, "rewrite" | "format" | "lexicon">) => string;
+export type VariantKeyOfFn = (src: SourceChapter, opts: Pick<BuildOptions, "rewrite" | "format" | "lexicon" | "game">) => string;
 
 /** `shared/pipeline/build.ts`. Index into `ch.paras` of the rendered para showing `paraId`:
  *  follows `mergedInto`; dropped → next visible (or last visible); unknown id → -1. */
@@ -243,7 +283,7 @@ export type TokenizeVisibleFn = (html: string) => { text: string; words: { start
 export type AlignBoundariesFn = (tokens: SpeechToken[], speechText: string, boundaries: SpeechBoundary[]) => number[];
 
 /** `shared/pipeline/sanitize.ts`. Allowlist sanitizer; tokenizer-based, no DOM. Default policy "book". */
-export type SanitizeHtmlFn = (html: string, policy?: SanitizePolicy) => string;
+export type SanitizeHtmlFn = (html: string, policy?: SanitizePolicy, sink?: SanitizeSink) => string;
 
 /** `shared/pipeline/lexicon.ts`. Replaces in text nodes only. */
 export type ApplyLexiconFn = (html: string, lex: Lexicon, scope: "display" | "speech") => string;
@@ -265,6 +305,12 @@ export interface BookAnnotation {
   /** Paragraph text (or the highlighted words) at creation time, for re-anchoring after re-parse. */
   quote: string;
   createdAt: number;
+  /** Highlights only. `text` is the note written on it ("" = none). */
+  color?: HighlightColor;
+  /** Offset of `quote` in the paragraph's visible text when it was made. */
+  startOffset?: number;
+  /** Shared by the rows of one highlight that spans several paragraphs. */
+  groupId?: string;
 }
 
 export interface NewBookAnnotation {
@@ -274,6 +320,17 @@ export interface NewBookAnnotation {
   kind: "comment" | "highlight";
   text?: string;
   quote?: string;
+  color?: HighlightColor;
+  startOffset?: number;
+  groupId?: string;
+  /** Undo of a delete puts the row back with its original time. */
+  createdAt?: number;
+}
+
+/** `text` edits a comment or a highlight's note; `color` applies to highlights only. */
+export interface AnnotationPatch {
+  text?: string;
+  color?: HighlightColor;
 }
 
 /** Rows kept in legacy tables (`quotes`, `bookmarks`) get their ParaRef from `para_anchors`. */

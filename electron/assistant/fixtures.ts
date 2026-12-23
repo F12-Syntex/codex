@@ -26,7 +26,7 @@ export function makeBook(chapters = 5, paras = 5): BookContentV2 {
       if (i === 3 && j === 1) text = `c3p1 Mira learns the silver key was forged by Orren.`; // past the frontier
       return { id: `p${i}_${j}`, index: j, kind: "text" as const, html: `<p>${text}</p>`, text };
     });
-    out.push({ id: `c${i}`, index: i, title: `Chapter ${i + 1}`, sourceHash: `h${i}`, paras: ps, paragraphs: ps.map((p) => p.text), htmlParagraphs: ps.map((p) => p.html) });
+    out.push({ id: `c${i}`, index: i, title: `Chapter ${i + 1}`, sourceHash: `h${i}`, paras: ps });
   }
   return { bookId: "b1", parserVersion: 1, isImageBook: false, toc: [], chapters: out };
 }

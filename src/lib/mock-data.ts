@@ -1,6 +1,6 @@
 import type { NavView } from "@/components/sidebar/app-sidebar";
 
-export type BookFormat = "EPUB" | "PDF" | "CBZ" | "CBR" | "MOBI";
+export type BookFormat = "EPUB" | "PDF" | "CBZ" | "CBR" | "MOBI" | "AZW3" | "FB2" | "TXT" | "HTML";
 
 export type MockItem = {
   id: number;
@@ -10,6 +10,11 @@ export type MockItem = {
   cover: string;
   format: BookFormat;
   filePath: string;
+  view: NavView;
+  /** File size in bytes. */
+  size: number;
+  /** As stored; read it with `addedMs` (`@shared/library/browse`). */
+  addedAt: string;
 };
 
 export type LibraryData = Partial<Record<NavView, MockItem[]>>;
@@ -23,6 +28,9 @@ export function libraryItemToMockItem(item: LibraryItem): MockItem {
     cover: item.cover,
     format: item.format as BookFormat,
     filePath: item.filePath,
+    view: item.view as NavView,
+    size: item.size ?? 0,
+    addedAt: item.addedAt ?? "",
   };
 }
 

@@ -20,10 +20,10 @@ export const DEFAULT_MODELS: Record<ModelRole, string> = {
 
 export const MODEL_ROLE_INFO: Record<ModelRole, { label: string; description: string }> = {
   fast: { label: "Fast", description: "Titles, quick lookups and tagging" },
-  rewrite: { label: "Rewrite", description: "Polished and concise chapter rewrites" },
+  rewrite: { label: "Reading modes", description: "Cleaned up, concise and brief chapters" },
   format: { label: "Format", description: "Chapter formatting and styles" },
   analysis: { label: "Analysis", description: "Wiki knowledge, recaps and comments" },
-  chat: { label: "Chat", description: "The assistant, Define and Translate" },
+  chat: { label: "Chat", description: "The assistant, Define, Translate and comic pages" },
   creative: { label: "Creative", description: "Branch simulation and long-form writing" },
   web: { label: "Web", description: "Book lookups that search the web" },
 };
@@ -34,6 +34,7 @@ export const TASK_LABELS: Record<TaskId, string> = {
   "chapter.format": "Formatting",
   "chapter.comments": "Comments",
   "chapter.knowledge": "Wiki knowledge",
+  "chapter.speakers": "Read-aloud cast",
   "style.regenerate": "Style regeneration",
   "book.recap": "Recaps",
   "entity.lookup": "Who's this?",
@@ -44,5 +45,12 @@ export const TASK_LABELS: Record<TaskId, string> = {
   "branch.continue": "Simulate",
   "book.lookup": "Book lookup",
   "library.tag": "Library tagging",
+  "chapter.quiz": "Chapter check-ins",
+  "selection.simplify": "Simplify",
+  "entity.timeline": "Story so far",
+  "book.digest": "Highlights digests",
+  "series.catchup": "Series catch-ups",
+  "vocab.drill": "Vocabulary drills",
+  "comic.translate": "Comic translation",
   "legacy.complete": "Other AI features",
 };

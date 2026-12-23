@@ -10,11 +10,14 @@
  *   continues after `resolveIndex(currentParaId)` in the NEW items.
  * - Edge word boundaries are aligned to speech tokens (`alignBoundaries`); each token knows the
  *   DOM word it came from (`domWord`), which the page highlights with `wordRangesInNodes`.
+ * - A paragraph is read as one or more clips (`planRef`): with a full cast, each speaker's lines
+ *   are synthesized in their own voice and played back to back.
  */
 
-import { useState, useCallback, useRef, useEffect, useMemo } from "react";
+import { useState, useCallback, useRef, useEffect, useMemo, type RefObject } from "react";
 import type { ParaId, SpeechToken } from "@shared/pipeline/types";
 import { alignBoundaries } from "@shared/pipeline/speech";
+import type { SpeechClip } from "@shared/speech/types";
 import type { EdgeVoice, TTSState, WordBoundary } from "../lib/types";
 import type { ParagraphTiming } from "./useTTSMetrics";
 
@@ -46,6 +49,8 @@ interface UseTTSOptions {
   /** A paragraph was read to the end (read marks, frontier). */
   onParagraphDone?: (item: TTSItem) => void;
   onParagraphTiming?: (timing: ParagraphTiming) => void;
+  /** Voices within a paragraph (full cast). Read when a paragraph starts; null = one voice. */
+  planRef?: RefObject<((item: TTSItem) => SpeechClip[] | null) | null>;
 }
 
 interface SynthResult {
@@ -56,6 +61,8 @@ interface SynthResult {
 export interface TTSPlaybackState extends TTSState {
   /** ParaId being read (null when idle). */
   currentParaId: ParaId | null;
+  /** Cast member being heard (null = the narrator). */
+  speaker: string | null;
 }
 
 /** Returns true if the text has no speakable content (empty, whitespace, or punctuation-only) */
@@ -72,7 +79,20 @@ function nextSpeakableIn(list: TTSItem[], from: number): number {
   return -1;
 }
 
-const cacheKey = (it: TTSItem) => `${it.id}\u0000${it.text}`;
+/** Requests in flight at once: a dialogue page is many short clips and the engine rate-limits. */
+const MAX_REQUESTS = 3;
+/** Edge pads every clip with silence; inside a paragraph the next voice comes in after this. */
+const TURN_GAP_MS = 160;
+
+const clipKey = (it: TTSItem, c: SpeechClip) => `${it.id}\u0000${c.voice}\u0000${c.pitch}\u0000${it.text.slice(c.start, c.end)}`;
+
+let voicesPromise: Promise<EdgeVoice[]> | null = null;
+/** The voice list, fetched once per window. A failure is retried by the next caller. */
+function loadVoices(): Promise<EdgeVoice[]> {
+  voicesPromise ??= Promise.resolve(window.electronAPI?.ttsGetVoices() ?? []).then((v) => (Array.isArray(v) ? v : []));
+  voicesPromise.catch(() => { voicesPromise = null; });
+  return voicesPromise;
+}
 
 export function useTTS({
   items,
@@ -85,8 +105,9 @@ export function useTTS({
   onChapterEnd,
   onParagraphDone,
   onParagraphTiming,
+  planRef,
 }: UseTTSOptions) {
-  const [state, setState] = useState<TTSPlaybackState>({ status: "idle", currentParagraph: 0, currentParaId: null });
+  const [state, setState] = useState<TTSPlaybackState>({ status: "idle", currentParagraph: 0, currentParaId: null, speaker: null });
   const [voices, setVoices] = useState<EdgeVoice[]>([]);
   /** The item being spoken (as synthesized) and the token under the playhead. */
   const [playing, setPlaying] = useState<{ item: TTSItem; token: number } | null>(null);
@@ -98,6 +119,9 @@ export function useTTS({
   const boundaryTokensRef = useRef<{ start: number; end: number; token: number }[] | null>(null);
   const prefetchCache = useRef<Map<string, Promise<SynthResult | null>>>(new Map());
   const lastAudioEndRef = useRef<number | null>(null);
+  /** Paused by the reader; also holds back the next clip of a paragraph. */
+  const pausedRef = useRef(false);
+  const requestsRef = useRef<{ active: number; waiting: (() => void)[] }>({ active: 0, waiting: [] });
 
   // Everything long-running reads refs (S2-8: no stale closures).
   const itemsRef = useRef(items);
@@ -122,7 +146,7 @@ export function useTTS({
   volumeRef.current = volume;
 
   useEffect(() => {
-    window.electronAPI?.ttsGetVoices().then(setVoices).catch(() => {});
+    loadVoices().then(setVoices).catch(() => {});
   }, []);
 
   // Voice settings changed: cached audio no longer matches.
@@ -152,6 +176,7 @@ export function useTTS({
   const startWordTracking = useCallback((item: TTSItem) => {
     const spans = boundaryTokensRef.current;
     if (!spans) return;
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
     let last = -2;
     const tick = () => {
       const audio = audioRef.current;
@@ -178,23 +203,54 @@ export function useTTS({
     rafRef.current = requestAnimationFrame(tick);
   }, []);
 
-  const callTTSAPI = useCallback((text: string): Promise<SynthResult | null> => {
+  const callTTSAPI = useCallback((text: string, voiceName: string, clipPitch: number): Promise<SynthResult | null> => {
     const ttsRate = Math.min(rateRef.current, 2);
-    const rateStr = `${ttsRate >= 0 ? "+" : ""}${Math.round((ttsRate - 1) * 100)}%`;
-    const pitchStr = `${pitchRef.current >= 0 ? "+" : ""}${pitchRef.current}Hz`;
+    const rateStr = `${ttsRate >= 1 ? "+" : ""}${Math.round((ttsRate - 1) * 100)}%`;
+    const hz = pitchRef.current + clipPitch;
+    const pitchStr = `${hz >= 0 ? "+" : ""}${hz}Hz`;
     const volStr = `${volumeRef.current}%`;
-    return window.electronAPI?.ttsSynthesize(text, voiceRef.current, rateStr, pitchStr, volStr) ?? Promise.resolve(null);
+    return window.electronAPI?.ttsSynthesize(text, voiceName, rateStr, pitchStr, volStr) ?? Promise.resolve(null);
   }, []);
 
-  const synthesize = useCallback((it: TTSItem): Promise<SynthResult | null> => {
-    const key = cacheKey(it);
-    const cached = prefetchCache.current.get(key);
-    if (cached) {
-      prefetchCache.current.delete(key);
-      return cached;
+  /** Synthesize with at most `MAX_REQUESTS` in flight; dropped if playback moved on meanwhile. */
+  const request = useCallback(async (text: string, clip: SpeechClip): Promise<SynthResult | null> => {
+    const session = sessionRef.current;
+    const q = requestsRef.current;
+    if (q.active >= MAX_REQUESTS) await new Promise<void>((go) => q.waiting.push(go));
+    else q.active++;
+    try {
+      if (session !== sessionRef.current) return null;
+      try {
+        return await callTTSAPI(text, clip.voice, clip.pitch);
+      } catch (err) {
+        // A character's voice may be gone from the engine: the narrator reads the line instead.
+        if (clip.voice === voiceRef.current || session !== sessionRef.current) throw err;
+        return await callTTSAPI(text, voiceRef.current, 0);
+      }
+    } finally {
+      const next = q.waiting.shift();
+      if (next) next(); // hands over this slot
+      else q.active--;
     }
-    return isSpeakable(it.text) ? callTTSAPI(it.text) : Promise.resolve(null);
   }, [callTTSAPI]);
+
+  /** The clips of a paragraph: one per voice, or the whole text in the narrator's. */
+  const clipsOf = useCallback((it: TTSItem): SpeechClip[] => {
+    if (!isSpeakable(it.text)) return [];
+    const planned = planRef?.current?.(it);
+    return planned?.length ? planned : [{ start: 0, end: it.text.length, voice: voiceRef.current, pitch: 0, speaker: null }];
+  }, [planRef]);
+
+  const load = useCallback((it: TTSItem, clip: SpeechClip): Promise<SynthResult | null> => {
+    const key = clipKey(it, clip);
+    let p = prefetchCache.current.get(key);
+    if (!p) {
+      p = request(it.text.slice(clip.start, clip.end), clip);
+      p.catch(() => {}); // reported when the clip is played
+      prefetchCache.current.set(key, p);
+    }
+    return p;
+  }, [request]);
 
   /**
    * Where to continue after `id` finished: resolves through a variant swap. `covers` are the
@@ -224,81 +280,123 @@ export function useTTS({
     const n = nextSpeakableIn(itemsRef.current, after + 1);
     if (n < 0) return;
     const it = itemsRef.current[n];
-    const key = cacheKey(it);
-    if (!prefetchCache.current.has(key)) prefetchCache.current.set(key, callTTSAPI(it.text));
-  }, [callTTSAPI]);
+    for (const c of clipsOf(it)) void load(it, c);
+  }, [clipsOf, load]);
+
+  /** Play one clip to its end. Resolves at once when playback was stopped or moved elsewhere. */
+  const playClip = useCallback(async (it: TTSItem, clip: SpeechClip, result: SynthResult, session: number, more: boolean) => {
+    const words = result.wordBoundaries.filter((b) => (b as { type?: string }).type !== "SentenceBoundary");
+    // The clip's own words, with offsets into its text.
+    const first = it.tokens.findIndex((t) => t.end > clip.start);
+    const own = it.tokens
+      .filter((t) => t.end > clip.start && t.start < clip.end)
+      .map((t) => ({ ...t, start: Math.max(t.start, clip.start) - clip.start, end: Math.min(t.end, clip.end) - clip.start }));
+    const map = alignBoundaries(own, it.text.slice(clip.start, clip.end), words);
+    boundaryTokensRef.current = words.map((b, i) => ({
+      start: b.offset / 10_000, end: (b.offset + b.duration) / 10_000, token: map[i] < 0 ? -1 : map[i] + first,
+    }));
+    const lastWordMs = boundaryTokensRef.current[words.length - 1]?.end;
+
+    const audio = new Audio(`data:audio/mp3;base64,${result.audio}`);
+    audioRef.current = audio;
+    audio.volume = volumeRef.current / 100;
+    audio.playbackRate = rateRef.current / Math.min(rateRef.current, 2);
+
+    let startedAt = 0;
+    let watch: ReturnType<typeof setInterval> | undefined;
+    try {
+      await new Promise<void>((resolve, reject) => {
+        audio.onended = () => resolve();
+        audio.onerror = () => reject(new Error("Audio playback error"));
+        watch = setInterval(() => {
+          if (session !== sessionRef.current) resolve();
+          else if (more && lastWordMs && audio.currentTime * 1000 >= lastWordMs + TURN_GAP_MS) resolve();
+        }, 40);
+        const begin = () => {
+          startedAt = Date.now();
+          setState({ status: "playing", currentParagraph: it.index, currentParaId: it.id, speaker: clip.speaker });
+          startWordTracking(it);
+        };
+        if (pausedRef.current) {
+          // Paused between two voices: `resume` starts this clip.
+          audio.addEventListener("play", begin, { once: true });
+          return;
+        }
+        audio.play().then(() => {
+          if (session !== sessionRef.current) { audio.pause(); resolve(); return; }
+          begin();
+          if (pausedRef.current) { audio.pause(); setState((s) => ({ ...s, status: "paused" })); }
+        }).catch(reject);
+      });
+    } finally {
+      clearInterval(watch);
+    }
+    if (session === sessionRef.current) {
+      audio.pause();
+      audioRef.current = null;
+      stopWordTracking();
+    }
+    return { startedAt, words: words.length };
+  }, [startWordTracking, stopWordTracking]);
 
   const speak = useCallback(async (at: number, session: number): Promise<void> => {
     const it = itemsRef.current[at];
     if (!it || session !== sessionRef.current) return;
     currentIdRef.current = it.id;
-    setState({ status: "synthesizing", currentParagraph: it.index, currentParaId: it.id });
+    const clips = clipsOf(it);
+    setState({ status: pausedRef.current ? "paused" : "synthesizing", currentParagraph: it.index, currentParaId: it.id, speaker: clips[0]?.speaker ?? null });
     setPlaying({ item: it, token: -1 });
 
     try {
       const gapStart = lastAudioEndRef.current ?? Date.now();
-      const result = await synthesize(it);
-      if (session !== sessionRef.current) return;
-      if (!result) {
+      let firstStart = 0;
+      let playbackMs = 0;
+      let words = 0;
+      for (const c of clips) void load(it, c);
+      for (let i = 0; i < clips.length; i++) {
+        const result = await load(it, clips[i]);
+        if (session !== sessionRef.current) return;
+        if (!result) continue;
+        if (i === 0) prefetch(at);
+        const played = await playClip(it, clips[i], result, session, i < clips.length - 1);
+        if (session !== sessionRef.current) return;
+        const end = Date.now();
+        if (played.startedAt > 0) {
+          firstStart ||= played.startedAt;
+          playbackMs += end - played.startedAt;
+          words += played.words;
+        }
+        lastAudioEndRef.current = end;
+      }
+      for (const c of clips) prefetchCache.current.delete(clipKey(it, c));
+      if (firstStart === 0) {
         const n = nextAfter(it.id, it.index, it.covers);
         if (n >= 0) return speak(n, session);
         throw new Error("synthesis failed");
       }
-      prefetch(at);
-
-      const words = result.wordBoundaries.filter((b) => (b as { type?: string }).type !== "SentenceBoundary");
-      const map = alignBoundaries(it.tokens, it.text, words);
-      boundaryTokensRef.current = words.map((b, i) => ({ start: b.offset / 10_000, end: (b.offset + b.duration) / 10_000, token: map[i] }));
-
-      const audio = new Audio(`data:audio/mp3;base64,${result.audio}`);
-      audioRef.current = audio;
-      audio.volume = volumeRef.current / 100;
-      audio.playbackRate = rateRef.current / Math.min(rateRef.current, 2);
-
-      let audioStartMs = 0;
-      await new Promise<void>((resolve, reject) => {
-        audio.onended = () => resolve();
-        audio.onerror = () => reject(new Error("Audio playback error"));
-        audio.play().then(() => {
-          if (session !== sessionRef.current) { audio.pause(); resolve(); return; }
-          audioStartMs = Date.now();
-          setState({ status: "playing", currentParagraph: it.index, currentParaId: it.id });
-          startWordTracking(it);
-        }).catch(reject);
-      });
-      stopWordTracking();
-      if (session !== sessionRef.current) return;
-
-      const audioEndMs = Date.now();
-      lastAudioEndRef.current = audioEndMs;
-      if (audioStartMs > 0) {
-        onParagraphTimingRef.current?.({
-          rate: rateRef.current,
-          wordCount: words.length,
-          playbackMs: audioEndMs - audioStartMs,
-          gapMs: audioStartMs - gapStart,
-        });
-      }
+      onParagraphTimingRef.current?.({ rate: rateRef.current, wordCount: words, playbackMs, gapMs: firstStart - gapStart });
       onParagraphDoneRef.current?.(it);
 
       const n = nextAfter(it.id, it.index, it.covers);
       if (n >= 0) return speak(n, session);
-      setState({ status: "idle", currentParagraph: it.index, currentParaId: null });
+      setState({ status: "idle", currentParagraph: it.index, currentParaId: null, speaker: null });
       setPlaying(null);
       currentIdRef.current = null;
       if (autoAdvanceRef.current) onChapterEndRef.current();
     } catch {
       if (session === sessionRef.current) {
         stopWordTracking();
-        setState({ status: "idle", currentParagraph: it.index, currentParaId: null });
+        prefetchCache.current.clear();
+        setState({ status: "idle", currentParagraph: it.index, currentParaId: null, speaker: null });
         setPlaying(null);
       }
     }
-  }, [synthesize, nextAfter, prefetch, startWordTracking, stopWordTracking]);
+  }, [clipsOf, load, playClip, nextAfter, prefetch, stopWordTracking]);
 
   /** Start at the first speakable item at or after page paragraph `index` (default: current). */
   const playFrom = useCallback((index?: number) => {
     const session = ++sessionRef.current;
+    pausedRef.current = false;
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current = null;
@@ -319,23 +417,26 @@ export function useTTS({
   }, [speak, stopWordTracking]);
 
   const pause = useCallback(() => {
-    if (audioRef.current && state.status === "playing") {
-      audioRef.current.pause();
-      stopWordTracking();
-      setState((s) => ({ ...s, status: "paused" }));
-    }
+    // While synthesizing, the clip on its way waits for `resume` instead of starting.
+    if (state.status !== "playing" && state.status !== "synthesizing") return;
+    pausedRef.current = true;
+    audioRef.current?.pause();
+    stopWordTracking();
+    setState((s) => ({ ...s, status: "paused" }));
   }, [state.status, stopWordTracking]);
 
   const resume = useCallback(() => {
-    if (audioRef.current && state.status === "paused") {
-      void audioRef.current.play();
-      setState((s) => ({ ...s, status: "playing" }));
-      if (playing) startWordTracking(playing.item);
-    }
+    if (state.status !== "paused") return;
+    pausedRef.current = false;
+    const audio = audioRef.current;
+    audio?.play().catch(() => {});
+    setState((s) => ({ ...s, status: audio ? "playing" : "synthesizing" }));
+    if (playing) startWordTracking(playing.item);
   }, [state.status, playing, startWordTracking]);
 
   const stop = useCallback(() => {
     sessionRef.current++;
+    pausedRef.current = false;
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current = null;
@@ -346,7 +447,7 @@ export function useTTS({
     currentIdRef.current = null;
     lastAudioEndRef.current = null;
     setPlaying(null);
-    setState({ status: "idle", currentParagraph: 0, currentParaId: null });
+    setState({ status: "idle", currentParagraph: 0, currentParaId: null, speaker: null });
   }, [stopWordTracking]);
 
   const skipNext = useCallback(() => {

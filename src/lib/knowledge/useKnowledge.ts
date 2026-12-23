@@ -15,8 +15,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AIErrorInfo } from "@shared/ai/types";
 import type {
-  EntityIndexItem, EntityLookupOutput, EntitySnapshot, Frontier, KnowledgeContext, KnowledgeContextRequest, RecapOutput,
-  RecapStatus, SearchHit, WikiSnapshot,
+  EntityIndexItem, EntityLookupOutput, EntityMentions, EntitySnapshot, Frontier, KnowledgeContext, KnowledgeContextRequest, RecapOutput,
+  RecapStatus, SceneRequest, SceneSnapshot, SearchHit, WikiSnapshot,
 } from "@shared/knowledge/types";
 import { onAnyAIEvent } from "@/lib/ai/events";
 import { hasRpc } from "@/lib/ai/rpc";
@@ -124,6 +124,33 @@ export function useEntity(
   frontier?: Frontier | null,
 ): QueryState<EntitySnapshot | null> {
   return useKnowledgeQuery(filePath, () => knowledge.entity(filePath!, entityId!, frontier ?? undefined), [entityId, frontierKey(frontier)], {
+    enabled: !!entityId,
+  });
+}
+
+/**
+ * What the visible page is about: entities, scene, relationships, arcs. Refetches as the page
+ * moves; the previous page's data stays until the new one arrives (never across books).
+ */
+export function useScene(filePath: string | null | undefined, req: SceneRequest | null): QueryState<SceneSnapshot> {
+  const q = useKnowledgeQuery(
+    filePath,
+    () => knowledge.scene(filePath!, req!),
+    [req?.chapterIndex, req?.paraId, req?.endParaId, frontierKey(req?.frontier)],
+    { enabled: !!req },
+  );
+  const [last, setLast] = useState<SceneSnapshot | null>(null);
+  if (q.data && q.data !== last) setLast(q.data);
+  return { ...q, data: q.data ?? (req && last?.filePath === filePath ? last : null) };
+}
+
+/** Chapters that name an entity, up to the frontier (timelines, "last seen" links). */
+export function useEntityMentions(
+  filePath: string | null | undefined,
+  entityId: string | null | undefined,
+  frontier?: Frontier | null,
+): QueryState<EntityMentions> {
+  return useKnowledgeQuery(filePath, () => knowledge.mentions(filePath!, entityId!, frontier ?? undefined), [entityId, frontierKey(frontier)], {
     enabled: !!entityId,
   });
 }

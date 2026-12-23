@@ -88,6 +88,51 @@ test("per-task cap and global concurrency are respected", async () => {
   assert.ok(provider.maxInFlight <= 3);
 });
 
+test("a job asking for several requests at once stays within the global limit", async () => {
+  const order: string[] = [];
+  const fan: TaskDefinition<In, string> = {
+    ...recTask("chapter.condense", order),
+    async run(i, ctx) {
+      order.push(i.name);
+      const all = await Promise.all([1, 2, 3, 4].map((n) => ctx.complete({ messages: [{ role: "user", content: `${i.name} ${n}` }] })));
+      return String(all.length);
+    },
+  };
+  for (const [concurrency, jobs, most] of [[1, 1, 1], [1, 2, 1], [2, 1, 1], [4, 1, 3], [4, 2, 3]]) {
+    const provider = new FakeProvider().hold();
+    const rt = createTestRuntime({ provider, tasks: [fan, recTask("selection.define", order)], settings: { concurrency } });
+    const tickets = Array.from({ length: jobs }, (_, k) => rt.scheduler.submit(spec("chapter.condense", `j${k}`, Priority.Visible)));
+    await flush();
+    assert.equal(provider.inFlight, most, `limit ${concurrency}, ${jobs} job(s)`);
+    if (concurrency === 4) {
+      // The reserved slot is still free for the reader.
+      tickets.push(rt.scheduler.submit(spec("selection.define", "ask", Priority.Interactive)));
+      await flush();
+      assert.equal(provider.inFlight, 4);
+    }
+    provider.release();
+    const results = await Promise.all(tickets.map((t) => rt.scheduler.result(t.jobId)));
+    assert.ok(results.every((r) => r.state === "done"));
+    assert.ok(provider.maxInFlight <= concurrency, `never more than ${concurrency}`);
+  }
+});
+
+test("cancelling a job drops its requests that wait for a slot", async () => {
+  const provider = new FakeProvider().hold();
+  const fan: TaskDefinition<In, string> = {
+    ...recTask("chapter.condense", []),
+    run: async (i, ctx) => String((await Promise.all([1, 2, 3].map((n) => ctx.complete({ messages: [{ role: "user", content: `${i.name} ${n}` }] })))).length),
+  };
+  const rt = createTestRuntime({ provider, tasks: [fan, recTask("chapter.title", [])], settings: { concurrency: 1 } });
+  const t = rt.scheduler.submit(spec("chapter.condense", "gone", Priority.Visible));
+  await flush();
+  rt.scheduler.cancel({ jobId: t.jobId });
+  await flush();
+  provider.release();
+  assert.equal((await rt.run(spec("chapter.title", "next", Priority.Visible))).state, "done");
+  assert.equal(provider.maxInFlight, 1);
+});
+
 test("reserved slot: background work can never take the last slot", async () => {
   const order: string[] = [];
   const provider = new FakeProvider().hold();

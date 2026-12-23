@@ -6,6 +6,7 @@ import { fmtCh } from "@/lib/chapter-labels";
 import { X, Search, List, Bookmark } from "lucide-react";
 import { bookProgress } from "@/lib/reading-progress";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { FluidHoverHighlight, useFluidHover } from "@/components/ui/fluid-hover-highlight";
 import { PANEL_SPRING, LAYOUT_SPRING, PanelHeader, READER_PANEL, stopNavKeys } from "./chrome";
@@ -28,6 +29,8 @@ interface TOCSidebarProps {
   onSelectChapter: (index: number) => void;
   onJumpToBookmark: (bookmark: ReaderBookmark) => void;
   onDeleteBookmark: (id: number) => void;
+  /** Open "Go to" (chapter number, percentage or title). */
+  onGoTo?: () => void;
   onClose: () => void;
 }
 
@@ -45,6 +48,7 @@ export function TOCSidebar({
   onSelectChapter,
   onJumpToBookmark,
   onDeleteBookmark,
+  onGoTo,
   onClose,
 }: TOCSidebarProps) {
   const reduceMotion = useReducedMotion();
@@ -156,7 +160,9 @@ export function TOCSidebar({
         subtitle={<>{currentNo != null && <>Chapter {currentNo} of {labelCount || chapters.length} · </>}{Math.round(progressPct)}% read</>}
         onClose={onClose}
         closeLabel="Close contents"
-      />
+      >
+        {onGoTo && <Button variant="secondary" size="sm" shape="pill" onClick={onGoTo} title="Go to a chapter or percentage (Ctrl+G)">Go to</Button>}
+      </PanelHeader>
       <div className="relative shrink-0 px-4 pb-3">
         {/* Book progress */}
         <div className="h-1 overflow-hidden rounded-full bg-fill-secondary">

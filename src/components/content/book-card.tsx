@@ -89,6 +89,12 @@ export function extractDominantColor(img: HTMLImageElement): string {
   return `rgb(${Math.round(r / count)},${Math.round(g / count)},${Math.round(b / count)})`;
 }
 
+/** "The Lantern Quarter Vol. 2": the volume stays readable when the name is cut short. */
+function splitVolume(title: string): { name: string; volume: string | null } {
+  const m = /^(.{12,}?)[\s,:-]+((?:vol(?:ume|\.)?|v|book|part|#)?\s*\d{1,3}(?:\.\d)?)$/i.exec(title.trim());
+  return m ? { name: m[1], volume: m[2] } : { name: title, volume: null };
+}
+
 export const BookCard = memo(function BookCard({ title, author, gradient, cover, format, coverStyle, showFormatBadge, selected, progress, badge }: BookCardProps) {
   const radius = coverRadius(coverStyle);
   const [glowColor, setGlowColor] = useState<string>(gradient);
@@ -107,6 +113,8 @@ export const BookCard = memo(function BookCard({ title, author, gradient, cover,
 
   const hasProgress = progress != null && progress > 0;
   const pct = hasProgress ? Math.min(Math.round(progress * 100), 100) : 0;
+
+  const { name, volume } = splitVolume(title);
 
   return (
     <div className="group/card flex flex-col">
@@ -197,7 +205,10 @@ export const BookCard = memo(function BookCard({ title, author, gradient, cover,
 
       {/* Caption — two fixed rows, aligned to the cover's left edge */}
       <div className="mt-3 flex h-9 min-w-0 flex-col justify-center">
-        <p className="text-headline line-clamp-1 text-label" title={title}>{title}</p>
+        <p className="text-headline flex min-w-0 text-label" title={title}>
+          <span className="truncate">{name}</span>
+          {volume && <span className="shrink-0 whitespace-pre"> {volume}</span>}
+        </p>
         <p className="truncate text-xs text-label-secondary" title={author}>{author}</p>
       </div>
     </div>

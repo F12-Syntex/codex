@@ -9,6 +9,7 @@
  */
 
 import type { Frontier } from "../knowledge/types";
+import type { ReadingMode } from "../pipeline/reading-modes";
 import type { ChapterId, FormatLayer, ParaId, ParaRef, RewriteLayer } from "../pipeline/types";
 
 // ── Models, priorities, tasks ───────────────────────────────────────────────
@@ -24,11 +25,14 @@ export type Priority = (typeof Priority)[keyof typeof Priority];
 
 export type TaskId =
   | "chapter.title" | "chapter.condense" | "chapter.format" | "chapter.comments"
-  | "chapter.knowledge" | "style.regenerate"
+  | "chapter.knowledge" | "chapter.speakers" | "style.regenerate"
   | "book.recap" | "entity.lookup"
   | "assistant.turn" | "selection.define" | "selection.translate"
   | "quote.classify" | "branch.continue"
   | "book.lookup" | "library.tag"
+  // Reading companions (user-started only; every one is clamped to the frontier in main).
+  | "chapter.quiz" | "selection.simplify" | "entity.timeline" | "book.digest" | "series.catchup" | "vocab.drill"
+  | "comic.translate"
   /** Phase 2 compatibility: raw chat completions from the legacy renderer modules
    *  (`src/lib/ai-client.ts`), routed through the one queue, cache and key. Removed in Phase 3. */
   | "legacy.complete";
@@ -45,6 +49,8 @@ export interface ToolCall {
 export interface ChatMessage {
   role: "system" | "user" | "assistant" | "tool";
   content: string;
+  /** Pictures sent with a "user" message, as data URLs. */
+  images?: string[];
   /** Set on role "tool": the call this message answers. */
   toolCallId?: string;
   /** Set on role "assistant" when the model requested tools. */
@@ -183,6 +189,8 @@ export interface ModelInfo {
     jsonSchema: boolean;
     tools: boolean;
     reasoning: boolean;
+    /** Reads pictures. Missing when the catalog didn't say. */
+    image?: boolean;
   };
   /** Expiry/deprecation date reported by the provider, if any (epoch ms). */
   expiresAt?: number;
@@ -210,7 +218,8 @@ export interface CacheStats {
 /** Per-book AI preferences (`book_ai_prefs`); `AISettings.defaults` applies when a book has none. */
 export interface BookAIPrefs {
   titles: boolean;
-  rewrite: "off" | "polish" | "concise";
+  /** Reading mode: the original text ("off") or a reworded version (`reading-modes.ts`). */
+  rewrite: ReadingMode;
   formatting: boolean;
   knowledge: boolean;
   comments: boolean;
@@ -245,7 +254,8 @@ export type PublicAISettings = AISettings & {
 // ── Chapter artifacts + orchestrator (WS-D, AI_AUDIT §4.4.6) ────────────────
 
 /** Kinds stored as `chapter_artifacts` rows. */
-export type ArtifactKind = "title" | "rewrite" | "format" | "comments" | "recap";
+/** `voice`: notes on how the author writes, one row per book (`BOOK_CHAPTER_ID`). */
+export type ArtifactKind = "title" | "rewrite" | "format" | "comments" | "recap" | "voice";
 
 /** Kinds the orchestrator tracks per chapter ("knowledge" is a run, not an artifact). */
 export type ChapterKind = "title" | "rewrite" | "format" | "comments" | "knowledge";

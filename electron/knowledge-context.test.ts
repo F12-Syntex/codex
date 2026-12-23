@@ -91,9 +91,10 @@ test("gating: entities, versions, aliases, details, relationships, arcs and summ
   assert.deepEqual(holt2.relationships.map((r) => r.relation).sort(), ["ally", "enemy"]);
   assert.deepEqual(svc.getEntity(FP, "aria", at(2))!.details.map((d) => d.superseded), [true, false]);
 
-  // Arcs: at frontier 2 the arc is still unfolding; the resolution (chapter 3) is hidden.
+  // Arcs: chapter 2 put the arc at its climax; the resolution (chapter 3) is hidden.
   const wiki2 = svc.wiki(FP, at(2));
-  assert.equal(wiki2.arcs[0].status, "active");
+  assert.equal(wiki2.arcs[0].status, "climax");
+  assert.equal(svc.wiki(FP, at(1)).arcs[0].status, "setup");
   assert.equal(wiki2.arcs[0].endChapter, null);
   assert.deepEqual(wiki2.arcs[0].beats.map((b) => b.chapter), [0, 2]);
   assert.deepEqual(wiki2.summaries.map((s) => s.label), ["1", "2", "3"]);

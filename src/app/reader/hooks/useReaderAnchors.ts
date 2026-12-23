@@ -12,7 +12,7 @@
  * re-anchored by quote text), so nothing here ever deals with paragraph indices.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { AnchorKind, BookAnchor, BookAnnotation, ChapterId, ParaId, ParaRef } from "@shared/pipeline/types";
 import { hasRpc } from "@/lib/ai/rpc";
 import { book } from "@/lib/book/bridge";
@@ -53,8 +53,16 @@ export function useReaderAnchors(filePath: string): ReaderAnchors {
       })
       .catch(warn("loading annotations"))
       .finally(() => alive && setLoaded(true));
+    // A quote deleted in the Quotes window loses its mark when the reader is used again.
+    const onFocus = () => {
+      book.anchors(filePath)
+        .then((list) => alive && setAnchors((cur) => (cur.length === list.length ? cur : list)))
+        .catch(warn("refreshing anchors"));
+    };
+    window.addEventListener("focus", onFocus);
     return () => {
       alive = false;
+      window.removeEventListener("focus", onFocus);
     };
   }, [filePath]);
 
@@ -92,5 +100,9 @@ export function useReaderAnchors(filePath: string): ReaderAnchors {
     });
   }, [filePath]);
 
-  return { comments, anchors, readMarks, loaded, addComment, deleteComment, setAnchor, deleteAnchor, markRead };
+  // Stable between changes: callbacks built on this object are props of every paragraph's parent.
+  return useMemo(
+    () => ({ comments, anchors, readMarks, loaded, addComment, deleteComment, setAnchor, deleteAnchor, markRead }),
+    [comments, anchors, readMarks, loaded, addComment, deleteComment, setAnchor, deleteAnchor, markRead],
+  );
 }
