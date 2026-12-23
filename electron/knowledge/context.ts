@@ -44,6 +44,10 @@ const PROFILES: Record<KnowledgeContextPurpose, Shares> = {
   format: { summaries: 0, arcs: 0, entities: 1, index: 0, mc: 0, recentSummaries: 0, roster: 25, charactersOnly: true, relations: false },
 };
 
+/** Facts listed per entity named in the chapter being analysed, so the model neither repeats them
+ *  nor has to guess what it is replacing. */
+const KNOWN_FACTS = 6;
+
 export interface ContextDeps {
   /** Frontier used when the request has none. */
   frontierOf(filePath: string): Frontier;
@@ -151,6 +155,10 @@ export function getContext(db: SqlDb, req: KnowledgeContextRequest, deps: Contex
     let line = `- [${s.type}] ${s.name} (id: ${s.id}${aka}; significance ${s.significance}; ${s.status}; since Chapter ${labelOf(s.firstAppearance)}): ${s.shortDescription}`;
     if (profile.relations && s.relationships.length) {
       line += ` | ${s.relationships.slice(0, 3).map((r) => `${r.relation}→${r.targetName}`).join(", ")}`;
+    }
+    if (req.purpose === "ingest" && mentions.has(s.id)) {
+      const known = s.details.filter((d) => !d.superseded).sort((a, b) => (b.relevance ?? 3) - (a.relevance ?? 3) || b.chapter - a.chapter);
+      if (known.length) line += ` | known: ${known.slice(0, KNOWN_FACTS).map((d) => `[${d.category}] ${d.content}`).join("; ")}`;
     }
     return line;
   };

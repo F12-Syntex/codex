@@ -56,6 +56,8 @@ export interface AINewEntry {
 
 export interface AISupersede {
   category: string;
+  /** The one fact that is no longer true, as listed in the context. Without it, the category is. */
+  fact?: string;
   reason?: string;
 }
 
@@ -68,6 +70,10 @@ export interface AIUpdate {
   details?: { chapterIndex: number; content: string; category: string; relevance?: number; source?: string }[];
   relationships?: WikiRelationshipInput[];
   supersede?: AISupersede[];
+  /** Replaces the one-line description when the old one is no longer right. */
+  shortDescription?: string;
+  /** Relationships that stop being true in this chapter. */
+  endedRelationships?: { targetId: string; relation: string }[];
 }
 
 export interface AIArcAmendment {
@@ -92,6 +98,16 @@ export interface AIMCStat {
   is_active: boolean;
 }
 
+/** One scene; `starts_with` is copied from the text and anchors it to a paragraph. */
+export interface AIScene {
+  title: string;
+  summary?: string;
+  location?: string;
+  time?: string;
+  mood?: string;
+  starts_with: string;
+}
+
 export interface AIWikiChapterData {
   chapter_index: number;
   chapter_summary?: AIChapterSummary;
@@ -102,6 +118,7 @@ export interface AIWikiChapterData {
   new_entries: AINewEntry[];
   updates: AIUpdate[];
   mc_stats?: AIMCStat[];
+  scenes?: AIScene[];
 }
 
 export interface AIWikiResponse {
@@ -227,6 +244,7 @@ export function getChapterDataFromResponse(response: AIWikiResponse, fallbackCha
     updates: response.updates ?? [],
     entity_merges: (response as { entity_merges?: AIEntityMerge[] }).entity_merges ?? [],
     mc_stats: (response as { mc_stats?: AIMCStat[] }).mc_stats,
+    scenes: (response as { scenes?: AIScene[] }).scenes,
   }];
 }
 

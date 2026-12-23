@@ -22,17 +22,23 @@ import { getContext } from "./context";
 import { adoptLegacyChapter } from "./legacy";
 import { getChapterDataFromResponse, parseWikiResponse, type AIWikiChapterData, type AIWikiResponse } from "./parse";
 import { buildIngestUserPrompt, INGEST_CONTEXT_BUDGET, INGEST_PROMPT_VERSION, INGEST_SYSTEM_PROMPT } from "./prompts";
-import { defaultLabel, type ChapterLabeler } from "./read";
+import { NameMatcher, ownerAt, QuoteLocator, type KnownName } from "./mentions";
+import { bookNames, defaultLabel, type ChapterLabeler } from "./read";
 import { EntityResolver } from "./resolver";
 import {
-  addArcEntity, addWikiAppearance, addWikiRelationship, clearChapterWikiData, deleteArc, ensureBaselineVersion,
-  getAllArcs, getMCEntityId, markChapterProcessed, mergeArcs, mergeWikiEntries, supersedeWikiDetails,
-  TYPE_COLORS, unmergeWikiEntries, unmarkChapterProcessed, upsertChapterSummary, upsertWikiMeta, validateType,
+  addArcEntity, addWikiAppearance, addWikiRelationship, clearChapterHistory, clearChapterWikiData, deleteArc, ensureBaselineVersion,
+  getAllArcs, getMCEntityId, markChapterProcessed, mergeArcs, mergeWikiEntries, SYMMETRIC_RELATIONS,
+  syncRowToLatestVersion, TYPE_COLORS, unmergeWikiEntries, unmarkChapterProcessed, upsertChapterSummary, upsertWikiMeta, validateType,
   writeVersion, type MCStatRow, type WikiArcBeatRow, type WikiArcRow, type WikiEntryRow,
 } from "./store";
 
-/** Bump when ingestion semantics change: done runs at an older version re-run when requested. */
+/** Bump when ingestion semantics change. */
 export const KNOWLEDGE_TASK_VERSION = 1 * 100 + INGEST_PROMPT_VERSION;
+
+/** Oldest run that still counts as done. Raise it only when old results are wrong: every older
+ *  chapter is then analysed again, which costs the reader money and replaces what they have.
+ *  Version 101 chapters merely lack scenes and paragraph anchors, so they are kept. */
+export const KNOWLEDGE_MIN_VERSION = 101;
 
 /** Chapters above this are skipped (legacy rule). */
 export const MAX_INGEST_CHARS = 500_000;
@@ -52,10 +58,15 @@ export interface RunLedger {
   arcs: string[];
   arcPatches: { id: string; before: ArcFields; after: ArcFields }[];
   arcEntities: [arcId: string, entryId: string][];
-  removedArcs: { arc: WikiArcRow; beats: WikiArcBeatRow[]; entities: { entry_id: string; role: string }[] }[];
+  removedArcs: {
+    arc: WikiArcRow; beats: WikiArcBeatRow[]; entities: { entry_id: string; role: string }[];
+    statuses?: { chapter_index: number; status: string }[];
+  }[];
   merges: number[];
   mcStats: { key: string; before: MCStatRow | null }[];
   mcEntity?: { before: string | null };
+  /** Added in v2; absent in older ledgers. */
+  endedRels: number[];
   /** Whether the summary row existed before (legacy data) — then it is not ours to delete. */
   summary: boolean;
 }
@@ -63,7 +74,7 @@ export interface RunLedger {
 function emptyLedger(): RunLedger {
   return {
     v: 1, entries: [], entryPatches: [], aliases: [], details: [], relationships: [], arcs: [], arcPatches: [],
-    arcEntities: [], removedArcs: [], merges: [], mcStats: [], summary: false,
+    arcEntities: [], removedArcs: [], merges: [], mcStats: [], endedRels: [], summary: false,
   };
 }
 
@@ -108,7 +119,9 @@ export interface ApplyChapterInput {
   bookTitle?: string;
   data: AIWikiChapterData;
   mcEntityId?: string;
-  now?: number;
+  /** The chapter's paragraphs: quotes are checked and anchored against them, and names found in
+   *  them count as appearances. Without them, the model's word is taken as is. */
+  paras?: readonly { id: string; text: string }[];
 }
 
 export interface ApplyChapterResult {
@@ -129,10 +142,7 @@ export function applyChapterData(db: SqlDb, input: ApplyChapterInput): ApplyChap
   if (input.bookTitle) upsertWikiMeta(db, filePath, input.bookTitle);
   else if (!db.get("SELECT 1 FROM wiki_meta WHERE file_path = ?", [filePath])) upsertWikiMeta(db, filePath, "");
 
-  if (input.mcEntityId) {
-    L.mcEntity = { before: getMCEntityId(db, filePath) };
-    db.run("UPDATE wiki_meta SET mc_entity_id = ? WHERE file_path = ?", [input.mcEntityId, filePath]);
-  }
+  const quotes = input.paras ? new QuoteLocator(input.paras.map((p) => p.text)) : null;
 
   // Chapter summary
   if (data.chapter_summary && typeof data.chapter_summary.summary === "string" && data.chapter_summary.summary.trim()) {
@@ -140,7 +150,7 @@ export function applyChapterData(db: SqlDb, input: ApplyChapterInput): ApplyChap
     upsertChapterSummary(db, filePath, {
       chapterIndex: ch,
       summary: data.chapter_summary.summary.trim(),
-      keyEvents: (Array.isArray(data.chapter_summary.key_events) ? data.chapter_summary.key_events : []).map(String).join(","),
+      keyEvents: JSON.stringify((Array.isArray(data.chapter_summary.key_events) ? data.chapter_summary.key_events : []).map(String)),
       activeEntities: "",
       mood: typeof data.chapter_summary.mood === "string" ? data.chapter_summary.mood : "",
     });
@@ -154,11 +164,26 @@ export function applyChapterData(db: SqlDb, input: ApplyChapterInput): ApplyChap
   );
   const getEntry = (id: string) => db.get<WikiEntryRow>("SELECT * FROM wiki_entries WHERE file_path = ? AND id = ?", [filePath, id]);
 
+  /** The entry as it was known in this chapter: chapters can be analysed out of order. */
+  const entryAt = (id: string): WikiEntryRow | undefined => {
+    const row = getEntry(id);
+    if (!row) return undefined;
+    const v = db.get<{ short_description: string; status: string; significance: number }>(
+      "SELECT short_description, status, significance FROM wiki_entry_versions WHERE file_path = ? AND entry_id = ? AND chapter_index <= ? ORDER BY chapter_index DESC LIMIT 1",
+      [filePath, id, ch],
+    );
+    if (v) return { ...row, ...v };
+    // Only later chapters have described it so far: nothing they say was known here.
+    const later = db.get("SELECT 1 FROM wiki_entry_versions WHERE file_path = ? AND entry_id = ? LIMIT 1", [filePath, id]);
+    return later ? { ...row, short_description: "", status: "active", significance: 1 } : row;
+  };
+
   /** Patch an entry, recording before/after for undo, and version it when it changes. */
   const patchEntry = (id: string, patch: Partial<EntryFields>) => {
     const row = getEntry(id);
-    if (!row) return;
-    const before = pick(row, ENTRY_FIELDS);
+    const known = entryAt(id);
+    if (!row || !known) return;
+    const before = pick(known, ENTRY_FIELDS);
     const after = { ...before, ...patch } as EntryFields;
     if (ENTRY_FIELDS.every((k) => before[k] === after[k])) return;
     ensureBaselineVersion(db, filePath, row);
@@ -173,7 +198,13 @@ export function applyChapterData(db: SqlDb, input: ApplyChapterInput): ApplyChap
         shortDescription: after.short_description, status: after.status, significance: after.significance,
       });
     }
-    L.entryPatches.push({ id, before, after });
+    syncRowToLatestVersion(db, filePath, id); // a later chapter may already say otherwise
+    L.entryPatches.push({ id, before: pick(row, ENTRY_FIELDS), after: pick(getEntry(id)!, ENTRY_FIELDS) });
+  };
+
+  const addNote = (entryId: string, text: string | undefined) => {
+    if (typeof text !== "string" || !text.trim()) return;
+    db.run("INSERT INTO wiki_entry_notes (file_path, entry_id, chapter_index, text) VALUES (?, ?, ?, ?)", [filePath, entryId, ch, text.trim()]);
   };
 
   const addAliases = (entryId: string, aliases: GatedAlias[]) => {
@@ -198,15 +229,26 @@ export function applyChapterData(db: SqlDb, input: ApplyChapterInput): ApplyChap
 
   const addDetails = (entryId: string, details: AIWikiChapterData["new_entries"][number]["details"]) => {
     if (!Array.isArray(details)) return;
+    // Facts that hold at this chapter. One that was superseded may become true again.
+    const known = new Set(
+      db.all<{ content: string }>(
+        "SELECT content FROM wiki_details WHERE file_path = ? AND entry_id = ? AND chapter_index <= ? AND (superseded_chapter IS NULL OR superseded_chapter > ?)",
+        [filePath, entryId, ch, ch],
+      ).map((r) => factKey(r.content)),
+    );
     for (const d of details) {
       if (!d || typeof d.content !== "string" || !d.content.trim()) continue;
       const content = d.content.trim();
-      if (db.get("SELECT 1 FROM wiki_details WHERE file_path = ? AND entry_id = ? AND content = ? LIMIT 1", [filePath, entryId, content])) continue;
+      if (known.has(factKey(content))) continue;
+      known.add(factKey(content));
       const rel = typeof d.relevance === "number" ? Math.max(1, Math.min(5, Math.round(d.relevance))) : 3;
+      const source = typeof d.source === "string" ? d.source.trim() : "";
+      const ord = quotes && source ? quotes.find(source) : -1;
       L.details.push(db.run(
-        "INSERT INTO wiki_details (file_path, entry_id, chapter_index, category, content, relevance, source_text) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO wiki_details (file_path, entry_id, chapter_index, category, content, relevance, source_text, para_id, para_ord, source_ok) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         // Details always belong to the chapter being ingested (the model's chapterIndex is not trusted).
-        [filePath, entryId, ch, typeof d.category === "string" && d.category ? d.category : "info", content, rel, typeof d.source === "string" ? d.source : ""],
+        [filePath, entryId, ch, typeof d.category === "string" && d.category ? d.category : "info", content, rel, source,
+          ord >= 0 ? input.paras![ord].id : null, ord >= 0 ? ord : null, quotes && source ? (ord >= 0 ? 1 : 0) : null],
       ).lastInsertRowid);
     }
   };
@@ -217,9 +259,25 @@ export function applyChapterData(db: SqlDb, input: ApplyChapterInput): ApplyChap
     for (const r of rels as { targetId?: unknown; relation?: unknown; since?: unknown }[]) {
       if (!r || typeof r.targetId !== "string" || typeof r.relation !== "string" || !r.relation.trim()) continue;
       const since = typeof r.since === "number" && Number.isFinite(r.since) ? Math.min(Math.max(0, Math.floor(r.since)), ch) : ch;
-      if (!pendingRels.some((p) => p.sourceId === sourceId && p.targetId === r.targetId && p.relation === r.relation)) {
-        pendingRels.push({ sourceId, targetId: r.targetId, relation: (r.relation as string).trim(), since });
+      const relation = relationKey(r.relation);
+      if (!pendingRels.some((p) => p.sourceId === sourceId && p.targetId === r.targetId && p.relation === relation)) {
+        pendingRels.push({ sourceId, targetId: r.targetId, relation, since });
       }
+    }
+  };
+  const pendingEnds: { sourceId: string; targetId: string; relation: string }[] = [];
+
+  /** Mark facts as out of date from this chapter on: the named one, or the whole category. */
+  const supersede = (entryId: string, s: { category?: unknown; fact?: unknown }) => {
+    if (!s || typeof s.category !== "string" || !s.category) return;
+    const open = db.all<{ id: number; content: string }>(
+      "SELECT id, content FROM wiki_details WHERE file_path = ? AND entry_id = ? AND category = ? AND chapter_index < ? AND is_superseded = 0",
+      [filePath, entryId, s.category, ch],
+    );
+    const fact = typeof s.fact === "string" ? factKey(s.fact) : "";
+    const hit = fact ? open.filter((d) => factKey(d.content) === fact) : open;
+    for (const d of hit) {
+      db.run("UPDATE wiki_details SET is_superseded = 1, superseded_chapter = ? WHERE id = ?", [ch, d.id]);
     }
   };
 
@@ -229,7 +287,7 @@ export function applyChapterData(db: SqlDb, input: ApplyChapterInput): ApplyChap
     const src = resolver.lookupId(m.source_id);
     const tgt = resolver.lookupId(m.target_id);
     if (!src || !tgt || src === tgt || !getEntry(src) || !getEntry(tgt)) continue;
-    const logId = mergeWikiEntries(db, filePath, src, tgt);
+    const logId = mergeWikiEntries(db, filePath, src, tgt, ch);
     if (logId != null) {
       L.merges.push(logId);
       resolver.remap(src, tgt);
@@ -242,9 +300,12 @@ export function applyChapterData(db: SqlDb, input: ApplyChapterInput): ApplyChap
     if (!entry || !entry.id || !entry.name) continue;
     const type = validateType(entry.type);
     const names = aliasStrings(entry.aliases);
-    const match = resolver.resolve(entry.name, type, names);
+    const found = resolver.resolve(entry.name, type, names);
+    // "shadow-character" next to a location "Shadow": the model says they are two things.
+    const distinct = found?.reason === "exact-name" && getEntry(found.id)?.type !== type && entry.id.endsWith(`-${type}`);
+    const match = distinct ? null : found;
     const targetId = match?.id ?? (resolver.has(entry.id) ? entry.id : undefined);
-    const existing = targetId ? getEntry(targetId) : undefined;
+    const existing = targetId ? entryAt(targetId) : undefined;
 
     if (existing) {
       const desc = existing.description
@@ -259,6 +320,7 @@ export function applyChapterData(db: SqlDb, input: ApplyChapterInput): ApplyChap
         significance: Math.max(existing.significance, clampSig(entry.significance, existing.significance)),
         status: typeof entry.status === "string" && entry.status ? entry.status : existing.status,
       });
+      if (desc !== existing.description) addNote(existing.id, entry.description);
       const gated = gateAliases(entry.aliases);
       if (entry.name.toLowerCase() !== existing.name.toLowerCase()) gated.push({ alias: entry.name, alias_type: "name", relevance: 4 });
       addAliases(existing.id, gated);
@@ -279,6 +341,7 @@ export function applyChapterData(db: SqlDb, input: ApplyChapterInput): ApplyChap
     );
     writeVersion(db, filePath, entry.id, ch, { shortDescription: entry.shortDescription || "", status, significance: sig });
     L.entries.push(entry.id);
+    addNote(entry.id, entry.description);
     created++;
     addAliases(entry.id, gateAliases(entry.aliases));
     addDetails(entry.id, entry.details);
@@ -291,10 +354,14 @@ export function applyChapterData(db: SqlDb, input: ApplyChapterInput): ApplyChap
   for (const update of data.updates ?? []) {
     if (!update || !update.id) continue;
     const id = resolver.lookupId(update.id) ?? update.id;
-    const existing = getEntry(id);
+    const existing = entryAt(id);
     if (!existing) continue;
     const append = typeof update.descriptionAppend === "string" ? update.descriptionAppend.trim() : "";
-    patchEntry(id, {
+    const short = typeof update.shortDescription === "string" ? update.shortDescription.trim() : "";
+    if (append && !existing.description.includes(append)) addNote(id, append);
+    // Introduced in a later chapter (chapters analysed out of order): its state starts there.
+    if (existing.first_appearance <= ch) patchEntry(id, {
+      short_description: short || existing.short_description,
       description: append && !existing.description.includes(append)
         ? (existing.description ? `${existing.description}\n\n${append}` : append)
         : existing.description,
@@ -303,15 +370,29 @@ export function applyChapterData(db: SqlDb, input: ApplyChapterInput): ApplyChap
     });
     addAliases(id, gateAliases(update.newAliases));
     addDetails(id, update.details);
-    for (const s of update.supersede ?? []) {
-      if (s && typeof s.category === "string" && s.category) supersedeWikiDetails(db, filePath, id, s.category, ch);
+    for (const s of Array.isArray(update.supersede) ? update.supersede : []) supersede(id, s);
+    for (const r of Array.isArray(update.endedRelationships) ? update.endedRelationships : []) {
+      if (r && typeof r.targetId === "string" && typeof r.relation === "string") pendingEnds.push({ sourceId: id, targetId: r.targetId, relation: relationKey(r.relation) });
     }
     queueRels(id, update.relationships);
     addWikiAppearance(db, filePath, id, ch);
     if (!L.entries.includes(id)) touched.add(id);
   }
 
-  // ── Relationships (after every entity exists) ──
+  // ── Relationships (after every entity exists; endings first, so one can start again) ──
+  for (const r of pendingEnds) {
+    const tgt = resolver.lookupId(r.targetId) ?? r.targetId;
+    for (const row of db.all<{ id: number; source_id: string; relation: string }>(
+      `SELECT id, source_id, relation FROM wiki_relationships WHERE file_path = ? AND since_chapter < ? AND until_chapter IS NULL
+       AND ((source_id = ? AND target_id = ?) OR (source_id = ? AND target_id = ?))`,
+      [filePath, ch, r.sourceId, tgt, tgt, r.sourceId],
+    )) {
+      if (relationKey(row.relation) !== r.relation) continue;
+      if (row.source_id !== r.sourceId && !SYMMETRIC_RELATIONS.has(r.relation)) continue;
+      db.run("UPDATE wiki_relationships SET until_chapter = ? WHERE id = ?", [ch, row.id]);
+      L.endedRels.push(row.id);
+    }
+  }
   for (const r of pendingRels) {
     const src = resolver.lookupId(r.sourceId) ?? r.sourceId;
     const tgt = resolver.lookupId(r.targetId) ?? r.targetId;
@@ -322,6 +403,14 @@ export function applyChapterData(db: SqlDb, input: ApplyChapterInput): ApplyChap
 
   // ── Arcs ──
   const arcById = () => new Map(getAllArcs(db, filePath).map((a) => [a.id, a]));
+  /** Record the status at this chapter; the arc row keeps the status of the latest chapter. */
+  const setArcStatus = (arcId: string, status: string) => {
+    db.run(
+      "INSERT INTO wiki_arc_status (file_path, arc_id, chapter_index, status) VALUES (?, ?, ?, ?) ON CONFLICT(file_path, arc_id, chapter_index) DO UPDATE SET status = excluded.status",
+      [filePath, arcId, ch, status],
+    );
+    return !db.get("SELECT 1 FROM wiki_arc_status WHERE file_path = ? AND arc_id = ? AND chapter_index > ? LIMIT 1", [filePath, arcId, ch]);
+  };
   const patchArc = (arc: WikiArcRow, patch: Partial<ArcFields>) => {
     const before = pick(arc, ARC_FIELDS);
     const after = { ...before, ...patch } as ArcFields;
@@ -345,7 +434,10 @@ export function applyChapterData(db: SqlDb, input: ApplyChapterInput): ApplyChap
     const arc = arcById().get(u.arc_id);
     if (!arc) continue;
     const status = typeof u.status === "string" && u.status ? u.status : arc.status;
-    patchArc(arc, { status, end_chapter: status === "resolved" || status === "abandoned" ? ch : arc.end_chapter });
+    if (setArcStatus(arc.id, status)) {
+      const ended = status === "resolved" || status === "abandoned";
+      patchArc(arc, { status, end_chapter: ended ? (arc.status === status && arc.end_chapter != null ? arc.end_chapter : ch) : null });
+    }
     addBeat(arc.id, u.beat);
   }
 
@@ -360,6 +452,7 @@ export function applyChapterData(db: SqlDb, input: ApplyChapterInput): ApplyChap
         [a.id, filePath, a.name, a.description || "", a.arc_type || "plot", ch],
       );
       L.arcs.push(a.id);
+      setArcStatus(a.id, "setup");
     }
     addBeat(a.id, a.initial_beat);
     for (const ent of a.entities ?? []) {
@@ -381,6 +474,7 @@ export function applyChapterData(db: SqlDb, input: ApplyChapterInput): ApplyChap
         arc,
         beats: db.all<WikiArcBeatRow>("SELECT * FROM wiki_arc_beats WHERE file_path = ? AND arc_id = ?", [filePath, arcId]),
         entities: db.all<{ entry_id: string; role: string }>("SELECT entry_id, role FROM wiki_arc_entities WHERE file_path = ? AND arc_id = ?", [filePath, arcId]),
+        statuses: db.all<{ chapter_index: number; status: string }>("SELECT chapter_index, status FROM wiki_arc_status WHERE file_path = ? AND arc_id = ?", [filePath, arcId]),
       });
     };
     if (am.action === "merge" && Array.isArray(am.source_arc_ids) && am.target_arc_id) {
@@ -396,16 +490,39 @@ export function applyChapterData(db: SqlDb, input: ApplyChapterInput): ApplyChap
   // ── MC stats ──
   for (const stat of data.mc_stats ?? []) {
     if (!stat || !stat.key || !stat.category || !stat.name) continue;
-    if (!L.mcStats.some((m) => m.key === stat.key)) {
-      L.mcStats.push({ key: stat.key, before: db.get<MCStatRow>("SELECT * FROM wiki_mc_stats WHERE file_path = ? AND stat_key = ?", [filePath, stat.key]) ?? null });
-    }
+    const current = db.get<MCStatRow>("SELECT * FROM wiki_mc_stats WHERE file_path = ? AND stat_key = ?", [filePath, stat.key]) ?? null;
+    if (!L.mcStats.some((m) => m.key === stat.key)) L.mcStats.push({ key: stat.key, before: current });
+    // Data from before stats had a history: keep the value it held until now.
+    if (current && current.last_chapter < ch) writeStatHistory(db, filePath, current, true);
+    const next: MCStatRow = {
+      id: 0, file_path: filePath, stat_key: stat.key, category: stat.category, display_name: stat.name,
+      value: stat.value == null ? null : String(stat.value), is_active: stat.is_active === false ? 0 : 1, last_chapter: ch,
+    };
+    writeStatHistory(db, filePath, next);
+    if (current && current.last_chapter > ch) continue; // a later chapter already says otherwise
     db.run(`
       INSERT INTO wiki_mc_stats (file_path, stat_key, category, display_name, value, is_active, last_chapter)
       VALUES (?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(file_path, stat_key) DO UPDATE SET
         category = excluded.category, display_name = excluded.display_name, value = excluded.value,
         is_active = excluded.is_active, last_chapter = excluded.last_chapter
-    `, [filePath, stat.key, stat.category, stat.name, stat.value == null ? null : String(stat.value), stat.is_active === false ? 0 : 1, ch]);
+    `, [filePath, next.stat_key, next.category, next.display_name, next.value, next.is_active, ch]);
+  }
+
+  // ── Main character (only an entry that exists; models invent ids) ──
+  const mcId = input.mcEntityId ? resolver.lookupId(input.mcEntityId) : undefined;
+  if (mcId && getEntry(mcId)) {
+    L.mcEntity = { before: getMCEntityId(db, filePath) };
+    db.run("UPDATE wiki_meta SET mc_entity_id = ? WHERE file_path = ?", [mcId, filePath]);
+  }
+
+  // ── What the text itself shows ──
+  if (input.paras && quotes) {
+    writeScenes(db, filePath, ch, data.scenes, input.paras, quotes, (name) => {
+      const m = resolver.resolve(name, "location");
+      return m && getEntry(m.id)?.type === "location" ? m.id : null;
+    });
+    for (const id of namedIn(bookNames(db, filePath), input.paras, ch)) addWikiAppearance(db, filePath, id, ch);
   }
 
   markChapterProcessed(db, filePath, ch); // legacy mirror (old wiki UI reads wiki_processed)
@@ -416,14 +533,81 @@ function clampSig(v: unknown, fallback: number): number {
   return typeof v === "number" && Number.isFinite(v) ? Math.max(1, Math.min(4, Math.round(v))) : fallback;
 }
 
+/** Same fact regardless of case, punctuation and articles. */
+function factKey(s: string): string {
+  return (s.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w !== "the" && w !== "a" && w !== "an").join(" ");
+}
+
+/** "Romantic Interest" and "romantic_interest" are the relation "romantic-interest". */
+function relationKey(s: string): string {
+  return s.trim().toLowerCase().replace(/[\s_]+/g, "-");
+}
+
+function writeStatHistory(db: SqlDb, filePath: string, s: MCStatRow, keepExisting = false): void {
+  db.run(
+    `INSERT INTO wiki_mc_stat_history (file_path, stat_key, chapter_index, category, display_name, value, is_active) VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(file_path, stat_key, chapter_index) DO ${keepExisting ? "NOTHING" : "UPDATE SET category = excluded.category, display_name = excluded.display_name, value = excluded.value, is_active = excluded.is_active"}`,
+    [filePath, s.stat_key, s.last_chapter, s.category, s.display_name, s.value, s.is_active],
+  );
+}
+
+/** Entries whose names (as known in chapter `ch`) appear in its text. */
+function namedIn(names: KnownName[], paras: readonly { text: string }[], ch: number): Set<string> {
+  const out = new Set<string>();
+  for (const hits of new NameMatcher(names).scan(paras.map((p) => p.text))) {
+    for (const h of hits) {
+      const owner = ownerAt(h.owners, ch);
+      if (owner) out.add(owner.entryId);
+    }
+  }
+  return out;
+}
+
+const MAX_SCENES = 20;
+
+/** Store the scenes whose opening words are really in the chapter, in reading order. */
+function writeScenes(
+  db: SqlDb,
+  filePath: string,
+  ch: number,
+  scenes: AIWikiChapterData["scenes"],
+  paras: readonly { id: string }[],
+  quotes: QuoteLocator,
+  locationId: (name: string) => string | null,
+): void {
+  if (!Array.isArray(scenes)) return;
+  const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+  let from = 0;
+  let seq = 0;
+  let last = -1;
+  for (const s of scenes) {
+    const title = text(s?.title);
+    if (!title || seq >= MAX_SCENES) continue;
+    const ord = quotes.find(text(s.starts_with) ?? "", from);
+    if (ord < 0 || ord === last) continue;
+    const location = text(s.location);
+    db.run(
+      "INSERT OR REPLACE INTO wiki_scenes (file_path, chapter_index, seq, title, summary, location, location_id, time_label, mood, start_para, start_ord) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      [filePath, ch, seq++, title, text(s.summary) ?? "", location, location ? locationId(location) : null, text(s.time), text(s.mood)?.toLowerCase() ?? null, paras[ord].id, ord],
+    );
+    last = from = ord;
+  }
+}
+
 // ── Undo ────────────────────────────────────────────────────────────────────
 
 /** Revert what a run did (reverse order of `applyChapterData`). Call inside a transaction. */
 export function undoLedger(db: SqlDb, filePath: string, ch: number, L: RunLedger): void {
-  // MC stats
+  // This chapter's scenes, description parts, stat values and arc statuses.
+  clearChapterHistory(db, filePath, ch);
+  // MC stats: back to the latest remaining value (a later chapter may have set it since).
   for (const m of [...L.mcStats].reverse()) {
-    if (m.before) {
-      const b = m.before;
+    const latest = db.get<Omit<MCStatRow, "id" | "last_chapter"> & { chapter_index: number }>(
+      "SELECT * FROM wiki_mc_stat_history WHERE file_path = ? AND stat_key = ? ORDER BY chapter_index DESC LIMIT 1",
+      [filePath, m.key],
+    );
+    const b = latest ? { ...latest, last_chapter: latest.chapter_index } : m.before;
+    if (b) {
       db.run(
         "UPDATE wiki_mc_stats SET category = ?, display_name = ?, value = ?, is_active = ?, last_chapter = ? WHERE file_path = ? AND stat_key = ?",
         [b.category, b.display_name, b.value, b.is_active, b.last_chapter, filePath, m.key],
@@ -453,6 +637,9 @@ export function undoLedger(db: SqlDb, filePath: string, ch: number, L: RunLedger
         db.run("INSERT OR IGNORE INTO wiki_arc_entities (file_path, arc_id, entry_id, role) VALUES (?, ?, ?, ?)", [filePath, a.id, e.entry_id, e.role]);
       }
     }
+    for (const s of r.statuses ?? []) {
+      if (s.chapter_index !== ch) db.run("INSERT OR IGNORE INTO wiki_arc_status (file_path, arc_id, chapter_index, status) VALUES (?, ?, ?, ?)", [filePath, a.id, s.chapter_index, s.status]);
+    }
   }
   for (const [arcId, entryId] of L.arcEntities) {
     db.run("DELETE FROM wiki_arc_entities WHERE file_path = ? AND arc_id = ? AND entry_id = ?", [filePath, arcId, entryId]);
@@ -475,6 +662,7 @@ export function undoLedger(db: SqlDb, filePath: string, ch: number, L: RunLedger
   }
   // Relationships, details, supersessions, appearances, aliases
   for (const id of L.relationships) db.run("DELETE FROM wiki_relationships WHERE file_path = ? AND id = ?", [filePath, id]);
+  for (const id of L.endedRels) db.run("UPDATE wiki_relationships SET until_chapter = NULL WHERE file_path = ? AND id = ? AND until_chapter = ?", [filePath, id, ch]);
   for (const id of L.details) db.run("DELETE FROM wiki_details WHERE file_path = ? AND id = ?", [filePath, id]);
   db.run("UPDATE wiki_details SET is_superseded = 0, superseded_chapter = NULL WHERE file_path = ? AND superseded_chapter = ?", [filePath, ch]);
   db.run("DELETE FROM wiki_appearances WHERE file_path = ? AND chapter_index = ?", [filePath, ch]);
@@ -493,6 +681,7 @@ export function undoLedger(db: SqlDb, filePath: string, ch: number, L: RunLedger
     );
   }
   db.run("DELETE FROM wiki_entry_versions WHERE file_path = ? AND chapter_index = ?", [filePath, ch]);
+  for (const id of new Set(L.entryPatches.map((p) => p.id))) syncRowToLatestVersion(db, filePath, id);
   // Created entries go unless later chapters already rely on them.
   for (const id of L.entries) {
     const usedElsewhere =
@@ -627,7 +816,7 @@ async function ingestNow(deps: IngestDeps, req: IngestRequest): Promise<IngestRe
   const base: Omit<IngestResult, "status"> = { filePath, chapterIndex: ch, chapterId: chapter.id, createdEntries: 0, updatedEntries: 0 };
 
   const prev = getRun(db, filePath, chapter.id);
-  if (prev && (prev.status === "done" || prev.status === "skipped") && prev.task_version >= KNOWLEDGE_TASK_VERSION && !req.force) {
+  if (prev && (prev.status === "done" || prev.status === "skipped") && prev.task_version >= KNOWLEDGE_MIN_VERSION && !req.force) {
     return { ...base, status: "unchanged" };
   }
   // Processed by the legacy renderer path (no run row): adopt it as a run (now that its chapter
@@ -686,6 +875,7 @@ async function ingestNow(deps: IngestDeps, req: IngestRequest): Promise<IngestRe
     }
     const applied = applyChapterData(db, {
       filePath, chapterIndex: ch, chapterId: chapter.id, bookTitle: req.bookTitle, data,
+      paras: chapter.paras.map((p) => ({ id: p.id, text: p.kind === "image" ? "" : p.text })),
       mcEntityId: typeof parsed?.mc_entity_id === "string" && parsed.mc_entity_id ? parsed.mc_entity_id : undefined,
     });
     writeRun(db, filePath, chapter, "done", applied.ledger, now());
