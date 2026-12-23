@@ -55,13 +55,23 @@ export function PagedView({ ref, pages, spreads, spreadIndex, view, zoom, jump, 
   }, [pages, spread, box, view.fit, zoom, rtl]);
 
   // A new page starts at its top, on the side reading starts from; going back lands on the end.
+  // Repeated once the window is measured, and when real page sizes replace guessed ones unless the
+  // page was moved meanwhile.
+  const measured = box.width > 0;
+  const sized = spread.every((i) => pages[i].width > 0);
+  const aligned = useRef<{ key: unknown[]; left: number; top: number } | null>(null);
   useLayoutEffect(() => {
     const el = boxRef.current;
-    if (!el) return;
+    if (!el || !measured) return;
+    const key = [jump, spreadIndex, rtl, view.fit];
+    const last = aligned.current;
+    const samePage = !!last && last.key.every((k, i) => k === key[i]);
+    if (samePage && (Math.abs(el.scrollLeft - last.left) > 1 || Math.abs(el.scrollTop - last.top) > 1)) return;
     const end = jump.edge === "end";
     el.scrollTop = end ? el.scrollHeight : 0;
     el.scrollLeft = end !== rtl ? el.scrollWidth : 0;
-  }, [jump, spreadIndex, rtl, view.fit]);
+    aligned.current = { key, left: el.scrollLeft, top: el.scrollTop };
+  }, [jump, spreadIndex, rtl, view.fit, measured, sized]);
 
   // Zooming keeps the middle of the window where it was.
   const centre = useRef({ x: 0.5, y: 0.5 });
