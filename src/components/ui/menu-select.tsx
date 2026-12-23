@@ -35,7 +35,7 @@ export function MenuSelect<T extends string>({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant={variant} size="sm" aria-label={`${label}: ${current?.label ?? "not chosen"}`} className={cn("h-8 justify-between", className)}>
+        <Button type="button" variant={variant} size="sm" aria-label={`${label}: ${current?.label ?? "not chosen"}`} className={cn("h-8 justify-between", className)}>
           <span className={cn("truncate", !current && "text-label-secondary")}>{current?.label ?? placeholder}</span>
           <ChevronsUpDown className="opacity-60" strokeWidth={2} />
         </Button>

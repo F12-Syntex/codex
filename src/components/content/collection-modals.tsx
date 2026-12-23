@@ -106,7 +106,7 @@ function RuleRow({
           </>
         )}
       </div>
-      <Button variant="ghost" size="icon-xs" aria-label="Remove rule" onClick={onRemove} disabled={!onRemove}>
+      <Button type="button" variant="ghost" size="icon-xs" aria-label="Remove rule" onClick={onRemove} disabled={!onRemove}>
         <X strokeWidth={2} />
       </Button>
     </li>
