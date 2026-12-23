@@ -232,6 +232,9 @@ function insideFirst(text: string, from: number, to: number): [number, number] |
   return end > from && end < to ? [from + 1, end] : null;
 }
 
+const count = (text: string, c: string) => text.split(c).length - 1;
+const balanced = (text: string) => count(text, "[") === count(text, "]") && count(text, "【") === count(text, "】");
+
 function classify(line: Line): Classified {
   const { text } = line;
   const [start, b] = trimRange(text, 0, text.length);
@@ -246,6 +249,8 @@ function classify(line: Line): Classified {
   const note = box && /^(?:\d{1,3}|sic|\.{3}|…|[a-z]{1,12}|t\/?n\b.*|note\b.*|image.*|illustration.*)$/i.test(text.slice(...box)) && !GAME_NOUN.test(text.slice(...box)) && !HEADER_WORDS.test(text.slice(...box));
   if (box && (!sure || note)) return { t: "prose", line, inner: [a, b], bracket: false, bullet };
   const inner: [number, number] = box ?? [a, b];
+  // Half of a bracket that other paragraphs share: `closingAt` reads those whole, or nobody does.
+  if (!box && !balanced(text)) return { t: "prose", line, inner, bracket: false, bullet };
   if (box) return { ...lineType(text, inner[0], inner[1], true), line, inner, bracket: true, bullet };
   return { ...lineType(text, a, b, false), line, inner, bracket: false, bullet };
 }
@@ -328,11 +333,13 @@ function closingAt(items: (Item | null)[], from: number): number {
     const it = items[i];
     if (!it || it.table) return -1;
     for (const l of it.lines) {
-      for (const c of l.line.text) {
-        if (c === text[0]) depth++;
-        else if (c === close) depth--;
+      const line = l.line.text;
+      for (let k = 0; k < line.length; k++) {
+        if (line[k] === text[0]) depth++;
+        else if (line[k] === close) depth--;
+        // Story text after the bracket ("Agility: 12] He looked away.") isn't part of the message.
+        if (depth <= 0) return i > from && l === it.lines[it.lines.length - 1] && /^[\s.!]*$/.test(line.slice(k + 1)) ? i : -1;
       }
-      if (depth <= 0) return i > from && l === it.lines[it.lines.length - 1] && /[\s.!]*$/.test(l.line.text) ? i : -1;
       if (l.line.text.length > 500) return -1;
     }
   }
@@ -754,9 +761,12 @@ export function sameText(before: readonly string[], after: string): boolean {
   return letters(before.join("")) === letters(after) && wordsIn(before.map((h) => `<div>${h}</div>`).join("")).split(" ").length <= wordsIn(after).split(" ").length;
 }
 
+/** Marks are invisible, so only punctuation may go in one: never a word or a number of the book. */
+const HIDES_WORDS = /<span class="ai-fmt-game-mark">[^<]*[\p{L}\p{N}]/u;
+
 function finish(c: Card): GameBlock | null {
   const html = renderCard(c);
-  if (!sameText(c.items.map((it) => it.para.html), html)) return null;
+  if (HIDES_WORDS.test(html.replace(/&[^;\s]{1,8};/g, "&")) || !sameText(c.items.map((it) => it.para.html), html)) return null;
   return { kind: c.kind, ids: c.items.map((it) => it.para.id), html };
 }
 

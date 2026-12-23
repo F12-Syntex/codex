@@ -243,7 +243,8 @@ export interface BuildOptions {
   rewrite?: RewriteLayer | null;
   format?: FormatLayer | null;
   lexicon: Lexicon;
-  /** Lay out game elements (`game.ts`): the book's profile, or null when switched off. */
+  /** Lay out game elements (`game.ts`): the book's profile, or null when switched off,
+   *  which also takes out the cards AI formatting drew. */
   game?: GameProfile | null;
   entities?: EntityMatcher[];
   annotations?: Annotation[];

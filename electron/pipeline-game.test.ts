@@ -192,3 +192,28 @@ test("the scene panel reads stats off a card and takes no names from it", () => 
   assert.ok(hasGameWindow(paras));
   assert.deepEqual(findUnknownNames(paras, []), []);
 });
+
+test("story text after a bracket that spans paragraphs is never hidden", () => {
+  assert.deepEqual(cards("[Strength: 10", "Agility: 12] He looked away."), []);
+  assert.deepEqual(shape(cards("[Name: Jin", "Level: 5", "Luck: 3].")), ["status:0,1,2"]);
+});
+
+test("switching game elements off takes out the cards AI formatting drew, and nothing else", () => {
+  const tally = buildSourceChapter({ index: 0, title: "One", key: "c1", paras: ["The tally glowed.", "Fire: 3", "Frost: 4", "She left."].map((t) => ({ html: `<p>${t}</p>` })) });
+  const [a, b, c] = tally.paras;
+  const card = gameCard("status", [b, c])!;
+  const format: FormatLayer = {
+    artifactHash: "f", base: "source", baseHash: tally.sourceHash,
+    paras: { [a.id]: { html: `<p class="ai-fmt-aura">The tally glowed.</p>` }, [b.id]: { html: card.html }, [c.id]: { mergedInto: b.id } },
+  };
+  const at = (game: { active: boolean } | null) => buildChapter(tally, { format, lexicon: EMPTY_LEXICON, game });
+  const on = at({ active: false });
+  const off = at(null);
+  assert.deepEqual(on.visible, [0, 1, 3]);
+  assert.deepEqual(off.visible, [0, 1, 2, 3]);
+  assert.ok(on.paras[1].html.includes("ai-fmt-game"));
+  assert.ok(!off.paras.some((p) => p.html.includes("ai-fmt-game")));
+  assert.ok(off.paras[0].html.includes("ai-fmt-aura"));
+  assert.notEqual(on.variantKey, off.variantKey);
+  assert.equal(off.variantKey, variantKeyOf(tally, { format, lexicon: EMPTY_LEXICON, game: null }));
+});

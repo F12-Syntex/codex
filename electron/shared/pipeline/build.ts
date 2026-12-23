@@ -8,7 +8,7 @@
  */
 
 import type {
-  Annotation, BlockMarker, BuildChapterFn, ParaId, RenderedChapter, RenderedPara, ResolveAnchorFn, VariantKeyOfFn,
+  Annotation, BlockMarker, BuildChapterFn, BuildOptions, FormatEntry, FormatLayer, ParaId, RenderedChapter, RenderedPara, ResolveAnchorFn, VariantKeyOfFn,
 } from "./types";
 import { applyGame, GAME_VERSION, type GameProfile } from "./game";
 import { applyLayers, isFormatFresh, isRewriteFresh, type LayerResult } from "./layers";
@@ -28,9 +28,22 @@ function variantKey(sourceHash: string, rewriteHash: string, formatHash: string,
   return "v" + hashOf(...parts).slice(0, 12);
 }
 
+/** The format layer without the game cards AI formatting drew: those paragraphs show as written. */
+function withoutCards(format: FormatLayer): FormatLayer {
+  const isCard = (e: FormatEntry | undefined) => !!e && "html" in e && !e.pinned && e.html.startsWith('<div class="ai-fmt-game ');
+  const paras = Object.fromEntries(Object.entries(format.paras).filter(([, e]) => !isCard("mergedInto" in e ? format.paras[e.mergedInto] : e)));
+  if (Object.keys(paras).length === Object.keys(format.paras).length) return format;
+  // The hash is part of the variant key: a page without the cards is a different page.
+  return { ...format, artifactHash: `${format.artifactHash}-plain`, paras };
+}
+
+/** null: the reader switched game elements off, whoever recognised them. */
+const formatShown = (opts: Pick<BuildOptions, "format" | "game">) => (opts.game === null && opts.format ? withoutCards(opts.format) : opts.format);
+
 export const variantKeyOf: VariantKeyOfFn = (src, opts) => {
+  const format = formatShown(opts);
   const rw = isRewriteFresh(src, opts.rewrite) ? opts.rewrite! : null;
-  const fmt = isFormatFresh(src, rw, opts.format) ? opts.format! : null;
+  const fmt = isFormatFresh(src, rw, format) ? format! : null;
   return variantKey(src.sourceHash, rw?.artifactHash ?? "", fmt?.artifactHash ?? "", opts.lexicon.version, opts.game);
 };
 
@@ -78,7 +91,7 @@ function withLinks(src: Parameters<BuildChapterFn>[0], covers: readonly ParaId[]
 
 export const buildChapter: BuildChapterFn = (src, opts) => {
   const lex = compileLexicon(opts.lexicon);
-  const layers = applyLayers(src, opts.rewrite, opts.format);
+  const layers = applyLayers(src, opts.rewrite, formatShown(opts));
   if (opts.game?.active) {
     const base = layers.appliedFormat ? applyLayers(src, opts.rewrite).paras : layers.paras;
     const entries = layers.appliedFormat?.paras;
