@@ -220,6 +220,16 @@ test("export writes only where the dialog says; cancel writes nothing", async ()
     assert.deepEqual(fs.readdirSync(dir), ["mine.csv"]);
     await assert.rejects(exportNotes(deps, 1, { format: "exe" as never }), /format/);
 
+    // A bare name whose full name is taken: ask again, about the file that would be replaced.
+    const answers = [path.join(dir, "mine"), path.join(dir, "other")];
+    asked.length = 0;
+    configureNotesIO({ pickSavePath: async (_id, o) => { asked.push(o); return answers.shift() ?? null; }, copyImage: () => void copied++ });
+    const kept = fs.readFileSync(path.join(dir, "mine.csv"), "utf8");
+    assert.equal((await exportNotes(deps, 1, { format: "csv" })).path, path.join(dir, "other.csv"));
+    assert.equal(asked[1].defaultPath, path.join(dir, "mine.csv"));
+    assert.equal(fs.readFileSync(path.join(dir, "mine.csv"), "utf8"), kept);
+    configureNotesIO({ pickSavePath: async (_id, o) => { asked.push(o); return answer; }, copyImage: () => void copied++ });
+
     const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]);
     answer = path.join(dir, "card.png");
     assert.equal((await saveCard(1, png, "../../etc/x")).path, answer);

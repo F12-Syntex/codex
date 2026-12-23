@@ -13,7 +13,7 @@ export function ReadingStatusGroup() {
     window.electronAPI?.getSetting?.(AUTO_STATUS_KEY).then((v) => setOn(v !== "false"));
   }, []);
   return (
-    <ListGroup title="Reading Status" footer="Books you move yourself stay where you put them.">
+    <ListGroup title="Reading Status" footer="If you take a book off Reading yourself, opening it won’t put it back.">
       <ListRow
         label="Update shelves while I read"
         description="Opening a book moves it to Reading. Reaching the end moves it to Finished."

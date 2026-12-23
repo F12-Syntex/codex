@@ -195,8 +195,19 @@ export async function collectNotes(deps: NotesDeps, filePath?: string): Promise<
 
 // ── Save ────────────────────────────────────────────────────────────────────
 
-/** The dialog's path, with the extension added when the user typed a bare name. */
-const withExtension = (p: string, ext: string) => (path.extname(p) ? p : `${p}.${ext}`);
+/**
+ * Where to save. A bare name gets the extension; the dialog only asked about replacing the name as
+ * typed, so if the full name is taken it opens again with that name.
+ */
+async function pickFile(senderId: number, options: SaveDialogOptions, ext: string): Promise<string | null> {
+  for (let o = options; ;) {
+    const p = await needIO().pickSavePath(senderId, o);
+    if (!p || path.extname(p)) return p;
+    const full = `${p}.${ext}`;
+    if (!(await fs.access(full).then(() => true, () => false))) return full;
+    o = { ...o, defaultPath: full };
+  }
+}
 
 export async function exportNotes(deps: NotesDeps, senderId: number, req: NotesExportRequest, now: number = Date.now()): Promise<SaveResult> {
   const fmt = Object.prototype.hasOwnProperty.call(EXPORT_FORMATS, req?.format) ? EXPORT_FORMATS[req.format] : null;
@@ -205,13 +216,12 @@ export async function exportNotes(deps: NotesDeps, senderId: number, req: NotesE
   const items = await collectNotes(deps, req.filePath);
   if (items.length === 0) return { saved: false, count: 0 };
   const name = req.filePath === undefined ? "Codex reading notes" : `${safeFileName(items[0].bookTitle)} – notes`;
-  const target = await needIO().pickSavePath(senderId, {
+  const file = await pickFile(senderId, {
     title: "Export notes",
     defaultPath: `${name}.${fmt.extension}`,
     filters: [{ name: fmt.label, extensions: [fmt.extension] }],
-  });
-  if (!target) return { saved: false, count: items.length };
-  const file = withExtension(target, fmt.extension);
+  }, fmt.extension);
+  if (!file) return { saved: false, count: items.length };
   await fs.writeFile(file, formatNotes(items, req.format, now), "utf8");
   return { saved: true, path: file, count: items.length };
 }
@@ -228,13 +238,12 @@ export function pngBuffer(data: unknown): Buffer {
 
 export async function saveCard(senderId: number, png: unknown, suggestedName: unknown): Promise<SaveResult> {
   const data = pngBuffer(png);
-  const target = await needIO().pickSavePath(senderId, {
+  const file = await pickFile(senderId, {
     title: "Save share card",
     defaultPath: `${safeFileName(typeof suggestedName === "string" ? suggestedName : "", "Quote")}.png`,
     filters: [{ name: "PNG image", extensions: ["png"] }],
-  });
-  if (!target) return { saved: false };
-  const file = withExtension(target, "png");
+  }, "png");
+  if (!file) return { saved: false };
   await fs.writeFile(file, data);
   return { saved: true, path: file };
 }

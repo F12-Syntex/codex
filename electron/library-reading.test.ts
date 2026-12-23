@@ -187,3 +187,22 @@ test("bulk move across sections keeps the equivalent shelf", async () => {
   assert.equal(bulk.apply({ ids: [1], section: "comic" }).items[0].view, "series");
   assert.equal(bulk.apply({ ids: [2], section: "books" }).items[0].view, "read-later");
 });
+
+test("undoing a bulk edit keeps tags, series and shelf holds changed after it", async () => {
+  const { db, store, bulk, move } = await setup();
+  const tags = () => db.all<{ tag: string }>("SELECT tag FROM item_tags WHERE file_path = '/a' AND status = 'accepted' ORDER BY tag").map((t) => t.tag);
+  const series = (fp: string) => db.get<{ name: string }>("SELECT name FROM item_series WHERE file_path = ?", [fp])?.name;
+  store.decide("/a", [{ tag: "Horror", kind: "genre" }], "accept");
+  store.applySeries([{ filePath: "/a", name: "Old", number: 1 }, { filePath: "/b", name: "Old", number: 2 }]);
+
+  const r = bulk.apply({ ids: [1, 2], series: { name: "Bulk" }, addGenres: ["Drama"], removeGenres: ["Horror"], view: "reading" });
+  store.decide("/a", [{ tag: "Added later", kind: "genre" }], "accept");
+  store.applySeries([{ filePath: "/a", name: "Newer", number: 3 }]);
+  move(1, "read-later");
+  bulk.undo(r.undoId);
+
+  assert.deepEqual(tags(), ["Added later", "Horror"]);
+  assert.equal(series("/a"), "Newer");
+  assert.equal(series("/b"), "Old");
+  assert.equal(db.get<{ h: number }>("SELECT hold_open AS h FROM item_reading WHERE file_path = '/a'")!.h, 1, "taken off Reading by hand since");
+});

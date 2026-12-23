@@ -77,6 +77,8 @@ export function ReaderNotes({
   };
 
   const setNote = async (n: NoteItem, text: string) => {
+    // The list isn't read again once the popover is gone, so it has to know about the note itself.
+    setItems((cur) => cur?.map((x) => (x.key === n.key ? { ...x, note: text } : x)) ?? cur);
     try {
       // The note of a multi-paragraph highlight lives on its first row.
       if (n.kind === "highlight") await highlights.update([n.ids[0]], { text });

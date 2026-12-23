@@ -233,25 +233,34 @@ function paraAt(m: ChapterMap, pos: number): number {
   return lo;
 }
 
-function textAt(html: string, start: number, end: number): string {
-  let pos = 0;
+/** Every unit of `html` in order; an `<img>` is a NUL. Index it to read a label without parsing again. */
+function flatten(html: string): string {
   let out = "";
   for (const t of tokenizeHtml(html)) {
-    if (pos >= end) break;
-    if (t.type === "start" && t.name === "img") pos++;
-    if (t.type !== "text" || t.rawText) continue;
-    for (const ch of decodeEntities(t.raw).replace(/\s+/g, "").split("")) {
-      if (pos >= start && pos < end) out += ch;
-      pos++;
-    }
+    if (t.type === "start" && t.name === "img") out += "\0";
+    else if (t.type === "text" && !t.rawText) out += decodeEntities(t.raw).replace(/\s+/g, "");
   }
   return out;
+}
+
+const textAt = (flat: string, start: number, end: number): string => flat.slice(start, end).replace(/\0/g, "");
+
+/** First value above `x` in an ascending list. */
+function firstAbove(sorted: readonly number[], x: number): number | undefined {
+  let lo = 0;
+  let hi = sorted.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (sorted[mid] > x) hi = mid;
+    else lo = mid + 1;
+  }
+  return sorted[lo];
 }
 
 /** Where the note that starts at `a` ends, in units. */
 function noteEnd(m: ChapterMap, a: RawAnchor, noteStarts: readonly number[]): number {
   const total = m.starts[m.starts.length - 1];
-  const next = noteStarts.find((s) => s > a.start) ?? total;
+  const next = firstAbove(noteStarts, a.start) ?? total;
   // The element carries the whole note (<p id>, <li id>, <aside id>…).
   if (a.end - a.start > LABEL_ONLY_UNITS && !(a.tag === "a" || a.tag === "span" || a.tag === "sup")) return a.end;
   // Only its number (or nothing): the note runs to the end of the paragraph it opens.
@@ -355,6 +364,7 @@ export function attachBookLinks(
   for (const l of noteStarts.values()) l.sort((a, b) => a - b);
 
   // 3. Store on the paragraphs.
+  const flats = new Map<SourceChapter["paras"][number], string>(); // an index can hold thousands of links in one paragraph
   items.forEach((it, k) => {
     const m = mapOf(it.from);
     const i = paraAt(m, it.link.start);
@@ -362,7 +372,9 @@ export function attachBookLinks(
     const start = it.link.start - m.starts[i];
     const end = Math.min(it.link.end, m.starts[i + 1]) - m.starts[i];
     const label = it.link.label.slice(0, end - start);
-    if (end <= start || textAt(p.html, start, end) !== label) return; // positions disagree: no link rather than a wrong one
+    let flat = flats.get(p);
+    if (flat === undefined) flats.set(p, flat = flatten(p.html));
+    if (end <= start || textAt(flat, start, end) !== label) return; // positions disagree: no link rather than a wrong one
     const base = { start, end, label };
     let out: ParaLink;
     if (it.url) out = { ...base, kind: "external", url: it.url };
@@ -406,15 +418,17 @@ export function linkByRef(chapter: Pick<SourceChapter, "paras"> | null | undefin
   return (m && chapter?.paras[Number(m[1])]?.links?.[Number(m[2])]) || null;
 }
 
-/** `[start, end)` cut points of `s`, given that its first unit is number `pos`. */
+/** `[start, end)` cut points of `s`, given that its first unit is number `pos`. `ranges` ascend by start. */
 function cutText(s: string, pos: number, ranges: readonly { start: number; end: number }[]): { text: string; hit: number }[] {
   const out: { text: string; hit: number }[] = [];
   let cur = "";
   let curHit = -2;
+  let r = 0;
   for (let i = 0; i < s.length; i++) {
     const ws = WS.test(s[i]);
     // whitespace inside a label stays in it; around it, outside
-    const hit = ranges.findIndex((r) => (ws ? pos > r.start && pos < r.end : pos >= r.start && pos < r.end));
+    while (r < ranges.length && ranges[r].end <= pos) r++;
+    const hit = r < ranges.length && (ws ? pos > ranges[r].start : pos >= ranges[r].start) ? r : -1;
     if (hit !== curHit && cur) {
       out.push({ text: cur, hit: curHit });
       cur = "";
@@ -432,16 +446,22 @@ export function injectLinks(html: string, links: readonly PlacedLink[]): string 
   if (links.length === 0) return html;
   const tokens = tokenizeHtml(html);
   const replace = new Map<number, string>();
+  const sorted = links.slice().sort((a, b) => a.start - b.start);
+  let first = 0;
   let pos = 0;
   tokens.forEach((t, i) => {
     if (t.type === "start" && t.name === "img") pos++;
     if (t.type !== "text" || t.rawText) return;
     const d = decodeEntities(t.raw);
     const n = unitsOfText(d);
-    if (n > 0 && links.some((l) => l.start < pos + n && l.end > pos)) {
-      replace.set(i, cutText(d, pos, links).map(({ text, hit }) => {
+    while (first < sorted.length && sorted[first].end <= pos) first++;
+    let last = first;
+    while (last < sorted.length && sorted[last].start < pos + n) last++;
+    if (n > 0 && last > first) {
+      const here = sorted.slice(first, last);
+      replace.set(i, cutText(d, pos, here).map(({ text, hit }) => {
         if (hit < 0) return escapeText(text);
-        const l = links[hit];
+        const l = here[hit];
         return `<span class="book-link" data-link="${escapeAttr(l.ref)}" data-link-kind="${l.kind}">${escapeText(text)}</span>`;
       }).join(""));
     }
@@ -450,8 +470,6 @@ export function injectLinks(html: string, links: readonly PlacedLink[]): string 
   return replace.size > 0 ? serializeTokens(tokens, replace) : html;
 }
 
-const labelWithin = (l: ParaLink, html: string, start: number) => textAt(html, start, start + l.label.length) === l.label;
-
 /**
  * Where a source paragraph's links sit in the html shown for it. `base` is the unit offset of the
  * paragraph inside `html` (merged paragraphs). When the text was rewritten, a link survives only if
@@ -459,12 +477,11 @@ const labelWithin = (l: ParaLink, html: string, start: number) => textAt(html, s
  */
 export function placeLinks(links: readonly ParaLink[] | undefined, paraIndex: number, html: string, base = 0): PlacedLink[] {
   if (!links || links.length === 0) return [];
-  let flat: string | null = null;
+  const flat = flatten(html);
   const out: PlacedLink[] = [];
   links.forEach((l, k) => {
     let start = base + l.start;
-    if (!labelWithin(l, html, start)) {
-      flat ??= textAt(html, 0, Infinity);
+    if (textAt(flat, start, start + l.label.length) !== l.label) {
       // A bare "1" or "a" is too common to look for; "[12]" or "Appendix B" is not.
       if (l.label.length < 3 || html.includes("<img")) return;
       const at = flat.indexOf(l.label);

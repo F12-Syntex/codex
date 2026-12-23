@@ -80,7 +80,7 @@ export default function Home() {
     patchItems([e.move]);
     showToast({
       id: `shelved:${e.move.filePath}`,
-      message: `“${e.title}” moved to ${e.reason === "opened" ? "Reading" : "Finished"}`,
+      message: `“${e.title}” moved to ${e.reason === "opened" ? "Reading" : e.move.view === "completed" ? "Completed" : "Finished"}`,
       action: {
         label: "Undo",
         run: () => void rpc("library:reading:undo", e.undoId).then((move) => move && patchItems([move])).catch(() => {}),

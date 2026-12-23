@@ -15,6 +15,8 @@ export interface Place {
   /** The page, valid while the chapter still has `totalPages` pages. */
   page: number;
   totalPages: number;
+  /** Only being looked at: the saved reading place is somewhere else. */
+  held?: boolean;
 }
 
 export interface NavHistory {
@@ -30,7 +32,8 @@ export function samePlace(a: Place | undefined, b: Place | undefined): boolean {
   return a.totalPages === b.totalPages ? a.page === b.page : a.paraId === b.paraId;
 }
 
-const push = (list: readonly Place[], p: Place) => (samePlace(list[list.length - 1], p) ? list : [...list, p].slice(-MAX_PLACES));
+/** A repeat replaces the last entry: whether the place is being read or only looked at may have changed. */
+const push = (list: readonly Place[], p: Place) => [...(samePlace(list[list.length - 1], p) ? list.slice(0, -1) : list), p].slice(-MAX_PLACES);
 
 /** About to jump away from `from`. Like a browser, this drops the forward list. */
 export function recordJump(h: NavHistory, from: Place): NavHistory {

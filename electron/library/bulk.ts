@@ -23,11 +23,17 @@ type Row = Record<string, SqlValue>;
 interface Snapshot {
   before: ItemRow[];
   after: ItemRow[];
-  /** Saved rows per side table, for the tables this edit wrote to. */
-  tables: { table: SideTable; rows: Row[] }[];
+  /** Rows of the side tables this edit wrote to, before and after it. */
+  tables: { table: SideTable; rows: Row[]; after: Row[] }[];
 }
 
 type SideTable = "item_series" | "item_series_dismissed" | "item_tags" | "item_reading";
+const KEYS: Record<SideTable, readonly string[]> = {
+  item_series: ["file_path"],
+  item_series_dismissed: ["file_path", "series_key"],
+  item_tags: ["file_path", "kind", "tag"],
+  item_reading: ["file_path"],
+};
 const MAX_UNDO = 20;
 
 const SECTIONS = ["books", "comic"];
@@ -55,8 +61,8 @@ export class LibraryBulk {
     return out;
   }
 
-  private save(table: SideTable, before: readonly ItemRow[]): Snapshot["tables"][number] {
-    return { table, rows: before.flatMap((i) => this.db.all<Row>(`SELECT * FROM ${table} WHERE file_path = ?`, [i.filePath])) };
+  private rows(table: SideTable, before: readonly ItemRow[]): Row[] {
+    return before.flatMap((i) => this.db.all<Row>(`SELECT * FROM ${table} WHERE file_path = ?`, [i.filePath]));
   }
 
   apply(req: BulkEditRequest): BulkEditResult {
@@ -75,7 +81,7 @@ export class LibraryBulk {
         ...(add.length || remove.length ? (["item_tags"] as const) : []),
         ...(moves ? (["item_reading"] as const) : []),
       ];
-      snapshot.tables = touched.map((t) => this.save(t, before));
+      snapshot.tables = touched.map((table) => ({ table, rows: this.rows(table, before), after: [] }));
 
       if (author) for (const i of before) this.db.run("UPDATE items SET author = ? WHERE id = ?", [author, i.id]);
 
@@ -100,6 +106,7 @@ export class LibraryBulk {
         }
       }
       snapshot.after = this.items(before.map((i) => i.id));
+      for (const t of snapshot.tables) t.after = this.rows(t.table, before);
     });
 
     const undoId = this.newId();
@@ -108,7 +115,7 @@ export class LibraryBulk {
     return { undoId, items: snapshot.after.map(toEdited) };
   }
 
-  /** Puts back what the edit changed. Fields changed again since then are left as they are. */
+  /** Puts back what the edit changed. Fields and rows changed again since then are left as they are. */
   undo(undoId: string): BulkEditedItem[] {
     const s = this.undoable.get(undoId);
     if (!s) return [];
@@ -123,18 +130,26 @@ export class LibraryBulk {
           this.db.run("UPDATE items SET section = ?, view = ? WHERE id = ?", [was.section, was.view, now.id]);
         }
       }
-      for (const { table, rows } of s.tables) {
+      for (const { table, rows, after: wrote } of s.tables) {
+        const current = this.rows(table, s.before);
         if (table === "item_reading") {
           // Only the flags belong to the edit; the last read time may be newer and stays.
           for (const i of s.before) {
-            const was = rows.find((r) => r.file_path === i.filePath);
+            const [was, did, now] = [rows, wrote, current].map((l) => l.find((r) => r.file_path === i.filePath));
+            if (!did || !now || FLAGS.some((f) => now[f] !== did[f])) continue;
             this.db.run("UPDATE item_reading SET hold_open = ?, hold_finish = ?, reached_end = ? WHERE file_path = ?",
               [was?.hold_open ?? 0, was?.hold_finish ?? 0, was?.reached_end ?? 0, i.filePath]);
           }
           continue;
         }
-        for (const i of s.before) this.db.run(`DELETE FROM ${table} WHERE file_path = ?`, [i.filePath]);
-        for (const r of rows) {
+        const keys = KEYS[table];
+        const [was, did, now] = [rows, wrote, current].map((l) => new Map(l.map((r) => [rowKey(r, keys), r])));
+        for (const k of new Set([...was.keys(), ...did.keys()])) {
+          const r = was.get(k);
+          if (sameRow(r, did.get(k)) || !sameRow(now.get(k), did.get(k))) continue;
+          const old = r ?? did.get(k)!;
+          this.db.run(`DELETE FROM ${table} WHERE ${keys.map((c) => `${c} = ?`).join(" AND ")}`, keys.map((c) => old[c]));
+          if (!r) continue;
           const cols = Object.keys(r);
           this.db.run(`INSERT OR REPLACE INTO ${table} (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`, cols.map((c) => r[c]));
         }
@@ -144,6 +159,11 @@ export class LibraryBulk {
     return this.items(s.before.map((i) => i.id)).map(toEdited);
   }
 }
+
+const FLAGS = ["hold_open", "hold_finish", "reached_end"] as const;
+/** Tags compare without case, like their column. */
+const rowKey = (r: Row, keys: readonly string[]) => JSON.stringify(keys.map((c) => (c === "tag" ? String(r[c]).toLowerCase() : r[c])));
+const sameRow = (a: Row | undefined, b: Row | undefined) => (a && b ? Object.keys(a).every((c) => a[c] === b[c]) : a === b);
 
 const toEdited = (i: ItemRow): BulkEditedItem => ({
   id: i.id, author: i.author, section: i.section === "comic" ? "comic" : "books", view: i.view,

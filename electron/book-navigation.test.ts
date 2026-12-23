@@ -34,6 +34,18 @@ test("history: places that wouldn't move are skipped, repeats collapse, length i
   assert.equal(h.back[99].chapterIndex, 299);
 });
 
+test("history: a place that was only looked at stays marked, until it is read", () => {
+  const looked = { ...at(5), held: true };
+  const h = recordJump(recordJump(EMPTY_HISTORY, at(1)), looked);
+  const b = goBack(h, { ...at(8), held: true })!;
+  assert.equal(b.to.held, true);
+  assert.equal(goBack(b.history, b.to)!.to.held, undefined);
+  assert.equal(goForward(b.history, b.to)!.to.held, true);
+  const read = recordJump(h, at(5));
+  assert.equal(read.back.length, 2);
+  assert.equal(read.back[1].held, undefined);
+});
+
 const chapters = [
   { title: "Table of Contents", number: null }, { title: "Prologue", number: 1 }, { title: "Chapter 2: The Café", number: 2 },
   { title: "Storm at 12 Bells", number: 3 }, { title: "The Harbour", number: 4 }, { title: "Harbour’s End", number: 5 },

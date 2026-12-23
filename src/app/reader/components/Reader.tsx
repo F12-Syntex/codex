@@ -58,6 +58,7 @@ import { SpeedReaderView } from "./SpeedReaderView";
 import { EntityCard } from "./EntityCard";
 import { EntityContextMenu } from "./EntityContextMenu";
 import { RecapSheet } from "./RecapSheet";
+import { modalOpen, spaceActivates } from "@/lib/shortcuts";
 import { ReaderCompanions, type CompanionView } from "@/components/companion/ReaderCompanions";
 import { QUIZ_MIN_CHARS } from "@shared/assistant/types";
 import { AIToolsPanel, BulkDock } from "./ai-tools";
@@ -130,6 +131,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   const [entityMenu, setEntityMenu] = useState<{ entity: EntityIndexItem; x: number; y: number; paraIndex: number } | null>(null);
   const [define, setDefine] = useState<SelectionPayload | null>(null);
   const [companion, setCompanion] = useState<CompanionView | null>(null);
+  const [companionOpen, setCompanionOpen] = useState(false);
 
   // Quote toast
   const [quoteToastVisible, setQuoteToastVisible] = useState(false);
@@ -411,9 +413,6 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   // Back/forward: every jump (contents, bookmarks, search, links, citations) leaves its place here.
   const history = useNavHistory();
   const { record: recordJump } = history;
-  history.hereRef.current = chapter
-    ? { chapterIndex: currentChapter, page: currentPage, totalPages, paraId: isTOCChapter(rawChapterTitle) ? null : chapter.paras[visibleRange[0]]?.id ?? null }
-    : null;
 
   const handleChapterChange = useCallback((index: number, opts: { lastPage?: boolean; via?: "page" | "jump"; force?: boolean; quiet?: boolean } = {}) => {
     // While a "what if" branch is shown, the story can't continue past the branch chapter.
@@ -433,8 +432,8 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
     const idx = chapters.findIndex((c) => c.id === ref.chapterId);
     const target = idx >= 0 ? idx : fallbackChapter;
     if (target === undefined || target < 0) return;
-    // Looking something up keeps the saved place; going back to it, or choosing where to read, doesn't.
-    if (extra.place || extra.reading) savingRef.current.resume();
+    // Looking something up keeps the saved place; going back to where one read, or choosing where to read, doesn't.
+    if (extra.place ? !extra.place.held : extra.reading) savingRef.current.resume();
     else savingRef.current.hold();
     if (!extra.quiet) recordJump(extra.group);
     if (target !== currentChapter) handleChapterChange(target, { via: "jump", force, quiet: true });
@@ -457,7 +456,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
 
   // Reading position: restored once per book (a restore is not "reading"), saved as you turn pages,
   // and kept on the same words when the text is laid out anew.
-  const { control: position, pageInfo, restored, holdSaving, resumeSaving } = useReadingPosition({
+  const { control: position, pageInfo, restored, held, holdSaving, resumeSaving } = useReadingPosition({
     filePath, book, chapter, chapterId, currentChapter, currentPage,
     totalPages: measuredChapter === currentChapter ? totalPages : undefined,
     // Opened by `book:reveal`: land on the cited paragraph, not the saved position.
@@ -472,6 +471,9 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
     onReflow: setCurrentPage,
   });
 
+  history.hereRef.current = chapter
+    ? { chapterIndex: currentChapter, page: currentPage, totalPages, paraId: isTOCChapter(rawChapterTitle) ? null : chapter.paras[visibleRange[0]]?.id ?? null, held }
+    : null;
   useLayoutEffect(() => { savingRef.current = { hold: holdSaving, resume: resumeSaving }; }, [holdSaving, resumeSaving]);
   useEffect(() => {
     if (isTTSActive || speedReaderActive) resumeSaving();
@@ -494,9 +496,10 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
     }, [navigateToRef, sim]),
     openChapter: useCallback((i, extra) => {
       if (sim.active) sim.exit();
-      resumeSaving();
-      handleChapterChange(i, { ...extra, via: "jump", force: true });
-    }, [handleChapterChange, sim, resumeSaving]),
+      if (extra?.held) holdSaving();
+      else resumeSaving();
+      handleChapterChange(i, { quiet: extra?.quiet, via: "jump", force: true });
+    }, [handleChapterChange, sim, holdSaving, resumeSaving]),
     otherPanelOpen: showTOC || showTTS || showTextSettings || showAI || assistantOpen || showNotebook,
     closeOtherPanels: useCallback(() => { setShowTOC(false); setShowTTS(false); setShowTextSettings(false); setShowAI(false); setShowNotebook(false); }, []),
     suspended: speedReaderActive,
@@ -506,7 +509,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   // Words on the page, and time left at the reader's own pace.
   const attentionElsewhere = showTOC || showTTS || showTextSettings || showAI || assistantOpen || showNotebook || showBranchList
     || !!entityCard || !!entityMenu || !!define || !!markTarget
-    || !!companion || nav.findOpen || nav.goToOpen || !!nav.note || !!nav.externalUrl || !!nav.viewer;
+    || companionOpen || nav.findOpen || nav.goToOpen || !!nav.note || !!nav.externalUrl || !!nav.viewer;
   const { pageWords, timeLeft, recordTurn } = useReadingPace({
     book, chapter, currentChapter, pageInfo,
     distracted: attentionElsewhere || isTTSActive || speedReaderActive || !!sim.active,
@@ -883,7 +886,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
         else if (isFullscreen) { document.exitFullscreen?.(); setIsFullscreen(false); }
         return;
       }
-      if (e.key === " " && !isImageBook) {
+      if (e.key === " " && !isImageBook && !modalOpen() && !spaceActivates(e.target)) {
         const tag = (e.target as HTMLElement)?.tagName;
         if (tag === "INPUT" || tag === "TEXTAREA" || (e.target as HTMLElement)?.isContentEditable) return;
         e.preventDefault();
@@ -901,7 +904,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
     const handler = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
       const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || (e.target as HTMLElement)?.isContentEditable) return;
+      if (tag === "INPUT" || tag === "TEXTAREA" || (e.target as HTMLElement)?.isContentEditable || modalOpen()) return;
       if (e.key === "ArrowRight" || e.key === "PageDown") {
         e.preventDefault();
         goNextPage();
@@ -1208,6 +1211,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
           bookTitle={title}
           view={companion}
           onViewChange={setCompanion}
+          onOpenChange={setCompanionOpen}
           chapterLabel={chapterLabel}
           onReveal={(ref, i) => navigateToRef(ref, i)}
           frontier={frontier}

@@ -36,6 +36,8 @@ export interface ReaderCompanionsProps {
   bookTitle?: string;
   view: CompanionView | null;
   onViewChange: (view: CompanionView | null) => void;
+  /** Its dialog covers the page (not while it waits aside). Pass a stable function. */
+  onOpenChange: (open: boolean) => void;
   chapterLabel: (index: number) => string;
   onReveal: (ref: ParaRef, chapterIndex: number) => void;
   frontier: Frontier | null;
@@ -76,7 +78,7 @@ function viewKey(v: CompanionView): string {
   }
 }
 
-function Companion({ filePath, bookTitle, view, chapterLabel, onReveal, onDone, onChanged }: ReaderCompanionsProps & {
+function Companion({ filePath, bookTitle, view, chapterLabel, onReveal, onOpenChange, onDone, onChanged }: ReaderCompanionsProps & {
   view: CompanionView;
   onDone: () => void;
   onChanged: () => void;
@@ -88,6 +90,11 @@ function Companion({ filePath, bookTitle, view, chapterLabel, onReveal, onDone, 
     const id = setTimeout(onDone, EXIT_MS);
     return () => clearTimeout(id);
   }, [state, onDone]);
+
+  React.useEffect(() => {
+    onOpenChange(state === "open");
+    return () => onOpenChange(false);
+  }, [state, onOpenChange]);
 
   const base = { open: state === "open", onClose: () => setState("closing"), filePath, bookTitle };
   const reveal = (ref: ParaRef, chapterIndex: number) => {

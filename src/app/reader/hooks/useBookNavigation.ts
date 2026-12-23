@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { paraAtFraction, type GoToTarget, type Place } from "@shared/find/navigation";
 import type { BookContentV2, Lexicon, ParaId, ParaLink, SourceChapter } from "@shared/pipeline/types";
 import { applyLexicon } from "@shared/pipeline/lexicon";
+import { modalOpen } from "@/lib/shortcuts";
 import { linkByRef, noteHtml } from "@shared/pipeline/links";
 import type { NoteView } from "../components/navigate/NotePopover";
 import type { ViewerImage } from "../components/navigate/ImageViewer";
@@ -49,7 +50,7 @@ interface Options {
   /** A jump is still waiting for its page to be laid out. */
   revealing: boolean;
   navigate: (ref: { chapterId: string; paraId: ParaId }, chapterIndex: number, extra?: JumpExtra) => void;
-  openChapter: (chapterIndex: number, extra?: Pick<JumpExtra, "quiet">) => void;
+  openChapter: (chapterIndex: number, extra?: { quiet?: boolean; held?: boolean }) => void;
   otherPanelOpen: boolean;
   closeOtherPanels: () => void;
   /** The speed reader owns the window. */
@@ -61,8 +62,6 @@ const TURNS_TO_SETTLE = 3;
 const LANDING_MS = 1600;
 /** The page slide (300ms) has settled by then. */
 const PAGE_TURN_MS = 340;
-
-const modalOpen = () => document.querySelector('[role="dialog"][aria-modal="true"], [data-image-viewer]') !== null;
 
 /** The line a link points at. A list of notes is one paragraph: only its own line, not the ones around it. */
 function landingRange(root: HTMLElement, at: { paraId: ParaId; at: number }): Range | null {
@@ -116,7 +115,7 @@ export function useBookNavigation(o: Options) {
     setNote(null);
     const ch = book?.chapters[p.chapterIndex];
     if (ch && p.paraId) navigate({ chapterId: ch.id, paraId: p.paraId }, p.chapterIndex, { quiet: true, place: p });
-    else openChapter(p.chapterIndex, { quiet: true });
+    else openChapter(p.chapterIndex, { quiet: true, held: p.held });
   }, [book, navigate, openChapter]);
 
   const { move, endGroup } = history;

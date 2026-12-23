@@ -55,7 +55,7 @@ export const libraryMigrations: Migration[] = [
     `,
   },
   {
-    version: 2,
+    version: 3, // 2 is the home page's ratings and collections
     name: "last read time and automatic shelf flags",
     up: (db) => {
       db.exec(`

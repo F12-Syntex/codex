@@ -73,3 +73,13 @@ export function shouldIgnoreShortcut(event: KeyboardEvent): boolean {
   }
   return document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]') !== null;
 }
+
+/** A dialog or the reader's image viewer covers the page. */
+export function modalOpen(): boolean {
+  return document.querySelector('[aria-modal="true"], [data-image-viewer]') !== null;
+}
+
+/** Space presses this control: it was reached with the keyboard. (A button that was just clicked keeps focus, but nobody is aiming at it.) */
+export function spaceActivates(target: EventTarget | null): boolean {
+  return target instanceof Element && target.matches('button, a, select, summary, [role="button"], [role="switch"], [role="tab"], [role="radio"], [role="slider"], [role^="menuitem"], [role="option"]') && target.matches(":focus-visible");
+}

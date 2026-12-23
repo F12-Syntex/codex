@@ -28,6 +28,13 @@ export function HighlightPopover({ item, rect, onColor, onNote, onShare, onRemov
   const [copied, setCopied] = useState(false);
   const [height, setHeight] = useState(180);
   const savedRef = useRef(item.note);
+  // Fresher data arrived (edited in the Quotes window): show it, unless the reader is typing.
+  const [known, setKnown] = useState(item.note);
+  if (known !== item.note) {
+    setKnown(item.note);
+    if (draft === known) setDraft(item.note);
+  }
+  useLayoutEffect(() => { savedRef.current = known; }, [known]);
 
   // The note saves itself when the field loses focus or the popover closes.
   const commit = useCallback(() => {
@@ -37,6 +44,14 @@ export function HighlightPopover({ item, rect, onColor, onNote, onShare, onRemov
     onNote(text);
   }, [draft, onNote]);
   const close = useCallback(() => { commit(); onClose(); }, [commit, onClose]);
+  // A page turn takes the popover away without closing it.
+  const commitRef = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => { commitRef.current = commit; }, [commit]);
+  useLayoutEffect(() => () => commitRef.current?.(), []);
+  const remove = () => {
+    savedRef.current = draft; // nothing left to save
+    onRemove();
+  };
 
   useEffect(() => {
     // Capture + preventDefault: Esc closes this popover and nothing else (conventions §13.9).
@@ -108,7 +123,7 @@ export function HighlightPopover({ item, rect, onColor, onNote, onShare, onRemov
           {copied ? "Copied" : "Copy"}
         </Button>
         <Button variant="ghost" size="sm" onClick={() => { commit(); onShare(); }}><ImageIcon strokeWidth={1.75} />Share card</Button>
-        <Button variant="ghost" size="sm" className="ml-auto hover:bg-danger/15 hover:text-danger" onClick={onRemove}>
+        <Button variant="ghost" size="sm" className="ml-auto hover:bg-danger/15 hover:text-danger" onClick={remove}>
           <Trash2 strokeWidth={1.75} />Remove
         </Button>
       </div>

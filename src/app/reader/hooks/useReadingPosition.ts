@@ -55,6 +55,8 @@ export function useReadingPosition({
   pageInfo: PageInfo | null;
   /** False until the saved position was looked up: nothing before that counts as reading. */
   restored: boolean;
+  /** Saving is on hold: the page on screen is not the saved place. */
+  held: boolean;
   holdSaving: () => void;
   resumeSaving: () => void;
 } {
@@ -141,5 +143,5 @@ export function useReadingPosition({
   }, []);
   const control = useMemo<PositionControl>(() => ({ anchorRef, resolve, onReflow, onPageInfo }), [resolve, onReflow, onPageInfo]);
 
-  return { control, pageInfo: info && info.chapterId === chapterId ? info : null, restored, holdSaving, resumeSaving };
+  return { control, pageInfo: info && info.chapterId === chapterId ? info : null, restored, held, holdSaving, resumeSaving };
 }

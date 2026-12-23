@@ -12,7 +12,7 @@ import { parseBookContent, parseBookContentV2 } from "./book-parser";
 import { makeLinkedEpub } from "./book/test-fixtures";
 import { buildChapter } from "./shared/pipeline/build";
 import { makeLexicon, EMPTY_LEXICON } from "./shared/pipeline/lexicon";
-import { linkByRef, noteHtml, resolveInternalHref, safeExternalUrl, sliceHtml, unitsOfHtml } from "./shared/pipeline/links";
+import { injectLinks, linkByRef, noteHtml, placeLinks, resolveInternalHref, safeExternalUrl, sliceHtml, unitsOfHtml } from "./shared/pipeline/links";
 import { sanitizeHtml } from "./shared/pipeline/sanitize";
 import { toBookContentV2 } from "./shared/pipeline/source";
 import type { BookContentV2, ParaLink } from "./shared/pipeline/types";
@@ -107,6 +107,29 @@ test("rendering: AI layers keep links whose label is still there", async () => {
     format: { base: "source", baseHash: src.sourceHash, artifactHash: "f", paras: { [id]: { html: `<div class="ai-fmt-x">${src.paras[1].html}</div>` } } },
   }).paras[1].html;
   assert.equal(fmt.match(/data-link=/g)?.length, 3);
+});
+
+test("a paragraph with thousands of links renders in linear time", () => {
+  const n = 20_000;
+  const html = `<p>${Array.from({ length: n }, (_, i) => `<span>w${i}</span>, `).join("")}</p>`;
+  let pos = 0;
+  const links = Array.from({ length: n }, (_, i) => {
+    const start = pos;
+    const label = `w${i}`;
+    pos += label.length + 1;
+    return { kind: "ref" as const, start, end: start + label.length, label, target: { chapterId: "c", paraId: "p", at: 0 } } as ParaLink;
+  });
+  const t = performance.now();
+  const placed = placeLinks(links, 0, html);
+  const out = injectLinks(html, placed);
+  assert.ok(performance.now() - t < 3000);
+  assert.equal(out.match(/data-link="/g)!.length, n);
+  assert.ok(out.includes(`data-link="0.${n - 1}" data-link-kind="ref">w${n - 1}<`));
+  // several links inside one run of text, with an overlapping one ignored
+  const run = injectLinks("<p>ab cd ef</p>", [
+    { start: 2, end: 4, kind: "ref", ref: "0.1" }, { start: 0, end: 2, kind: "ref", ref: "0.0" }, { start: 3, end: 4, kind: "ref", ref: "0.2" },
+  ]);
+  assert.equal(run.replace(/<span[^>]*data-link="([^"]+)"[^>]*>/g, "[$1:").replace(/<\/span>/g, "]"), "<p>[0.0:ab] [0.1:cd] ef</p>");
 });
 
 test("safeExternalUrl: http(s) only", () => {
