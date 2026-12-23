@@ -6,11 +6,7 @@ import {
   List,
   LayoutList,
   Layers,
-  ArrowDown,
-  ArrowUp,
   Plus,
-  ListFilter,
-  Check,
   Library,
   MoreHorizontal,
   Sparkles,
@@ -20,20 +16,16 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
-import type { BookFormat } from "@/lib/mock-data";
+import { FilterMenu, SortMenu } from "@/components/library/browse-controls";
+import type { ShelfFacets, ShelfFilters, SortDir, SortField } from "@shared/library/browse";
 import { cn } from "@/lib/utils";
 import { EdgeBlur } from "./edge-blur";
 
 export type ViewMode = "list" | "grid" | "detail" | "group" | "series";
-export type SortField = "title" | "author" | "format";
-export type SortDir = "asc" | "desc";
-export type FormatFilter = BookFormat | "all";
 
 interface ContentToolbarProps {
   viewMode: ViewMode;
@@ -44,13 +36,11 @@ interface ContentToolbarProps {
   sortField: SortField;
   sortDir: SortDir;
   onSortChange: (field: SortField, dir: SortDir) => void;
-  formatFilter: FormatFilter;
-  onFormatFilterChange: (f: FormatFilter) => void;
+  filters: ShelfFilters;
+  /** What this shelf can be filtered by, with counts. */
+  facets: ShelfFacets;
+  onFiltersChange: (f: ShelfFilters) => void;
   onImport: () => void;
-  /** Accepted genres present on this shelf (AI tags or fetched details). */
-  genreOptions?: string[];
-  genreFilter?: string | null;
-  onGenreFilterChange?: (genre: string | null) => void;
   /** Library AI (F5): suggest tags for the shelf, and its progress. */
   onSuggestTags?: () => void;
   tagProgress?: { done: number; total: number } | null;
@@ -75,14 +65,6 @@ const viewModes: { id: ViewMode; icon: typeof List; tip: string }[] = [
   { id: "series", icon: Library, tip: "Group by series" },
 ];
 
-const sortOptions: { field: SortField; label: string }[] = [
-  { field: "title", label: "Title" },
-  { field: "author", label: "Author" },
-  { field: "format", label: "Format" },
-];
-
-const formatOptions: FormatFilter[] = ["all", "EPUB", "PDF", "CBZ", "CBR", "MOBI"];
-
 export function ContentToolbar({
   viewMode,
   onViewModeChange,
@@ -90,12 +72,10 @@ export function ContentToolbar({
   sortField,
   sortDir,
   onSortChange,
-  formatFilter,
-  onFormatFilterChange,
+  filters,
+  facets,
+  onFiltersChange,
   onImport,
-  genreOptions = [],
-  genreFilter = null,
-  onGenreFilterChange,
   onSuggestTags,
   tagProgress,
   onCancelTagging,
@@ -124,10 +104,6 @@ export function ContentToolbar({
     return () => ro.disconnect();
   }, [scroll]);
 
-  const activeSort = sortOptions.find((o) => o.field === sortField);
-  const SortDirIcon = sortDir === "asc" ? ArrowUp : ArrowDown;
-  const filtered = formatFilter !== "all" || !!genreFilter;
-  const filterLabel = [formatFilter !== "all" ? formatFilter : null, genreFilter].filter(Boolean).join(" · ");
   const tagging = !!tagProgress && tagProgress.total > 0;
   const hasOrganize = !!(onSuggestTags || onDetectSeries);
 
@@ -139,99 +115,8 @@ export function ContentToolbar({
 
   const cluster = (
     <div ref={clusterRef} className="pointer-events-auto flex h-10 shrink-0 items-center gap-2">
-      {/* Format filter */}
-      <DropdownMenu {...menuProps("filter")}>
-        <DropdownMenuTrigger asChild>
-          {/* Toolbar pill — 32px capsule (conventions §6) */}
-          <Button
-            variant="ghost"
-            size="sm"
-            shape="pill"
-            aria-label="Filter by format"
-            className={cn(
-              "h-8",
-              filtered &&
-                "bg-brand/15 text-brand hover:bg-brand/20 hover:text-brand data-[state=open]:bg-brand/20 data-[state=open]:text-brand",
-            )}
-          >
-            <ListFilter strokeWidth={2} />
-            <span className="max-w-40 truncate">{filtered ? filterLabel : "Filter"}</span>
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="max-h-[70vh] min-w-52 overflow-y-auto">
-          <DropdownMenuLabel>Format</DropdownMenuLabel>
-          {formatOptions.map((f) => {
-            const active = formatFilter === f;
-            return (
-              <DropdownMenuItem key={f} onClick={() => onFormatFilterChange(f)}>
-                <Check className={cn("size-4", active ? "opacity-100" : "opacity-0")} strokeWidth={2} />
-                {f === "all" ? "All formats" : f}
-              </DropdownMenuItem>
-            );
-          })}
-          {onGenreFilterChange && genreOptions.length > 0 && (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuLabel>Genre</DropdownMenuLabel>
-              <DropdownMenuItem onClick={() => onGenreFilterChange(null)}>
-                <Check className={cn("size-4", !genreFilter ? "opacity-100" : "opacity-0")} strokeWidth={2} />
-                All genres
-              </DropdownMenuItem>
-              {genreOptions.map((g) => (
-                <DropdownMenuItem key={g} onClick={() => onGenreFilterChange(g)}>
-                  <Check className={cn("size-4", genreFilter === g ? "opacity-100" : "opacity-0")} strokeWidth={2} />
-                  {g}
-                </DropdownMenuItem>
-              ))}
-            </>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
-
-      {/* Sort — the pill shows the field and its direction */}
-      <DropdownMenu {...menuProps("sort")}>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="sm"
-            shape="pill"
-            aria-label={`Sort by ${activeSort?.label ?? "title"}, ${sortDir === "asc" ? "ascending" : "descending"}`}
-            className="h-8"
-          >
-            <SortDirIcon strokeWidth={2} />
-            {activeSort?.label ?? "Sort"}
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="min-w-44">
-          <DropdownMenuLabel>Sort by</DropdownMenuLabel>
-          {sortOptions.map((opt) => {
-            const active = sortField === opt.field;
-            return (
-              <DropdownMenuItem
-                key={opt.field}
-                onClick={() => {
-                  if (active) {
-                    onSortChange(opt.field, sortDir === "asc" ? "desc" : "asc");
-                  } else {
-                    onSortChange(opt.field, "asc");
-                  }
-                }}
-              >
-                <Check className={cn("size-4", active ? "opacity-100" : "opacity-0")} strokeWidth={2} />
-                <span className="flex-1">{opt.label}</span>
-                {active && <SortDirIcon className="size-4 opacity-60" strokeWidth={2} />}
-              </DropdownMenuItem>
-            );
-          })}
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            onClick={() => onSortChange(sortField, sortDir === "asc" ? "desc" : "asc")}
-          >
-            <SortDirIcon className="size-4" strokeWidth={2} />
-            {sortDir === "asc" ? "Ascending (A→Z)" : "Descending (Z→A)"}
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <FilterMenu filters={filters} facets={facets} onChange={onFiltersChange} menu={menuProps("filter")} />
+      <SortMenu field={sortField} dir={sortDir} onChange={onSortChange} menu={menuProps("sort")} />
 
       <div aria-hidden className="mx-1 h-5 w-px bg-separator" />
 

@@ -4,6 +4,7 @@ import fs from "fs";
 import pdfParse from "pdf-parse";
 import { sanitizeHtml as sanitizeAllowlist, plainTextToHtml } from "./shared/pipeline/sanitize";
 import { toBookContentV2 } from "./shared/pipeline/source";
+import { LinkCollector, mayHaveMarks, type RawMarks } from "./shared/pipeline/links";
 import type { BookContentV2 } from "./shared/pipeline/types";
 
 export interface BookChapter {
@@ -15,6 +16,8 @@ export interface BookChapter {
   htmlParagraphs: string[];
   /** Spine href (EPUB) the chapter came from; basis of the stable ChapterId. Optional, additive. */
   sourceKey?: string;
+  /** Links and link targets of this file (EPUB), resolved by `toBookContentV2`. Additive. */
+  marks?: RawMarks;
 }
 
 export interface TocEntry {
@@ -195,7 +198,7 @@ function resolveImages(html: string, zip: AdmZip, chapterDir: string): string {
  *  Strategy: resolve ALL images/SVGs on the full body HTML first, sanitize once,
  *  then split into blocks by <p> boundaries. Content between <p> tags (images,
  *  figures, divs, etc.) becomes its own block — nothing is dropped. */
-function extractParagraphs(xhtml: string, zip?: AdmZip, chapterDir?: string): { plain: string[]; html: string[] } {
+function extractParagraphs(xhtml: string, zip?: AdmZip, chapterDir?: string): { plain: string[]; html: string[]; marks?: RawMarks } {
   const plain: string[] = [];
   const html: string[] = [];
 
@@ -213,8 +216,9 @@ function extractParagraphs(xhtml: string, zip?: AdmZip, chapterDir?: string): { 
     content = resolveImages(content, zip, chapterDir);
   }
 
-  // 4. Sanitize the entire content at once
-  content = sanitizeHtml(content);
+  // 4. Sanitize the entire content at once, noting where links and their targets were
+  const links = mayHaveMarks(content) ? new LinkCollector() : undefined;
+  content = sanitizeAllowlist(content, "book", links);
 
   // 5. Split into blocks using <p> tags as boundaries.
   //    Gaps between <p> tags (images, figures, any HTML) become their own blocks.
@@ -308,7 +312,7 @@ function extractParagraphs(xhtml: string, zip?: AdmZip, chapterDir?: string): { 
     splitHtml.push(sanitizeHtml(h));
   }
 
-  return { plain: splitPlain, html: splitHtml };
+  return { plain: splitPlain, html: splitHtml, marks: links?.marks };
 }
 
 /** Extract font-family, font-size, and raw CSS from EPUB CSS files */
@@ -567,7 +571,7 @@ function parseEpubChapters(filePath: string): BookContent {
     // Derive chapter directory for image resolution (relative to chapter, not OPF)
     const chapterDir = path.posix.dirname(entryPath);
 
-    const { plain, html } = extractParagraphs(xhtml, zip, chapterDir);
+    const { plain, html, marks } = extractParagraphs(xhtml, zip, chapterDir);
 
     // Skip truly empty chapters (no text, no images)
     if (plain.length === 0) continue;
@@ -584,7 +588,7 @@ function parseEpubChapters(filePath: string): BookContent {
     if (isTocItem(entryPath, title)) continue;
     if (isTocItem(decodedHref, extractedTitle)) continue;
 
-    chapters.push({ title, paragraphs: plain, htmlParagraphs: html, sourceKey: entryPath });
+    chapters.push({ title, paragraphs: plain, htmlParagraphs: html, sourceKey: entryPath, ...(marks ? { marks } : {}) });
   }
 
   if (chapters.length === 0) {

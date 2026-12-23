@@ -11,6 +11,8 @@
  */
 
 import { escapeText, escapeAttr, serializeTokens, type TextMap } from "./html";
+import type { HighlightTone } from "./types";
+import { isHighlightColor } from "../notes/types";
 
 export interface DecorRange {
   start: number;
@@ -30,8 +32,10 @@ export function entityWrapper(entityId: string, color: string): Pick<DecorRange,
   return { open: `<span class="wiki-entity wiki-entity-${c}" data-wiki-id="${id}">`, close: "</span>" };
 }
 
-export function highlightWrapper(id: string, tone: "quote" | "vocab"): Pick<DecorRange, "open" | "close"> {
-  return { open: `<mark class="codex-hl codex-hl-${tone}" data-hl-id="${escapeAttr(id.slice(0, 128))}">`, close: "</mark>" };
+/** `approx`: the words are gone from this variant, so the mark covers their whole paragraph. */
+export function highlightWrapper(id: string, tone: HighlightTone, opts: { noted?: boolean; approx?: boolean } = {}): Pick<DecorRange, "open" | "close"> {
+  const cls = ["codex-hl", isHighlightColor(tone) ? "codex-hl-own" : "", `codex-hl-${tone}`, opts.noted ? "codex-hl-noted" : "", opts.approx ? "codex-hl-approx" : ""];
+  return { open: `<mark class="${cls.filter(Boolean).join(" ")}" data-hl-id="${escapeAttr(id.slice(0, 128))}">`, close: "</mark>" };
 }
 
 export function searchWrapper(): Pick<DecorRange, "open" | "close"> {

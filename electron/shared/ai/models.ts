@@ -44,5 +44,11 @@ export const TASK_LABELS: Record<TaskId, string> = {
   "branch.continue": "Simulate",
   "book.lookup": "Book lookup",
   "library.tag": "Library tagging",
+  "chapter.quiz": "Chapter check-ins",
+  "selection.simplify": "Simplify",
+  "entity.timeline": "Story so far",
+  "book.digest": "Highlights digests",
+  "series.catchup": "Series catch-ups",
+  "vocab.drill": "Vocabulary drills",
   "legacy.complete": "Other AI features",
 };

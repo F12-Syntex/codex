@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, protocol, net, dialog, shell } from "electron";
+import { app, BrowserWindow, ipcMain, protocol, net, dialog, shell, clipboard, nativeImage, webContents } from "electron";
 import path from "path";
 import fs from "fs";
 import { pathToFileURL } from "url";
@@ -35,7 +35,10 @@ import { getDownloads, removeDownload, clearCompletedDownloads, getDownload } fr
 import { registerAll } from "./ipc/registry";
 import { getAIRuntime, peekAIRuntime } from "./ai/runtime";
 import { PROTECTED_SETTINGS, readLegacySetting, writeLegacySetting } from "./ai/legacy";
-import { configureReaderOpener, trackReaderWindow } from "./book/windows";
+import { safeExternalUrl } from "./shared/pipeline/links";
+import { getLibraryReading } from "./library/ipc";
+import { configureReaderOpener, onBookLastWindowClosed, trackReaderWindow } from "./book/windows";
+import { configureNotesIO } from "./book/notes";
 
 const SUPPORTED_EXTENSIONS = [".epub", ".pdf", ".cbz", ".cbr", ".mobi"];
 
@@ -202,7 +205,7 @@ function createWindow() {
 
   // ── Reader: open book in new window ──────────
   type ReaderBookInfo = { id: number; title: string; author: string; filePath: string; cover: string; format: string };
-  const openReaderWindow = (bookInfo: ReaderBookInfo, reveal?: { chapterId: string; paraId: string }) => {
+  const openReaderWindow = (bookInfo: ReaderBookInfo, reveal?: { chapterId: string; paraId: string; mark?: string }) => {
     const params = new URLSearchParams({
       title: bookInfo.title,
       author: bookInfo.author,
@@ -213,6 +216,7 @@ function createWindow() {
     if (reveal) {
       params.set("revealChapterId", reveal.chapterId);
       params.set("revealParaId", reveal.paraId);
+      if (reveal.mark) params.set("revealMark", reveal.mark);
     }
     const readerWin = createAppWindow("reader", params);
     trackReaderWindow(readerWin, bookInfo.filePath);
@@ -224,6 +228,7 @@ function createWindow() {
   };
   ipcMain.handle("reader:open", (_event, bookInfo: ReaderBookInfo) => {
     openReaderWindow(bookInfo);
+    getLibraryReading()?.opened(bookInfo.filePath);
   });
   configureReaderOpener((filePath, ref) => {
     let row: { id: number; title: string; author: string; cover: string | null; format: string } | undefined;
@@ -240,6 +245,22 @@ function createWindow() {
       format: row?.format ?? "",
       filePath,
     }, ref);
+  });
+
+  // ── Notes export and share cards: native dialog + image clipboard ──
+  configureNotesIO({
+    pickSavePath: async (senderId, opts) => {
+      const sender = webContents.fromId(senderId);
+      const win = sender ? BrowserWindow.fromWebContents(sender) : null;
+      const options = { ...opts, defaultPath: path.join(app.getPath("documents"), opts.defaultPath) };
+      const r = await (win ? dialog.showSaveDialog(win, options) : dialog.showSaveDialog(options));
+      return r.canceled || !r.filePath ? null : r.filePath;
+    },
+    copyImage: (png) => {
+      const image = nativeImage.createFromBuffer(png);
+      if (image.isEmpty()) throw new Error("The image could not be read");
+      clipboard.writeImage(image);
+    },
   });
 
   // ── Style Dictionary: open in new window ─────────
@@ -388,8 +409,11 @@ function createWindow() {
 
   // ── Shell: open external URL ─────────────────────
 
-  ipcMain.handle("shell:open-external", (_event, url: string) => {
-    return shell.openExternal(url);
+  ipcMain.handle("shell:open-external", (_event, url: unknown) => {
+    // Book links reach this: only plain http(s) addresses may leave the app.
+    const safe = safeExternalUrl(url);
+    if (!safe) throw new Error("Only http and https links can be opened.");
+    return shell.openExternal(safe);
   });
 
   ipcMain.handle("shell:show-item-in-folder", (_event, filePath: string) => {
@@ -446,12 +470,14 @@ function createWindow() {
   // ── Library: move item (change view) ──────────────
 
   ipcMain.handle("library:move-item", (_event, id: number, targetView: string) => {
+    getLibraryReading()?.manualMove(id, targetView);
     return moveItem(id, targetView);
   });
 
   // ── Library: transfer item (change section + view) ─
 
   ipcMain.handle("library:transfer-item", (_event, id: number, targetSection: string, targetView: string) => {
+    getLibraryReading()?.manualMove(id, targetView);
     return transferItem(id, targetSection, targetView);
   });
 
@@ -472,7 +498,8 @@ function createWindow() {
   ipcMain.handle("library:set-setting", (_event, key: string, value: string) => {
     const rt = peekAIRuntime();
     if (rt && writeLegacySetting(rt.settings, (k) => rt.setApiKey(k), key, value)) return;
-    return setSetting(key, value);
+    setSetting(key, value);
+    if (key.startsWith("readProgress:")) getLibraryReading()?.progressSaved(key.slice("readProgress:".length), value);
   });
 
   ipcMain.handle("library:get-all-settings", () => {
@@ -638,6 +665,9 @@ function createWindow() {
   ipcMain.handle("installer:proxy-image", async (_event, url: string) => {
     return fetchImageAsDataUrl(url);
   });
+
+  // Library cards show the final position once a book's reader is closed.
+  onBookLastWindowClosed((filePath) => getLibraryReading()?.refresh(filePath));
 
   // Resume any interrupted downloads
   getDownloadManager().resumeOnStartup();

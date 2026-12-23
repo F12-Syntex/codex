@@ -1,5 +1,7 @@
 // Reader UI types. Book content types live in @shared/pipeline/types (BookContentV2, TocEntry).
 
+import type { ParaIndent, TextAlign } from "@shared/reader-comfort";
+
 export interface ReaderBookmark {
   id: number;
   filePath: string;
@@ -16,7 +18,7 @@ export interface WordBoundary {
   text: string;
 }
 
-export type ReadingTheme = "dark" | "light" | "sepia";
+export type ReadingTheme = "dark" | "light" | "sepia" | "sage" | "dusk";
 export type TTSHighlightMode = "word" | "paragraph" | "both" | "none";
 export type TTSProvider = "edge";
 
@@ -40,6 +42,18 @@ export interface ReaderSettings {
   maxTextWidth: number;
   animatedPageTurn: boolean;
   immersiveMode: boolean;
+  /** em added between letters / words. */
+  letterSpacing: number;
+  wordSpacing: number;
+  textAlign: TextAlign;
+  hyphenate: boolean;
+  paraIndent: ParaIndent;
+  /** Reading ruler: on/off, lines kept clear, how far the rest steps back (percent). */
+  rulerOn: boolean;
+  rulerLines: number;
+  rulerDim: number;
+  /** Auto page turn speed (words a minute). Whether it runs is never saved. */
+  autoTurnWpm: number;
 }
 
 export interface CustomFont {

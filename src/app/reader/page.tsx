@@ -30,9 +30,10 @@ function ReaderPage() {
   // Set by main when `book:reveal` opens the reader for a citation.
   const revealChapterId = searchParams.get("revealChapterId");
   const revealParaId = searchParams.get("revealParaId");
+  const revealMark = searchParams.get("revealMark");
   const initialReveal = useMemo(
-    () => (revealChapterId && revealParaId ? { chapterId: revealChapterId, paraId: revealParaId } : null),
-    [revealChapterId, revealParaId],
+    () => (revealChapterId && revealParaId ? { chapterId: revealChapterId, paraId: revealParaId, ...(revealMark ? { mark: revealMark } : {}) } : null),
+    [revealChapterId, revealParaId, revealMark],
   );
 
   return (

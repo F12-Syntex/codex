@@ -88,15 +88,24 @@ export function matchEntities(text: string, compiled: CompiledEntities, blocked?
 
 /**
  * Locate a highlight's quote inside a paragraph's visible text. Whitespace-insensitive; exact
- * case first, then case-insensitive. Returns null if the quote no longer occurs.
+ * case first, then case-insensitive. Returns null if the quote no longer occurs. With `near`,
+ * the occurrence starting closest to that offset wins (else the first one).
  */
-export function locateQuote(text: string, quote: string): { start: number; end: number } | null {
+export function locateQuote(text: string, quote: string, near?: number): { start: number; end: number } | null {
   const q = quote.trim();
   if (!q) return null;
   const pattern = q.split(/\s+/).map(escapeRe).join("\\s+");
-  for (const flags of ["u", "iu"]) {
-    const m = new RegExp(pattern, flags).exec(text);
-    if (m) return { start: m.index, end: m.index + m[0].length };
+  for (const flags of ["gu", "giu"]) {
+    const re = new RegExp(pattern, flags);
+    let best: { start: number; end: number } | null = null;
+    for (let m = re.exec(text); m; m = re.exec(text)) {
+      const hit = { start: m.index, end: m.index + m[0].length };
+      if (near === undefined) return hit;
+      if (best && Math.abs(hit.start - near) >= Math.abs(best.start - near)) break; // moving away
+      best = hit;
+      re.lastIndex = m.index + 1;
+    }
+    if (best) return best;
   }
   return null;
 }

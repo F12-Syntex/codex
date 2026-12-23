@@ -18,11 +18,20 @@ import { bookLookupTask } from "../ai/tasks/book-lookup";
 import type { LibraryTagKind, LibrarySource } from "../shared/library/types";
 import { libraryMigrations } from "./schema";
 import { LibraryService } from "./service";
+import { LibraryReading } from "./reading";
+import { LibraryBulk } from "./bulk";
 
 let service: LibraryService | null = null;
 
 export function getLibraryService(): LibraryService | null {
   return service;
+}
+
+let reading: LibraryReading | null = null;
+
+/** Reading status and live progress; null until `registerLibrary` ran. */
+export function getLibraryReading(): LibraryReading | null {
+  return reading;
 }
 
 function fileSignature(filePath: string): string | undefined {
@@ -88,6 +97,18 @@ export function registerLibrary(ctx: AreaContext): LibraryService {
   });
 
   ctx.handle("library:progress", () => store.readingProgress());
+
+  const status = new LibraryReading(ctx.db, { store, emit: (e) => ctx.broadcast("library:event", e) });
+  reading = status;
+  ctx.handle("library:reading:end", (_m, filePath) => status.reachedEnd(filePathArg(filePath)));
+  ctx.handle("library:reading:undo", (_m, undoId) => status.undo(String(undoId)));
+
+  const bulk = new LibraryBulk(ctx.db, store, status);
+  ctx.handle("library:bulk:apply", (_m, req) => {
+    if (!req || !Array.isArray(req.ids)) throw new Error("library: ids required");
+    return bulk.apply(req);
+  });
+  ctx.handle("library:bulk:undo", (_m, undoId) => bulk.undo(String(undoId)));
 
   return svc;
 }

@@ -4,12 +4,13 @@ import { useRef } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { useClickOutside } from "@/hooks/useClickOutside";
 import { cn } from "@/lib/utils";
-import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { NumberStepper } from "@/components/ui/number-stepper";
 import type { ThemeClasses, CustomFont, ReadingTheme } from "../lib/types";
 import { ALL_FONTS } from "../lib/constants";
+import { ReadingAids, TextPresets, TypographyRows, type ComfortSettingsProps } from "./ComfortSettings";
+import { SliderRow } from "./SliderRow";
 import { dropIn, LAYOUT_SPRING, PANEL_SPRING, PAPER_SWATCHES, PanelHeader, READER_PANEL, stopNavKeys } from "./chrome";
 
 interface TextSettingsPanelProps {
@@ -37,6 +38,8 @@ interface TextSettingsPanelProps {
   onMaxTextWidthChange: (mw: number) => void;
   onAnimatedPageTurnChange: (a: boolean) => void;
   onImmersiveModeChange: (im: boolean) => void;
+  /** Presets, fine typography and reading aids (`ComfortSettings`). */
+  comfort: ComfortSettingsProps & { autoTurnOn: boolean; onAutoTurnChange: (on: boolean) => void };
   onClose: () => void;
 }
 
@@ -66,6 +69,7 @@ export function TextSettingsPanel({
   onMaxTextWidthChange,
   onAnimatedPageTurnChange,
   onImmersiveModeChange,
+  comfort,
   onClose,
 }: TextSettingsPanelProps) {
   const reduceMotion = useReducedMotion();
@@ -92,7 +96,7 @@ export function TextSettingsPanel({
         {readingTheme && onThemeChange && (
           <section className="mb-5">
             <h3 className="mb-2.5 text-section">Page</h3>
-            <div role="radiogroup" aria-label="Page colour" className="grid grid-cols-3 gap-2">
+            <div role="radiogroup" aria-label="Page colour" className="grid grid-cols-5 gap-1.5">
               {PAPER_SWATCHES.map((s) => {
                 const selected = readingTheme === s.id;
                 return (
@@ -134,6 +138,8 @@ export function TextSettingsPanel({
             )}
           </section>
         )}
+
+        <TextPresets settings={comfort.settings} onChange={comfort.onChange} />
 
         {/* ── Typeface ──────────────────────────────── */}
         <section>
@@ -192,7 +198,12 @@ export function TextSettingsPanel({
           <SliderRow label="Paragraphs" value={paraSpacing} min={0} max={32} step={4} display={`${paraSpacing}`} onChange={(v) => onParaSpacingChange(Math.round(v))} />
           <SliderRow label="Margins" value={textPadding} min={16} max={96} step={8} display={`${textPadding}`} onChange={(v) => onTextPaddingChange(Math.round(v))} />
           <SliderRow label="Width" value={maxTextWidth} min={480} max={1000} step={20} display={`${maxTextWidth}`} onChange={(v) => onMaxTextWidthChange(Math.round(v))} />
+          <TypographyRows settings={comfort.settings} onChange={comfort.onChange} />
         </section>
+
+        <div className="my-4 h-px bg-separator" />
+
+        <ReadingAids {...comfort} />
 
         <div className="my-4 h-px bg-separator" />
 
@@ -220,39 +231,5 @@ export function TextSettingsPanel({
         </section>
       </div>
     </motion.div>
-  );
-}
-
-function SliderRow({
-  label,
-  value,
-  min,
-  max,
-  step,
-  display,
-  onChange,
-}: {
-  label: string;
-  value: number;
-  min: number;
-  max: number;
-  step: number;
-  display: string;
-  onChange: (v: number) => void;
-}) {
-  return (
-    <div className="flex h-8 items-center gap-3">
-      <span className="w-20 shrink-0 text-xs text-label-secondary">{label}</span>
-      <Slider
-        className="flex-1"
-        value={[value]}
-        min={min}
-        max={max}
-        step={step}
-        aria-label={label}
-        onValueChange={([v]) => onChange(Math.round(v * 100) / 100)}
-      />
-      <span className="w-10 shrink-0 text-right text-2xs tabular-nums text-label-secondary">{display}</span>
-    </div>
   );
 }

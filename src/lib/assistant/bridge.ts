@@ -7,7 +7,7 @@
 
 import type {
   AssistantMode, AssistantSeed, CreateBranchRequest, DefineInput, DefineResult, NewVocabItem, QuoteClassifyInput,
-  QuoteClassifyResult, TranslateInput, TranslateResult, VocabFilter, VocabGrade,
+  NewQuizCard, QuizResultInput, QuoteClassifyResult, TranslateInput, TranslateResult, VocabFilter, VocabGrade,
 } from "@shared/assistant/types";
 import type { JobResult } from "@shared/ai/types";
 import { Priority } from "@shared/ai/types";
@@ -39,6 +39,18 @@ export const vocab = {
   review: (id: number, grade: VocabGrade) => rpc("vocab:review", id, grade),
   remove: (id: number) => rpc("vocab:delete", id),
   stats: (filePath?: string) => rpc("vocab:stats", filePath),
+} as const;
+
+/** Reading companions: stored check-in questions, digest sources, series catch-up. */
+export const companion = {
+  quizOverview: (filePath: string) => rpc("assistant:quiz:overview", filePath),
+  quizDue: (filePath: string) => rpc("assistant:quiz:due", filePath),
+  quizSave: (cards: NewQuizCard[]) => rpc("assistant:quiz:save", cards),
+  quizResult: (r: QuizResultInput) => rpc("assistant:quiz:result", r),
+  quizReview: (cardId: number, correct: boolean) => rpc("assistant:quiz:review", cardId, correct),
+  digestSources: (filePath: string) => rpc("assistant:digest:sources", filePath),
+  findSeries: (filePath: string) => rpc("assistant:series:find", filePath),
+  planSeries: (filePath: string) => rpc("assistant:series:plan", filePath),
 } as const;
 
 async function runJob<I, O>(task: "selection.define" | "selection.translate" | "quote.classify", input: I, filePath?: string): Promise<JobResult<O>> {

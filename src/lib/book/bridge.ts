@@ -3,12 +3,15 @@
  * `lexicon` events (src/lib/ai/events.ts) announce a new lexicon version.
  */
 
-import type { AnchorKind, BookAnchor, ChapterId, LexiconEntry, NewBookAnnotation, ParaId, ParaRef } from "@shared/pipeline/types";
+import type { AnchorKind, AnnotationPatch, BookAnchor, ChapterId, LexiconEntry, NewBookAnnotation, ParaId, ParaRef } from "@shared/pipeline/types";
+import type { NotesExportRequest } from "@shared/notes/types";
+import type { FindRequest } from "@shared/find/types";
 import { rpc } from "@/lib/ai/rpc";
 
 export const book = {
   /** Parsed, sanitized, id-assigned content; format resolved in main (no guessing). */
   content: (filePath: string) => rpc("book:content", filePath),
+  find: (filePath: string, req: FindRequest) => rpc("book:find", filePath, req),
   reveal: (filePath: string, ref: ParaRef) => rpc("book:reveal", filePath, ref),
   readMarks: (filePath: string) => rpc("book:readMarks:get", filePath),
   setReadMark: (filePath: string, chapterId: ChapterId, paraId: ParaId) =>
@@ -17,6 +20,12 @@ export const book = {
   annotations: (filePath: string) => rpc("book:annotations:list", filePath),
   addAnnotation: (a: NewBookAnnotation) => rpc("book:annotations:add", a),
   deleteAnnotation: (id: number) => rpc("book:annotations:delete", id),
+  updateAnnotations: (ids: number[], patch: AnnotationPatch) => rpc("book:annotations:update", ids, patch),
+  /** Highlights, notes, quotes and bookmarks in reading order: one book, or all of them. */
+  notes: (filePath?: string) => (filePath ? rpc("book:notes:list", filePath) : rpc("book:notes:list")),
+  exportNotes: (req: NotesExportRequest) => rpc("book:notes:export", req),
+  saveCard: (png: Uint8Array, name: string) => rpc("book:card:save", png, name),
+  copyCard: (png: Uint8Array) => rpc("book:card:copy", png),
   /** ParaRefs of quotes/bookmarks (rows kept in legacy tables). */
   anchors: (filePath: string) => rpc("book:anchors:list", filePath),
   setAnchor: (a: BookAnchor) => rpc("book:anchors:set", a),

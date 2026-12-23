@@ -50,7 +50,7 @@ const sections: { id: Section; label: string }[] = [
   { id: "comic", label: "Comics" },
 ];
 
-const sectionNavItems: Record<Section, { id: NavView; label: string; icon: typeof Clock }[]> = {
+export const sectionNavItems: Record<Section, { id: NavView; label: string; icon: typeof Clock }[]> = {
   books: [
     { id: "bookshelf", label: "Bookshelf", icon: Library },
     { id: "read-later", label: "Read Later", icon: Clock },
