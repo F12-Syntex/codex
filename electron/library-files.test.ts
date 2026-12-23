@@ -328,9 +328,11 @@ test("restore on a new computer brings books, notes and place back", async () =>
 test("a web page is backed up with the pictures it shows", async () => {
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
   const old = lib();
-  const page = file(old.dir, "web/Tale.html", `<h1>Tale</h1><p>Once <img src="img/one%20a.png"> <img src="../private.png"> <img src="https://x.test/y.png"></p>`);
+  const page = file(old.dir, "web/Tale.html", `<h1>Tale</h1><p>Once <img src="img/one%20a.png"> <img src=".pictures/two.png"> <img src="../private.png"> <img src="https://x.test/y.png"></p>`);
   fs.mkdirSync(path.join(old.dir, "web/img"));
   fs.writeFileSync(path.join(old.dir, "web/img/one a.png"), png);
+  fs.mkdirSync(path.join(old.dir, "web/.pictures"));
+  fs.writeFileSync(path.join(old.dir, "web/.pictures/two.png"), png);
   fs.writeFileSync(path.join(old.dir, "private.png"), png);
   await importerFor(old).importPaths([page]);
   await backupFor(old).create(target(old), { includeBooks: true });
@@ -346,7 +348,7 @@ test("a web page is backed up with the pictures it shows", async () => {
   assert.deepEqual(fs.readdirSync(home), ["Tale"], "restoring twice doesn't unpack twice, and nothing else was taken along");
   const [item] = items(now.db);
   assert.equal(item.filePath, path.join(home, "Tale", "Tale.html"));
-  assert.equal(parseBookContent(item.filePath, "HTML").chapters.flatMap((c) => c.htmlParagraphs).join("").match(/data:image\/png/g)?.length, 1);
+  assert.equal(parseBookContent(item.filePath, "HTML").chapters.flatMap((c) => c.htmlParagraphs).join("").match(/data:image\/png/g)?.length, 2);
 });
 
 test("covers kept as files travel inside backups and safety copies", async () => {

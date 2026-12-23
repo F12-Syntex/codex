@@ -85,7 +85,7 @@ export function useReadingPosition({
         const index = byId >= 0 ? byId : Math.max(0, Math.min(Number(p.chapter) || 0, chapters.length - 1));
         const page = Math.max(0, Math.floor(Number(p.page) || 0));
         if (byId >= 0 && p.chapterId && p.paraId) {
-          anchorRef.current = { chapterId: p.chapterId, paraId: p.paraId, offset: Math.max(0, Number(p.offset) || 0), page };
+          anchorRef.current = { chapterId: p.chapterId, paraId: p.paraId, offset: Math.max(0, Number(p.offset) || 0), page, atStart: page === 0 };
         }
         onRestore(index, page);
         setRestored(true); // in the same render as the page, before anything replaces the anchor

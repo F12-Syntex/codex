@@ -338,7 +338,7 @@ export class BackupService {
               unpacked.push(home);
               targets.set(f.entry, path.join(home, safeName(f.path)));
               for (const x of f.pictures) {
-                const to = path.join(home, ...x.rel.split("/").filter((s) => s && s !== "." && s !== "..").map(safeName));
+                const to = path.join(home, ...x.rel.split("/").map(pictureName).filter(Boolean));
                 fs.mkdirSync(path.dirname(to), { recursive: true });
                 targets.set(x.entry, to);
               }
@@ -459,6 +459,12 @@ export function applyPendingRestore(dataDir: string, checkpoint: (dbFile: string
 /** The file name of a path that may come from another operating system, safe to use on this one. */
 function safeName(from: string): string {
   return (from.split(/[\\/]/).pop() ?? "").replace(/[<>:"|?*\u0000-\u001f]/g, "_").replace(/^\.+/, "").slice(-180) || "book";
+}
+
+/** One step of a picture's path below its page. Kept as it is where this system allows it: the page asks for it by that name. */
+function pictureName(step: string): string {
+  const name = process.platform === "win32" ? step.replace(/[<>:"|?*\\\u0000-\u001f]/g, "_").replace(/[. ]+$/, "") : step.replace(/\u0000/g, "_");
+  return name === "." || name === ".." ? "" : name;
 }
 
 function folderName(from: string): string {

@@ -18,6 +18,8 @@ export interface PageAnchor {
   offset: number;
   /** Page it was last seen on. */
   page: number;
+  /** Taken on the first page, so it stands for the start of the chapter. A layout change never sets this. */
+  atStart: boolean;
 }
 
 /** What the page shows, reported after every page turn and layout change. */
@@ -70,7 +72,7 @@ export function usePageAnchor({ control, sliderRef, chapterId, currentPage, stri
     if (!slider || stride <= 0 || !a || a.chapterId !== chapterId) return;
     let page = 0;
     // The first page is the start of the chapter, whatever its title takes up.
-    if (a.page !== 0) {
+    if (!a.atStart) {
       const index = resolve(a.paraId);
       const el = index >= 0 ? slider.querySelector<HTMLElement>(`[data-para-idx="${index}"]`) : null;
       if (!el) {
@@ -105,7 +107,7 @@ export function usePageAnchor({ control, sliderRef, chapterId, currentPage, stri
     const found = firstPointFrom(slider, currentPage, stride);
     const start = found && pageOf(slider, found.index, found.offset, stride) === currentPage ? found : null;
     if (!kept) {
-      anchorRef.current = start ? { chapterId, paraId: start.paraId, offset: start.offset, page: currentPage } : null;
+      anchorRef.current = start ? { chapterId, paraId: start.paraId, offset: start.offset, page: currentPage, atStart: currentPage === 0 } : null;
     }
     onPageInfo({
       chapterId,
