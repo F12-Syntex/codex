@@ -12,6 +12,7 @@ import { SearchOverlay } from "@/components/search-overlay";
 import { SettingsPage } from "@/components/pages/settings-page";
 import { ChangelogPage } from "@/components/pages/changelog-page";
 import { InstallerPage } from "@/components/pages/installer-page";
+import { LibrarySearchPage } from "@/components/pages/library-search-page";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { InkCanvas } from "@/components/ui/ink-canvas";
 import {
@@ -37,18 +38,21 @@ const viewLabelMap: Record<NavView, string> = {
   settings: "Settings",
   changelog: "What's New",
   installer: "Discover",
+  "text-search": "Search inside books",
 };
 
 const noopSubscribe = () => () => {};
 
 /** Full-page views that are not a library shelf (no import / filter there). */
-const PAGE_VIEWS = new Set<NavView>(["settings", "changelog", "installer"]);
+const PAGE_VIEWS = new Set<NavView>(["settings", "changelog", "installer", "text-search"]);
 
 export default function Home() {
   const [activeSection, setActiveSection] = useState<Section>("books");
   const [activeView, setActiveView] = useState<NavView>("bookshelf");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  // Kept here so the search survives a visit to another view.
+  const [textQuery, setTextQuery] = useState("");
   const [viewMode, setViewMode] = useState<ViewMode>("grid");
   const [theme, setTheme] = useState<ThemeConfig>(DEFAULT_THEME);
   const [sortField, setSortField] = useState<SortField>("title");
@@ -164,6 +168,13 @@ export default function Home() {
     setActiveView(section === "books" ? "bookshelf" : "series");
     setFormatFilter("all");
     setGenreFilter(null);
+    setSelectedIds(new Set());
+  }, []);
+
+  /** Show "Search inside books", optionally with a query (e.g. from the command palette). */
+  const openTextSearch = useCallback((query?: string) => {
+    if (query !== undefined) setTextQuery(query);
+    setActiveView("text-search");
     setSelectedIds(new Set());
   }, []);
 
@@ -348,6 +359,9 @@ export default function Home() {
             case "search":
               setSearchOpen(true);
               break;
+            case "text-search":
+              openTextSearch();
+              break;
             case "import":
               void handleImport();
               break;
@@ -374,7 +388,7 @@ export default function Home() {
 
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [handleSectionChange, handleImport, selectedIds]);
+  }, [handleSectionChange, handleImport, openTextSearch, selectedIds]);
 
   const viewLabel = viewLabelMap[activeView] ?? activeView;
   const data = activeSection === "books" ? bookData : comicData;
@@ -609,6 +623,8 @@ export default function Home() {
                     <ChangelogPage />
                   ) : activeView === "installer" ? (
                     <InstallerPage />
+                  ) : activeView === "text-search" ? (
+                    <LibrarySearchPage query={textQuery} onQueryChange={setTextQuery} items={libraryItems} />
                   ) : (
                     <>
                       <ContentGrid
