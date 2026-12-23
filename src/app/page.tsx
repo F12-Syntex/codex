@@ -615,6 +615,8 @@ export default function Home() {
                 <div className="flex h-full min-h-0 flex-col">
                   {activeView === "settings" ? (
                     <SettingsPage onLibraryCleared={refreshLibrary} theme={theme} onThemeChange={handleThemeChange} />
+                  ) : activeView === "stats" ? (
+                    <StatsPage items={libraryItems} onOpenItem={handleOpenItem} />
                   ) : activeView === "changelog" ? (
                     <ChangelogPage />
                   ) : activeView === "installer" ? (
