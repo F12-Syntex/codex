@@ -2,7 +2,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildScene, isSceneEmpty, mentionsIn } from "./shared/scene/build";
+import { buildScene, isSceneEmpty, mentionsIn, withinFrontier } from "./shared/scene/build";
 import { findMood, findStats, findTimeCue, findUnknownNames, speaksIn } from "./shared/scene/text";
 import type { SceneEntityInfo, SceneInput, SceneKnowledge, ScenePara } from "./shared/scene/types";
 import { entityWrapper } from "./shared/pipeline/decorate";
@@ -133,6 +133,14 @@ test("without a wiki the page still works; a plain page shows nothing", () => {
   const s = scene([para("Rain fell on the road.")], { knowledge: null });
   assert.equal(isSceneEmpty(s), true);
   assert.equal(isSceneEmpty(scene([], { knowledge: null })), true);
+});
+
+test("a kept wiki read is reused going forward, never back or into stricter gating", () => {
+  const f = (chapterIndex: number, mode: "frontier" | "off" = "frontier") => ({ chapterIndex, mode });
+  assert.equal(withinFrontier(f(4), f(5)), true);
+  assert.equal(withinFrontier(f(5), f(2)), false);
+  assert.equal(withinFrontier(f(-1, "off"), f(5)), false);
+  assert.equal(withinFrontier(f(5), f(5, "off")), true);
 });
 
 test("a long chapter with a big wiki stays inside a frame", () => {

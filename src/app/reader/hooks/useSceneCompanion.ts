@@ -12,7 +12,7 @@ import { useDeferredValue, useMemo, useState } from "react";
 import type { Frontier, WikiSnapshot } from "@shared/knowledge/types";
 import type { Lexicon, RenderedChapter } from "@shared/pipeline/types";
 import { applyLexiconText } from "@shared/pipeline/lexicon";
-import { buildScene } from "@shared/scene/build";
+import { buildScene, withinFrontier } from "@shared/scene/build";
 import type { SceneInput, SceneKnowledge, SceneModel } from "@shared/scene/types";
 import { knowledge } from "@/lib/knowledge/bridge";
 import { frontierKey, useKnowledgeQuery } from "@/lib/knowledge/useKnowledge";
@@ -64,10 +64,11 @@ export function useSceneCompanion(o: SceneCompanionOptions): SceneModel | null {
   // Query deps are compared by identity, so this has to be the string key and not the object.
   const { data } = useKnowledgeQuery(filePath, () => knowledge.wiki(filePath, at ?? undefined), [frontierKey(at)], { enabled: wikiOn, onFrontier: false });
 
-  // Keep the last read while the next chapter's loads, so the cards don't blink.
+  // Keep the last read while the next chapter's loads, so the cards don't blink. Going back, or
+  // turning spoiler protection on, drops it: it knows more than the reader should see.
   const [kept, setKept] = useState<WikiSnapshot | null>(null);
   if (data && data !== kept) setKept(data);
-  const wiki = wikiOn && kept?.filePath === filePath ? kept : null;
+  const wiki = wikiOn && at && kept?.filePath === filePath && withinFrontier(kept.frontier, at) ? kept : null;
   const known = useMemo(() => (wiki ? toKnowledge(wiki, chapterIndex, lexicon) : null), [wiki, chapterIndex, lexicon]);
 
   const visible = useMemo(() => {

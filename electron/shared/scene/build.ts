@@ -5,6 +5,7 @@
  * PURE: no `electron`, Node or DOM imports.
  */
 
+import type { Frontier } from "../knowledge/types";
 import { decodeEntities } from "../pipeline/html";
 import type { SceneCastMember, SceneEntityInfo, SceneInput, SceneKnowledge, SceneModel, ScenePara, ScenePlace, SceneStat, SceneTie } from "./types";
 import { findMood, findStats, findTimeCue, findUnknownNames, hasGameWindow, speaksIn } from "./text";
@@ -168,6 +169,11 @@ export function buildScene(input: SceneInput): SceneModel {
     unknownNames: findUnknownNames(page, [...k.entities.map((e) => e.name), ...page.flatMap((p) => mentionsIn(p.html).map((m) => m.text))]),
     mood: findMood(page),
   };
+}
+
+/** Whether something read at frontier `have` may be shown to a reader at `want`. */
+export function withinFrontier(have: Frontier, want: Frontier): boolean {
+  return want.mode === "off" || (have.mode !== "off" && have.chapterIndex <= want.chapterIndex);
 }
 
 /** Whether there is anything to show (mood alone isn't a panel). */
