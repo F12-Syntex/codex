@@ -11,6 +11,7 @@ export interface ShortcutDefinition {
 
 export const SHORTCUT_REGISTRY: ShortcutDefinition[] = [
   { id: "search", label: "Search and Commands", keys: "Ctrl+K", category: "General" },
+  { id: "text-search", label: "Search Inside Books", keys: "Ctrl+Shift+F", category: "General" },
   { id: "import", label: "Import", keys: "Ctrl+I", category: "General" },
   { id: "toggle-sidebar", label: "Toggle Sidebar", keys: "Ctrl+B", category: "Navigation" },
   { id: "switch-books", label: "Switch to Books", keys: "Ctrl+1", category: "Navigation" },

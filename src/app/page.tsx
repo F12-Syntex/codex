@@ -13,6 +13,7 @@ import { SettingsPage } from "@/components/pages/settings-page";
 import { ChangelogPage } from "@/components/pages/changelog-page";
 import { StatsPage } from "@/components/pages/stats-page";
 import { InstallerPage } from "@/components/pages/installer-page";
+import { LibrarySearchPage } from "@/components/pages/library-search-page";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { InkCanvas } from "@/components/ui/ink-canvas";
 import {
@@ -58,6 +59,7 @@ const viewLabelMap: Record<NavView, string> = {
   stats: "Stats",
   changelog: "What's New",
   installer: "Discover",
+  "text-search": "Search inside books",
 };
 
 const countBooks = (n: number) => `${n} ${n === 1 ? "book" : "books"}`;
@@ -65,7 +67,7 @@ const countBooks = (n: number) => `${n} ${n === 1 ? "book" : "books"}`;
 const noopSubscribe = () => () => {};
 
 /** Full-page views that are not a library shelf (no import / filter there). */
-const PAGE_VIEWS = new Set<NavView>(["settings", "stats", "changelog", "installer"]);
+const PAGE_VIEWS = new Set<NavView>(["settings", "stats", "changelog", "installer", "text-search"]);
 
 export default function Home() {
   const [activeSection, setActiveSection] = useState<Section>("books");
@@ -73,6 +75,8 @@ export default function Home() {
   const [collectionId, setCollectionId] = useState<number | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  // Kept here so the search survives a visit to another view.
+  const [textQuery, setTextQuery] = useState("");
   const [viewMode, setViewMode] = useState<ViewMode>("grid");
   const [theme, setTheme] = useState<ThemeConfig>(DEFAULT_THEME);
   const [dockPanel, setDockPanel] = useState<DockModal>(null);
@@ -198,6 +202,13 @@ export default function Home() {
   const handleSectionChange = useCallback((section: Section) => {
     setActiveSection(section);
     setActiveView(section === "books" ? "bookshelf" : "series");
+    setSelectedIds(new Set());
+  }, []);
+
+  /** Show "Search inside books", optionally with a query (e.g. from the command palette). */
+  const openTextSearch = useCallback((query?: string) => {
+    if (query !== undefined) setTextQuery(query);
+    setActiveView("text-search");
     setSelectedIds(new Set());
   }, []);
 
@@ -360,6 +371,9 @@ export default function Home() {
             case "search":
               setSearchOpen(true);
               break;
+            case "text-search":
+              openTextSearch();
+              break;
             case "import":
               void handleImport();
               break;
@@ -386,7 +400,7 @@ export default function Home() {
 
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [handleSectionChange, handleImport, selectedIds]);
+  }, [handleSectionChange, handleImport, openTextSearch, selectedIds]);
 
   const activeCollection = activeView === "collection" ? shelves.collections.find((c) => c.id === collectionId) : undefined;
   const viewLabel = activeCollection?.name ?? viewLabelMap[activeView] ?? activeView;
@@ -492,6 +506,7 @@ export default function Home() {
     section: activeSection, view: activeView, isShelf, viewMode, theme, bookData, comicData, ctx: browseCtx,
     collections: shelves.collections, collectionId,
     openCollection: handleOpenCollection,
+    openTextSearch,
     goTo: (section, view) => {
       setActiveSection(section);
       setActiveView(view);
@@ -659,6 +674,8 @@ export default function Home() {
                       onDeleteItem={handleDeleteItem}
                       onTransferItem={handleTransferItem}
                     />
+                  ) : activeView === "text-search" ? (
+                    <LibrarySearchPage query={textQuery} onQueryChange={setTextQuery} items={libraryItems} />
                   ) : (
                     <>
                       <ContentGrid

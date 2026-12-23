@@ -1,7 +1,7 @@
 /**
  * QA: AI_AUDIT §5.6 verification matrix, run against the REAL modules wired together exactly as
  * `electron/ipc/registry.ts#registerAll` does (registerAI → registerChapters → registerBook →
- * registerKnowledge → registerAssistant → registerLibrary → registerStats → registerSpeech → configureAssistant), on sql.js, with
+ * registerKnowledge → registerAssistant → registerLibrary → registerStats → registerSpeech → registerSearch → configureAssistant), on sql.js, with
  * the real runtime (scheduler, token-bucket limiter, cache, usage, settings) and the fake provider
  * selected the production way (`CODEX_AI_PROVIDER=fake`).
  *
@@ -33,6 +33,7 @@ import { configureAssistant, registerAssistant, getAssistantService } from "./as
 import { registerLibrary } from "./library/ipc";
 import { registerStats } from "./stats/ipc";
 import { registerSpeech } from "./speech/ipc";
+import { registerSearch } from "./search/ipc";
 import { setAIRuntimeForTests, type AIRuntime } from "./ai/runtime";
 import { _resetReaderWindowsForTests, trackReaderWindow } from "./book/windows";
 import { _resetBookContentCacheForTests, getBookContentReader } from "./book/content-cache";
@@ -183,6 +184,7 @@ async function boot(opts: { prefs?: Partial<BookAIPrefs>; fakeEnv?: string; item
   registerLibrary(ctx);
   registerStats(ctx);
   registerSpeech(ctx);
+  registerSearch(ctx, { background: false });
   const knowledge = getKnowledgeService()!;
   configureAssistant({ applyEdits: (filePath, edits) => knowledge.applyEdits(filePath, edits) });
   // ── main.ts startup: settings migration activation ──

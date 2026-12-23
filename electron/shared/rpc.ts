@@ -39,10 +39,12 @@ import type { LibraryEvent, LibraryRpcMap } from "./library/types";
 import type { NoteItem, NotesExportRequest, SaveResult } from "./notes/types";
 import type { StatsRpcMap } from "./stats/types";
 import type { SpeechRpcMap } from "./speech/types";
+import type { SearchRpcMap } from "./search/types";
 
 /** `library:*` (smart tagging + series, WS-E Phase 2d) is declared in `./library/types.ts`,
- *  `stats:*` in `./stats/types.ts`, `book:cast:*` (read-aloud voices) in `./speech/types.ts`. */
-export interface RpcMap extends LibraryRpcMap, StatsRpcMap, SpeechRpcMap {
+ *  `stats:*` in `./stats/types.ts`, `book:cast:*` (read-aloud voices) in `./speech/types.ts`,
+ *  `library:text:*` (search inside books) in `./search/types.ts`. */
+export interface RpcMap extends LibraryRpcMap, StatsRpcMap, SpeechRpcMap, SearchRpcMap {
   // ── WS-A: AI core ─────────────────────────────────────────────────────────
   /** Queue a job. Dedupes onto an identical in-flight job (raising its priority if needed). */
   "ai:submit": (spec: JobSpec) => JobTicket;

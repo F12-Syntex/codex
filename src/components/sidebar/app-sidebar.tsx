@@ -18,6 +18,7 @@ import {
   Gift,
   Download,
   ChartColumn,
+  TextSearch,
 } from "lucide-react";
 import { useState, useEffect, useId } from "react";
 import { motion, useReducedMotion } from "motion/react";
@@ -48,7 +49,8 @@ export type NavView =
   | "settings"
   | "stats"
   | "changelog"
-  | "installer";
+  | "installer"
+  | "text-search";
 
 interface AppSidebarProps {
   activeSection: Section;
@@ -205,6 +207,13 @@ export function AppSidebar({
           label="Home"
           selectionId={selectionId}
           onClick={() => onViewChange("home")}
+        />
+        <NavRow
+          active={activeView === "text-search"}
+          icon={TextSearch}
+          label="Search inside books"
+          selectionId={selectionId}
+          onClick={() => onViewChange("text-search")}
         />
       </nav>
 

@@ -8,7 +8,7 @@
 import * as React from "react";
 import {
   ArrowRightLeft, BookOpen, ChartColumn, Dices, Download, Folder, FolderOpen, FolderSearch, House, Info, Keyboard, LayoutGrid, Library, List, Moon, PanelLeft, Plus, Quote,
-  Settings, Sun, SunDim,
+  Settings, Sun, SunDim, TextSearch,
 } from "lucide-react";
 import { sectionNavItems, type NavView, type Section } from "@/components/sidebar/app-sidebar";
 import type { ViewMode } from "@/components/content/content-toolbar";
@@ -36,6 +36,8 @@ interface PaletteDeps {
   /** The open collection, or null. */
   collectionId: number | null;
   openCollection: (id: number) => void;
+  /** "Search inside books", with a query to run right away. */
+  openTextSearch: (query?: string) => void;
   goTo: (section: Section, view: NavView) => void;
   setViewMode: (m: ViewMode) => void;
   setTheme: (patch: Partial<ThemeConfig>) => void;
@@ -103,6 +105,10 @@ export function usePaletteActions(deps: PaletteDeps): { actions: PaletteAction[]
     return [
       { id: "import", title: "Import files…", group: "Actions", icon: Plus, keywords: "add open epub pdf cbz", shortcut: keysOf("import"), suggested: true, run: () => void importFiles() },
       { id: "scan", title: "Scan library folder", group: "Actions", icon: FolderSearch, keywords: "refresh rescan import find new", run: () => void scan() },
+      {
+        id: "text-search", title: (q) => (q.trim() ? `Search inside books for “${q.trim()}”` : "Search inside books"), group: "Actions", icon: TextSearch,
+        shortcut: keysOf("text-search"), suggested: true, anyQuery: true, run: (q) => d().openTextSearch(q.trim() || undefined),
+      },
       { id: "random", title: `Open a random unread ${noun}`, group: "Actions", icon: Dices, keywords: "surprise shuffle pick", suggested: true, run: random },
       { id: "quotes", title: "All quotes", group: "Actions", icon: Quote, keywords: "highlights saved", suggested: true, run: () => void window.electronAPI?.openQuotes?.({}) },
       { id: "shortcuts", title: "Keyboard shortcuts", group: "Actions", icon: Keyboard, keywords: "keys help", suggested: true, run: () => d().openShortcuts() },

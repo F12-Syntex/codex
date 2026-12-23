@@ -19,6 +19,7 @@ import { chaptersMigrations } from "../ai/artifacts-schema";
 import { bookMigrations } from "../book/schema";
 import { knowledgeMigrations } from "../knowledge/schema";
 import { assistantMigrations } from "../assistant/schema";
+import { searchMigrations } from "../search/schema";
 
 export interface Migration {
   /** 1, 2, 3… within the area. */
@@ -46,6 +47,8 @@ export const AREA_MIGRATIONS: readonly AreaMigrations[] = [
   { area: "book", migrations: bookMigrations },
   { area: "knowledge", migrations: knowledgeMigrations },
   { area: "assistant", migrations: assistantMigrations },
+  // After "knowledge": replaces the search tables its v3 creates.
+  { area: "search", migrations: searchMigrations },
 ];
 
 const SCHEMA_SQL = `
