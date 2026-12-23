@@ -44,6 +44,9 @@ import { useReadingPace } from "../hooks/useReadingPace";
 import { useAutoPageTurn } from "../hooks/useAutoPageTurn";
 import { useReaderShortcuts } from "../hooks/useReaderShortcuts";
 import { AutoTurnControl } from "./AutoTurnControl";
+import { useNavHistory } from "../hooks/useNavHistory";
+import { useBookNavigation, type JumpExtra } from "../hooks/useBookNavigation";
+import { NavigationLayer } from "./navigate/NavigationLayer";
 import { ReaderHeader } from "./ReaderHeader";
 import { FOOTER_HEIGHT, ReaderFooter } from "./ReaderFooter";
 import { TOCSidebar } from "./TOCSidebar";
@@ -66,6 +69,7 @@ import { onAIEvent } from "@/lib/ai/events";
 import { knowledge } from "@/lib/knowledge/bridge";
 import { useEntityIndex, useFrontier } from "@/lib/knowledge/useKnowledge";
 import { buildChapterLabels, fmtCh, type ChapterLabels } from "@/lib/chapter-labels";
+import { bookProgress } from "@/lib/reading-progress";
 import { chunkParagraphs } from "@/lib/speed-reader-engine";
 
 /** Side panels float over the page; the text column never reflows when one opens, so the
@@ -117,7 +121,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   const [maximized, setMaximized] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [immersiveVisible, setImmersiveVisible] = useState(true);
-  const [reveal, setReveal] = useState<{ chapterIndex: number; paraId: ParaId; mark?: string } | null>(null);
+  const [reveal, setReveal] = useState<({ chapterIndex: number; paraId: ParaId; mark?: string } & JumpExtra) | null>(null);
 
   // Popovers over the text
   const [entityCard, setEntityCard] = useState<EntityCardState | null>(null);
@@ -271,6 +275,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   const handleChapterChangeRef = useRef<(index: number, opts?: { lastPage?: boolean; via?: "page" | "jump" }) => void>(() => {});
 
   /** Looking up a passage doesn't move the saved place; reading on from it does. */
+  const readerContentRef = useRef<HTMLDivElement>(null);
   const savingRef = useRef({ hold: () => {}, resume: () => {} });
 
   const reportPosition = useCallback((pos: { chapterIndex: number; paraId?: ParaId; atChapterEnd: boolean; via: "page" | "tts" | "speed" | "jump" }) => {
@@ -399,9 +404,17 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   const navViaRef = useRef<"page" | "jump">("page");
   const maxPageRef = useRef<{ chapter: number; page: number; total: number }>({ chapter: -1, page: 0, total: 0 });
 
-  const handleChapterChange = useCallback((index: number, opts: { lastPage?: boolean; via?: "page" | "jump"; force?: boolean } = {}) => {
+  // Back/forward: every jump (contents, bookmarks, search, links, citations) leaves its place here.
+  const history = useNavHistory();
+  const { record: recordJump } = history;
+  history.hereRef.current = chapter
+    ? { chapterIndex: currentChapter, page: currentPage, totalPages, paraId: isTOCChapter(rawChapterTitle) ? null : chapter.paras[visibleRange[0]]?.id ?? null }
+    : null;
+
+  const handleChapterChange = useCallback((index: number, opts: { lastPage?: boolean; via?: "page" | "jump"; force?: boolean; quiet?: boolean } = {}) => {
     // While a "what if" branch is shown, the story can't continue past the branch chapter.
     if (!opts.force && branchLockChapter !== null && index > branchLockChapter) return;
+    if (opts.via === "jump" && !opts.quiet) recordJump();
     tts.actions.stop();
     navViaRef.current = opts.via ?? "page";
     pendingLastPageRef.current = !!opts.lastPage;
@@ -409,18 +422,21 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
     setTotalPages(1);
     setCurrentChapter(index);
     setShowTOC(false);
-  }, [tts.actions, branchLockChapter]);
+  }, [tts.actions, branchLockChapter, recordJump]);
   handleChapterChangeRef.current = handleChapterChange;
 
-  const navigateToRef = useCallback((ref: { chapterId: string; paraId: ParaId; mark?: string }, fallbackChapter?: number, force = false) => {
+  const navigateToRef = useCallback((ref: { chapterId: string; paraId: ParaId; mark?: string }, fallbackChapter?: number, force = false, extra: JumpExtra = {}) => {
     const idx = chapters.findIndex((c) => c.id === ref.chapterId);
     const target = idx >= 0 ? idx : fallbackChapter;
     if (target === undefined || target < 0) return;
-    savingRef.current.hold();
-    if (target !== currentChapter) handleChapterChange(target, { via: "jump", force });
+    // Looking something up keeps the saved place; going back to it, or choosing where to read, doesn't.
+    if (extra.place || extra.reading) savingRef.current.resume();
+    else savingRef.current.hold();
+    if (!extra.quiet) recordJump(extra.group);
+    if (target !== currentChapter) handleChapterChange(target, { via: "jump", force, quiet: true });
     else navViaRef.current = "jump";
-    setReveal({ chapterIndex: target, paraId: ref.paraId, mark: ref.mark });
-  }, [chapters, currentChapter, handleChapterChange]);
+    setReveal({ ...extra, chapterIndex: target, paraId: ref.paraId, mark: ref.mark });
+  }, [chapters, currentChapter, handleChapterChange, recordJump]);
 
   // `book:reveal` from another window (citation chips in Buddy / Wiki): main focused this window.
   useEffect(() => onAIEvent("reveal", (e) => {
@@ -431,6 +447,9 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
     ? resolveAnchor(chapter, reveal.paraId)
     : null;
   const clearReveal = useCallback(() => setReveal(null), []);
+  /** Going back lands on the very page left, not where its first paragraph starts. */
+  const revealPlace = reveal?.place?.totalPages === totalPages ? reveal.place : null;
+  const handlePageRequest = useCallback((p: number) => setCurrentPage(revealPlace?.page ?? p), [revealPlace]);
 
   // Reading position: restored once per book (a restore is not "reading"), saved as you turn pages,
   // and kept on the same words when the text is laid out anew.
@@ -438,7 +457,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
     filePath, book, chapter, chapterId, currentChapter, currentPage,
     // Opened by `book:reveal`: land on the cited paragraph, not the saved position.
     skipRestore: !!initialReveal,
-    onSkipRestore: () => { if (initialReveal) navigateToRef(initialReveal); },
+    onSkipRestore: () => { if (initialReveal) navigateToRef(initialReveal, undefined, false, { quiet: true }); },
     onRestore: (index, page) => {
       navViaRef.current = "jump";
       pendingLastPageRef.current = false;
@@ -453,9 +472,36 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
     if (isTTSActive || speedReaderActive) resumeSaving();
   }, [isTTSActive, speedReaderActive, resumeSaving]);
 
+  // ── Find in book, Go to, notes and links, pictures, Back/Forward ─────────────────
+  const navTitleOf = useCallback(
+    (i: number) => displayTitles[i] || applyLexiconText(chapters[i]?.title ?? `Chapter ${i + 1}`, lexicon, "display"),
+    [displayTitles, chapters, lexicon],
+  );
+  const nav = useBookNavigation({
+    filePath, contentRef: readerContentRef, book, source: ready ? pipeline.source : null, lexicon, history,
+    currentChapter, currentPage, visibleRange,
+    titleOf: navTitleOf,
+    numberOf: useCallback((i: number) => fmtCh(i, chapterLabels), [chapterLabels]),
+    revealing: reveal !== null,
+    navigate: useCallback((ref, i, extra) => {
+      if (sim.active) sim.exit();
+      navigateToRef(ref, i, true, extra);
+    }, [navigateToRef, sim]),
+    openChapter: useCallback((i, extra) => {
+      if (sim.active) sim.exit();
+      resumeSaving();
+      handleChapterChange(i, { ...extra, via: "jump", force: true });
+    }, [handleChapterChange, sim, resumeSaving]),
+    otherPanelOpen: showTOC || showTTS || showTextSettings || showAI || assistantOpen || showNotebook,
+    closeOtherPanels: useCallback(() => { setShowTOC(false); setShowTTS(false); setShowTextSettings(false); setShowAI(false); setShowNotebook(false); }, []),
+    suspended: speedReaderActive,
+  });
+  const { onPageTurn } = nav;
+
   // Words on the page, and time left at the reader's own pace.
   const attentionElsewhere = showTOC || showTTS || showTextSettings || showAI || assistantOpen || showNotebook || showBranchList
-    || !!entityCard || !!entityMenu || !!define || !!markTarget;
+    || !!entityCard || !!entityMenu || !!define || !!markTarget
+    || nav.findOpen || nav.goToOpen || !!nav.note || !!nav.externalUrl || !!nav.viewer;
   const { pageWords, timeLeft, recordTurn } = useReadingPace({
     book, chapter, currentChapter, pageInfo,
     distracted: attentionElsewhere || isTTSActive || speedReaderActive || !!sim.active,
@@ -480,8 +526,10 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
     const t = setTimeout(() => {
       const mp = maxPageRef.current;
       // Page numbers only compare within one layout: a new font size starts over from here.
-      if (mp.chapter !== currentChapter || mp.total !== totalPages) maxPageRef.current = { chapter: currentChapter, page: currentPage, total: totalPages };
-      else if (currentPage > mp.page) mp.page = currentPage;
+      // Pages jumped to weren't read on the way: they don't count towards the 90%.
+      const read = navViaRef.current === "jump" ? 0 : currentPage;
+      if (mp.chapter !== currentChapter || mp.total !== totalPages) maxPageRef.current = { chapter: currentChapter, page: read, total: totalPages };
+      else if (read > mp.page) mp.page = read;
       const seen = maxPageRef.current.page + 1;
       // Only trust the page count once this chapter was measured: `totalPages` resets to 1 on a
       // chapter change, and a hidden window (rAF suspended) never re-measures, so TTS
@@ -527,13 +575,14 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
 
   const advancePage = useCallback(() => {
     resumeSaving();
+    onPageTurn();
     if (currentPage < totalPages - 1) {
       navViaRef.current = "page";
       setCurrentPage(currentPage + 1);
     } else if (branchLockChapter === null || currentChapter < branchLockChapter) {
       if (currentChapter < totalChapters - 1) handleChapterChange(currentChapter + 1);
     }
-  }, [currentPage, totalPages, currentChapter, totalChapters, handleChapterChange, branchLockChapter, resumeSaving]);
+  }, [currentPage, totalPages, currentChapter, totalChapters, handleChapterChange, branchLockChapter, resumeSaving, onPageTurn]);
 
   const goNextPage = useCallback(() => {
     recordTurn();
@@ -542,13 +591,14 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
 
   const goPrevPage = useCallback(() => {
     resumeSaving();
+    onPageTurn();
     if (currentPage > 0) {
       navViaRef.current = "page";
       setCurrentPage(currentPage - 1);
     } else if (currentChapter > 0) {
       handleChapterChange(currentChapter - 1, { lastPage: true });
     }
-  }, [currentPage, currentChapter, handleChapterChange, resumeSaving]);
+  }, [currentPage, currentChapter, handleChapterChange, resumeSaving, onPageTurn]);
 
   // ── Reading aids: ruler and auto page turn ───────────────────────────────────────
   const typography = useMemo<Typography>(() => ({
@@ -817,6 +867,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
         if (speedReaderActive) exitSpeedReader();
         else if (sim.active) sim.exit();
         else if (showNotebook) setShowNotebook(false);
+        else if (nav.findOpen) nav.closeFind();
         else if (showAI) setShowAI(false);
         else if (showTextSettings) setShowTextSettings(false);
         else if (showTOC) setShowTOC(false);
@@ -837,7 +888,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [speedReaderActive, exitSpeedReader, showTextSettings, showTOC, showTTS, showAI, showNotebook, sim, isFullscreen, isTTSActive, isImageBook, tts.state.status, tts.actions, autoStatus, stopAutoTurn, pauseAutoTurn]);
+  }, [speedReaderActive, exitSpeedReader, showTextSettings, showTOC, showTTS, showAI, showNotebook, sim, isFullscreen, isTTSActive, isImageBook, tts.state.status, tts.actions, autoStatus, stopAutoTurn, pauseAutoTurn, nav]);
 
   // Arrow key page navigation
   useEffect(() => {
@@ -860,7 +911,6 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   // Scroll wheel / trackpad page navigation
   const scrollAccum = useRef(0);
   const scrollTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const readerContentRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const el = readerContentRef.current;
@@ -898,7 +948,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
 
   if (!isLoaded) return null;
 
-  const anyPanelOpen = (showTOC && totalChapters > 1) || (showTTS && !isImageBook) || showAI || assistantOpen || showNotebook;
+  const anyPanelOpen = (showTOC && totalChapters > 1) || (showTTS && !isImageBook) || showAI || assistantOpen || showNotebook || nav.findOpen;
 
   const simulateMode = branchHere;
   const branchEntityName = sim.active?.entityName;
@@ -925,6 +975,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
           showTextSettings={showTextSettings} showAI={showAI}
           onThemeChange={(t) => updateSettings({ readingTheme: t, paperFollowsApp: false })}
           onTOCToggle={toggleTOC} onTTSToggle={toggleTTS}
+          showFind={nav.findOpen} onFindToggle={nav.toggleFind}
           onTextSettingsToggle={toggleTextSettings}
           onBookmarkToggle={() => void bookmarkState.toggleBookmark()}
           onFullscreenToggle={toggleFullscreen}
@@ -985,6 +1036,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
             else handleChapterChange(bm.chapterIndex, { via: "jump" });
           }}
           onDeleteBookmark={bookmarkState.removeBookmark}
+          onGoTo={() => { setShowTOC(false); nav.openGoTo(); }}
           onClose={() => setShowTOC(false)}
         />
       )}
@@ -1010,9 +1062,15 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
         filePath={filePath} title={title} author={author} titles={displayTitles}
         highlights={highlights} anchorsState={anchorsState} bookmarkState={bookmarkState}
         open={showNotebook} onClose={closeNotebook}
-        otherPanelOpen={showTOC || showTTS || showTextSettings || showAI || assistantOpen}
+        otherPanelOpen={showTOC || showTTS || showTextSettings || showAI || assistantOpen || nav.findOpen}
         target={markTarget} onTargetChange={setMarkTarget}
         onJump={navigateToRef}
+      />
+
+      <NavigationLayer
+        nav={nav}
+        fontFamily={settings.fontFamily}
+        where={`You’re ${Math.round(bookProgress({ chapterIndex: currentChapter, totalChapters, page: currentPage, totalPages }))}% through, in ${chapterTitle}`}
       />
 
       <div className="relative flex flex-1 flex-col overflow-hidden">
@@ -1020,7 +1078,8 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
           ref={readerContentRef}
           className="relative flex-1 overflow-hidden"
           onClickCapture={(e) => {
-            const hit = markAt(e);
+            // A footnote or link inside a highlight stays a link.
+            const hit = (e.target as Element).closest("[data-link]") ? null : markAt(e);
             if (!hit) return;
             e.stopPropagation();
             setMarkTarget(hit);
@@ -1070,9 +1129,10 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
               totalPages={totalPages}
               onMeasure={handleMeasure}
               onVisibleRangeChange={handleVisibleRange}
-              onPageRequest={setCurrentPage}
+              onPageRequest={handlePageRequest}
               revealParaIndex={revealParaIndex}
               revealMark={reveal?.mark}
+              revealLocate={reveal?.locate}
               onRevealed={clearReveal}
               ttsStatus={tts.state.status}
               ttsParagraphIndex={ttsParagraphIndex}
@@ -1141,7 +1201,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
             onOpenEntity={showEntityFromAssistant}
             onReveal={(ref) => navigateToRef(ref)}
             hidePill={speedReaderActive}
-            yieldSlot={showAI || showTextSettings || showNotebook}
+            yieldSlot={showAI || showTextSettings || showNotebook || nav.findOpen}
             slotClassName="right-3"
           />
         )}

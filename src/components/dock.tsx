@@ -169,14 +169,15 @@ function AppearancePanel({
 /* ═══ Shortcuts panel ═════════════════════════════════════════════════ */
 
 function ShortcutsPanel({ onClose }: { onClose: () => void }) {
-  const categories = [...new Set(SHORTCUT_REGISTRY.map((s) => s.category))];
+  const shortcuts = SHORTCUT_REGISTRY;
+  const categories = [...new Set(shortcuts.map((s) => s.category))];
 
   return (
     <DockPanel title="Shortcuts" subtitle="Everything is a keystroke away." onClose={onClose}>
       <div className="flex flex-col gap-5">
         {categories.map((cat) => (
           <ListGroup key={cat} title={cat}>
-            {SHORTCUT_REGISTRY.filter((s) => s.category === cat).map((s) => (
+            {shortcuts.filter((s) => s.category === cat).map((s) => (
               <ListRow key={s.id} label={s.label} className="min-h-10 py-1.5">
                 <Keys keys={s.keys} />
               </ListRow>

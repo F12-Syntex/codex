@@ -35,6 +35,7 @@ import { getDownloads, removeDownload, clearCompletedDownloads, getDownload } fr
 import { registerAll } from "./ipc/registry";
 import { getAIRuntime, peekAIRuntime } from "./ai/runtime";
 import { PROTECTED_SETTINGS, readLegacySetting, writeLegacySetting } from "./ai/legacy";
+import { safeExternalUrl } from "./shared/pipeline/links";
 import { configureReaderOpener, trackReaderWindow } from "./book/windows";
 import { configureNotesIO } from "./book/notes";
 
@@ -406,8 +407,11 @@ function createWindow() {
 
   // ── Shell: open external URL ─────────────────────
 
-  ipcMain.handle("shell:open-external", (_event, url: string) => {
-    return shell.openExternal(url);
+  ipcMain.handle("shell:open-external", (_event, url: unknown) => {
+    // Book links reach this: only plain http(s) addresses may leave the app.
+    const safe = safeExternalUrl(url);
+    if (!safe) throw new Error("Only http and https links can be opened.");
+    return shell.openExternal(safe);
   });
 
   ipcMain.handle("shell:show-item-in-folder", (_event, filePath: string) => {

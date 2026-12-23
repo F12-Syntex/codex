@@ -8,6 +8,7 @@
  * Policies:
  * - `book`: parsed EPUB/PDF source. Structural and inline formatting tags; `<a>` becomes `<span>`;
  *   `class`/`title`/`lang`/`dir` plus a few per-tag attributes; `<img>` only with a `data:image/*` src.
+ *   Where links pointed is reported to an optional `SanitizeSink` (`links.ts`), never emitted.
  * - `ai-format`: AI-produced markup. `p div span em strong i b br hr ul ol li table thead tbody tr
  *   td th blockquote h1-h6 img`; `class` limited to `ai-fmt-*` tokens; `data-tts-skip`.
  *
@@ -135,7 +136,7 @@ function renderAttrs(tag: string, attrs: HtmlAttr[], policy: Policy): string | n
 }
 
 /** Allowlist sanitizer. Default policy: "book". */
-export const sanitizeHtml: SanitizeHtmlFn = (html, policyName = "book") => {
+export const sanitizeHtml: SanitizeHtmlFn = (html, policyName = "book", sink) => {
   if (!html) return "";
   const policy = POLICIES[policyName] ?? POLICIES.book;
   const tokens = tokenizeHtml(html);
@@ -158,7 +159,11 @@ export const sanitizeHtml: SanitizeHtmlFn = (html, policyName = "book") => {
 
       case "text":
         if (t.rawText) break; // raw text of a dropped element (script/style/…)
-        out += escapeText(decodeEntities(t.raw).replace(/\u0000/g, ""));
+        {
+          const decoded = decodeEntities(t.raw).replace(/\u0000/g, "");
+          sink?.text(decoded);
+          out += escapeText(decoded);
+        }
         break;
 
       case "start": {
@@ -175,12 +180,19 @@ export const sanitizeHtml: SanitizeHtmlFn = (html, policyName = "book") => {
         const attrs = renderAttrs(emitted, t.attrs, policy);
         if (attrs === null) break;
         if (VOID_ELEMENTS.has(emitted)) {
+          if (sink) {
+            sink.open(name, t.attrs); // an id on <img>/<br>/<hr> is a link target too
+            sink.close();
+            if (emitted === "img") sink.image();
+          }
           out += `<${emitted}${attrs}>`;
           break;
         }
         if (open.length >= MAX_DEPTH) break;
+        sink?.open(name, t.attrs);
         out += `<${emitted}${attrs}>`;
         if (t.selfClosing) {
+          sink?.close();
           out += `</${emitted}>`; // "<p/>" in XHTML is an empty element
           break;
         }
@@ -191,7 +203,10 @@ export const sanitizeHtml: SanitizeHtmlFn = (html, policyName = "book") => {
       case "end": {
         for (let k = open.length - 1; k >= 0; k--) {
           if (open[k].source === t.name) {
-            while (open.length > k) out += `</${open.pop()!.emitted}>`;
+            while (open.length > k) {
+              sink?.close();
+              out += `</${open.pop()!.emitted}>`;
+            }
             break;
           }
         }
@@ -199,7 +214,10 @@ export const sanitizeHtml: SanitizeHtmlFn = (html, policyName = "book") => {
       }
     }
   }
-  while (open.length > 0) out += `</${open.pop()!.emitted}>`;
+  while (open.length > 0) {
+    sink?.close();
+    out += `</${open.pop()!.emitted}>`;
+  }
   return out;
 };
 

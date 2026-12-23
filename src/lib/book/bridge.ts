@@ -5,11 +5,13 @@
 
 import type { AnchorKind, AnnotationPatch, BookAnchor, ChapterId, LexiconEntry, NewBookAnnotation, ParaId, ParaRef } from "@shared/pipeline/types";
 import type { NotesExportRequest } from "@shared/notes/types";
+import type { FindRequest } from "@shared/find/types";
 import { rpc } from "@/lib/ai/rpc";
 
 export const book = {
   /** Parsed, sanitized, id-assigned content; format resolved in main (no guessing). */
   content: (filePath: string) => rpc("book:content", filePath),
+  find: (filePath: string, req: FindRequest) => rpc("book:find", filePath, req),
   reveal: (filePath: string, ref: ParaRef) => rpc("book:reveal", filePath, ref),
   readMarks: (filePath: string) => rpc("book:readMarks:get", filePath),
   setReadMark: (filePath: string, chapterId: ChapterId, paraId: ParaId) =>

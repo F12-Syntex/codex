@@ -2,6 +2,7 @@
  * Book content, read marks and lexicon RPC handlers (owner: WS-C).
  *
  *   book:content           → BookContentV2 (main-side cache; format resolved here)
+ *   book:find              → literal whole-book search for the reader's Find panel (`find.ts`)
  *   book:readMarks:get/set → ParaId-anchored read marks (read_marks table)
  *   book:annotations:*     → user comments/highlights anchored by ParaRef (annotations table)
  *   book:notes:*           → highlights, notes, quotes, bookmarks as one list; export (`notes.ts`)
@@ -17,7 +18,8 @@
  */
 
 import type { AreaContext } from "../ipc/context";
-import { provideKnowledgeBooks } from "../knowledge/ipc";
+import { getKnowledgeService, provideKnowledgeBooks } from "../knowledge/ipc";
+import { BookFinder } from "./find";
 import { configureBookContentCache, type ContentCacheDeps } from "./content-cache";
 import { LexiconStore, settingsKV } from "./lexicon-store";
 import { getReadMarks, setReadMark } from "./read-marks";
@@ -59,6 +61,18 @@ export function registerBook(ctx: AreaContext, opts?: { parse?: ContentCacheDeps
   ctx.handle("book:content", (_meta, filePath) => {
     if (typeof filePath !== "string" || !filePath) throw new Error("book:content: filePath required");
     return cache.getBook(filePath);
+  });
+
+  const finder = new BookFinder({
+    getBook: (filePath) => cache.getBook(filePath),
+    getLexicon: () => lexicon.get(),
+    // Unknown frontier (service not up): nothing beyond the open page counts as read.
+    getFrontier: (filePath) => getKnowledgeService()?.getFrontier(filePath) ?? { chapterIndex: -1, mode: "frontier" },
+  });
+  ctx.handle("book:find", (meta, filePath, req) => {
+    if (typeof filePath !== "string" || !filePath) throw new Error("book:find: filePath required");
+    if (!req || typeof req.query !== "string") throw new Error("book:find: query required");
+    return finder.find(meta.senderId, filePath, req);
   });
 
   configureLegacyMigration({

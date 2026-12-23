@@ -71,6 +71,8 @@ interface TextContentProps {
   revealParaIndex?: number | null;
   /** Mark (`data-hl-id`) inside that paragraph to land on, when it starts on a later page. */
   revealMark?: string;
+  /** The spot inside that paragraph to show (a paragraph can span pages). Default: its start. */
+  revealLocate?: (paraEl: HTMLElement) => Range | null;
   onRevealed?: () => void;
   ttsStatus?: TTSStatus;
   /** Paragraph index being read aloud (-1 = none). */
@@ -214,6 +216,7 @@ export function TextContent({
   onPageRequest,
   revealParaIndex = null,
   revealMark,
+  revealLocate,
   onRevealed,
   ttsStatus,
   ttsParagraphIndex = -1,
@@ -411,17 +414,22 @@ export function TextContent({
   useEffect(() => {
     if (revealParaIndex === null || revealParaIndex < 0 || stride <= 0) return;
     const slider = sliderRef.current;
-    const el = slider?.querySelector<HTMLElement>(`[data-para-idx="${revealParaIndex}"]`);
+    if (!slider) return;
+    // The chapter title repeated as a paragraph isn't rendered: show the one after it.
+    const el = slider.querySelector<HTMLElement>(`[data-para-idx="${revealParaIndex}"]`)
+      ?? Array.from(slider.querySelectorAll<HTMLElement>("[data-para-idx]")).find((x) => Number(x.dataset.paraIdx) > revealParaIndex);
     if (!el) return;
     const mark = revealMark ? el.querySelector(`[data-hl-id="${CSS.escape(revealMark)}"]`) : null;
-    const markLeft = mark?.getClientRects()[0]?.left;
-    const page = Math.floor((markLeft !== undefined ? Math.max(0, markLeft - slider!.getBoundingClientRect().left) : el.offsetLeft) / stride);
+    const spot = (mark ?? revealLocate?.(el))?.getClientRects()[0];
+    const left = spot ? spot.left - slider.getBoundingClientRect().left : el.offsetLeft;
+    const page = Math.floor((Math.max(0, left) + 1) / stride);
     if (page >= 0 && page < totalPages) {
       onPageRequest?.(page);
       onRevealed?.();
-      flashPassage(mark ?? el);
+      // A located spot (search match, link target) has its own marking.
+      if (mark || !revealLocate) flashPassage(mark ?? el);
     }
-  }, [revealParaIndex, revealMark, stride, totalPages, onPageRequest, onRevealed]);
+  }, [revealParaIndex, revealMark, revealLocate, stride, totalPages, onPageRequest, onRevealed]);
 
   // Reset single-col detection on chapter change
   useEffect(() => {

@@ -31,6 +31,8 @@ import type {
   VocabFilter, VocabGrade, VocabItem, VocabStats,
 } from "./assistant/types";
 
+import type { FindRequest, FindResult } from "./find/types";
+
 export type { CancelSelector } from "./ai/types";
 import type { LibraryRpcMap } from "./library/types";
 import type { NoteItem, NotesExportRequest, SaveResult } from "./notes/types";
@@ -82,6 +84,8 @@ export interface RpcMap extends LibraryRpcMap {
   "book:content": (filePath: string) => BookContentV2;
   /** Focus (or open) the book's reader window and navigate to `ref`. */
   "book:reveal": (filePath: string, ref: ParaRef) => void;
+  /** Additive: literal search of the whole book. A newer call from the same window cancels the last. */
+  "book:find": (filePath: string, req: FindRequest) => FindResult;
   "book:readMarks:get": (filePath: string) => Record<ChapterId, ParaId>;
   "book:readMarks:set": (filePath: string, chapterId: ChapterId, paraId: ParaId) => void;
   /** Additive (Phase 2c): user comments/highlights anchored by ParaRef (`annotations`). The first

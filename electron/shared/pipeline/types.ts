@@ -13,6 +13,7 @@
  */
 
 import type { HighlightColor } from "../notes/types";
+import type { SanitizeSink } from "./links";
 
 export type HighlightTone = "quote" | "vocab" | HighlightColor;
 
@@ -52,7 +53,26 @@ export interface SourcePara {
   html: string;
   /** Visible plain text of `html` (no tags, entities decoded). AI inputs use this, pre-lexicon. */
   text: string;
+  /** (Additive) Footnote, cross-reference and external links, resolved by the parser. Kept beside
+   *  the html, never in it, so ids and `sourceHash` don't depend on them (`links.ts`). */
+  links?: ParaLink[];
 }
+
+/** A position inside a paragraph: `at` counts visible non-whitespace characters (`links.ts`). */
+export interface LinkTarget {
+  chapterId: ChapterId;
+  paraId: ParaId;
+  at: number;
+}
+
+/** `start`/`end` use the same units as `LinkTarget.at`; `label` is the text between them. */
+export type ParaLink = { start: number; end: number; label: string } & (
+  | { kind: "note"; target: LinkTarget; noteEnd: { paraId: ParaId; at: number } }
+  /** `back`: from a note to its reference. `ref`: any other place in the book. */
+  | { kind: "ref" | "back"; target: LinkTarget }
+  /** Validated http(s) only (`safeExternalUrl`). */
+  | { kind: "external"; url: string }
+);
 
 export interface SourceChapter {
   id: ChapterId;
@@ -259,7 +279,7 @@ export type TokenizeVisibleFn = (html: string) => { text: string; words: { start
 export type AlignBoundariesFn = (tokens: SpeechToken[], speechText: string, boundaries: SpeechBoundary[]) => number[];
 
 /** `shared/pipeline/sanitize.ts`. Allowlist sanitizer; tokenizer-based, no DOM. Default policy "book". */
-export type SanitizeHtmlFn = (html: string, policy?: SanitizePolicy) => string;
+export type SanitizeHtmlFn = (html: string, policy?: SanitizePolicy, sink?: SanitizeSink) => string;
 
 /** `shared/pipeline/lexicon.ts`. Replaces in text nodes only. */
 export type ApplyLexiconFn = (html: string, lex: Lexicon, scope: "display" | "speech") => string;

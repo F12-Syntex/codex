@@ -18,6 +18,7 @@ import { walkText } from "./html";
 import { buildSpeech } from "./speech";
 import { hashOf } from "../ai/hash";
 import { isHighlightColor } from "../notes/types";
+import { injectLinks, placeLinks, unitsOfHtml, type PlacedLink } from "./links";
 
 const PRIORITY = { highlight: 0, entity: 1, search: 2 } as const;
 
@@ -60,6 +61,19 @@ function resolveIn(layered: LayerResult["paras"], byId: Map<ParaId, number>, par
   return -1;
 }
 
+/** `html` with the links of every source paragraph it shows marked up (`data-link`). */
+function withLinks(src: Parameters<BuildChapterFn>[0], covers: readonly ParaId[], index: Map<ParaId, number>, html: string): string {
+  let placed: PlacedLink[] | null = null;
+  covers.forEach((id, k) => {
+    const i = index.get(id);
+    if (i === undefined || !src.paras[i].links) return;
+    // Merged paragraphs follow their host in order.
+    const base = covers.slice(0, k).reduce((n, c) => n + unitsOfHtml(src.paras[index.get(c)!].html), 0);
+    (placed ??= []).push(...placeLinks(src.paras[i].links, i, html, base));
+  });
+  return placed ? injectLinks(html, placed) : html;
+}
+
 export const buildChapter: BuildChapterFn = (src, opts) => {
   const lex = compileLexicon(opts.lexicon);
   const layers = applyLayers(src, opts.rewrite, opts.format);
@@ -94,7 +108,7 @@ export const buildChapter: BuildChapterFn = (src, opts) => {
     }
 
     // 4. lexicon (display)
-    const dispHtml = applyLexicon(lp.html, opts.lexicon, "display");
+    const dispHtml = applyLexicon(withLinks(src, lp.covers, byIdMap, lp.html), opts.lexicon, "display");
     const map = walkText(dispHtml);
 
     // 5. annotate
