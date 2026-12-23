@@ -61,6 +61,13 @@ export function authorWords(sourceText: string, displayText: string, lexicon?: L
   return same(loc.text) === shown || same(loc.text) === same(unapplyLexiconText(displayText, lexicon)) ? null : wholeSentences(sourceText, displayText, loc);
 }
 
+/** The author's text behind a paragraph on the page: all of it where the page shows several source
+ *  paragraphs as one (a game card, a merge by AI formatting). Undefined for an unknown paragraph. */
+export function sourceTextOf(source: readonly { id: string; text: string }[], covers: readonly string[]): string | undefined {
+  const texts = source.filter((p) => covers.includes(p.id)).map((p) => p.text);
+  return texts.length > 0 ? texts.join("\n") : undefined;
+}
+
 /** The match runs from shared word to shared word. Where whole sentences were marked, take in the
  *  few words before it that open the author's sentence, and the punctuation that closes it. */
 function wholeSentences(source: string, shown: string, loc: SourceSelection): SourceSelection {

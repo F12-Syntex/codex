@@ -39,7 +39,7 @@ import { useReaderAnchors } from "../hooks/useReaderAnchors";
 import { useSimulateBranch } from "../hooks/useSimulateBranch";
 import { highlightAnnotations, useHighlights } from "../hooks/useHighlights";
 import { selectedSegments, type SelectedSegment } from "../lib/highlight-selection";
-import { authorWords } from "@shared/pipeline/source-selection";
+import { authorWords, sourceTextOf } from "@shared/pipeline/source-selection";
 import { readingModeInfo, type ReadingMode } from "@shared/pipeline/reading-modes";
 import { ReadingModePanel } from "./ReadingModePanel";
 import { ReaderNotes } from "./notes/ReaderNotes";
@@ -869,10 +869,11 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   const quoteIdsRef = useRef(new Map<string, number>());
   const sourceChapter = pipeline.source;
   const inAuthorWords = useCallback((seg: SelectedSegment): SelectedSegment => {
-    const source = reworded ? sourceChapter?.paras.find((p) => p.id === seg.paraId)?.text : undefined;
+    const shown = chapter?.paras[chapter.byId[seg.paraId] ?? -1];
+    const source = reworded && sourceChapter ? sourceTextOf(sourceChapter.paras, shown?.covers ?? [seg.paraId]) : undefined;
     const own = source ? authorWords(source, seg.text, lexicon) : null;
     return own ? { ...seg, text: own.text, start: own.start } : seg;
-  }, [reworded, sourceChapter, lexicon]);
+  }, [reworded, sourceChapter, chapter, lexicon]);
   const handleSaveQuote = useCallback(async (s: SelectionPayload) => {
     const api = window.electronAPI;
     if (!api || !chapter) return;

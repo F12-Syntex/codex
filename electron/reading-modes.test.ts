@@ -10,7 +10,7 @@ import { rewriteProblem, vocabularyOf } from "./ai/tasks/rewrite-guards";
 import { fromMarked, stripMarks, toMarked } from "./ai/tasks/rewrite-marks";
 import { BOOK_CHAPTER_ID, voicePassages, type VoiceNotes } from "./ai/tasks/voice";
 import { runRewrite, type RewriteInput } from "./ai/tasks/condense";
-import { authorWords, scaleOffset } from "./shared/pipeline/source-selection";
+import { authorWords, scaleOffset, sourceTextOf } from "./shared/pipeline/source-selection";
 import { verbatimParaIds } from "./shared/pipeline/protected";
 import { READING_MODES, REWRITE_MODES, isReadingMode } from "./shared/pipeline/reading-modes";
 import type { RewriteMode, SourceChapter } from "./shared/pipeline/types";
@@ -129,6 +129,14 @@ test("task: everything drawn as a game card stays word for word, in books that u
   assert.deepEqual(on.sent, [CHAPTER[0], CHAPTER[1]]);
   for (const p of ch.paras.slice(1, 5)) assert.deepEqual(on.out.paras[p.id], { html: p.html });
   assert.ok((await run({ active: false })).sent.length > 2, "an ordinary book is reworded as before");
+});
+
+test("quotes: a selection across the lines of a game card is kept whole", () => {
+  const source = [{ id: "a", text: "[Quest: The Drowned Bell of the Harbour]" }, { id: "b", text: "Objective: Bring the bell back" }, { id: "c", text: "Jin ran." }];
+  const picked = "The Drowned Bell of the Harbour]\nObjective: Bring";
+  assert.equal(authorWords(sourceTextOf(source, ["a", "b"])!, picked), null, "already the author's words");
+  assert.notEqual(authorWords(source[0].text, picked), null, "the first line alone would have cut it short");
+  assert.equal(sourceTextOf(source, ["x"]), undefined);
 });
 
 test("voice: noted once per book, stored, and given to every rewrite", async () => {
