@@ -499,6 +499,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   const { control: position, pageInfo, restored, held, holdSaving, resumeSaving } = useReadingPosition({
     filePath, book, chapter, chapterId, currentChapter, currentPage,
     totalPages: measuredChapter === currentChapter ? totalPages : undefined,
+    chapterLabels,
     // Opened by `book:reveal`: land on the cited paragraph, not the saved position.
     skipRestore: !!initialReveal,
     onSkipRestore: () => { if (initialReveal) navigateToRef(initialReveal, undefined, false, { quiet: true }); },

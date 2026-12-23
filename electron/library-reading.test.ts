@@ -228,3 +228,17 @@ test("undo also puts the finish date back, in both directions", async () => {
   bulk.undo(on.undoId);
   assert.equal(date("/c"), 456, "a date edited since is the user's");
 });
+
+test("progress carries the chapter number the reader shows; a contents page has none", async () => {
+  const { reading, events } = await setup();
+  const place = (extra: object) => {
+    reading.progressSaved("/a", JSON.stringify({ chapter: 1, page: 0, totalPages: 9, totalChapters: 15, ...extra }));
+    const e = events.at(-1);
+    assert.ok(e?.type === "progress");
+    return [e.progress.number, e.progress.numbered];
+  };
+  assert.deepEqual(place({ number: 1, numbered: 14 }), [1, 14]);
+  assert.deepEqual(place({ number: null, numbered: 14 }), [null, 14]);
+  assert.deepEqual(place({}), [undefined, undefined]);
+  assert.deepEqual(place({ number: "x", numbered: 0 }), [undefined, undefined]);
+});

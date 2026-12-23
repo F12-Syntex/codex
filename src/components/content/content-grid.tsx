@@ -44,7 +44,7 @@ import type { CoverStyle } from "@/lib/theme";
 import type { MockItem } from "@/lib/mock-data";
 import type { Section, NavView } from "@/components/sidebar/app-sidebar";
 import { cn } from "@/lib/utils";
-import { bookProgress } from "@/lib/reading-progress";
+import { bookProgress, placeLabel } from "@/lib/reading-progress";
 import { gridItemProps } from "@/lib/library/useGridNavigation";
 import type { ReadingProgressMap } from "@/lib/library/useReadingProgress";
 import { useShelvesContext } from "@/lib/library/useShelves";
@@ -151,8 +151,8 @@ function bookPct(progress: ReadingProgress, filePath: string, finished = false):
 export function progressCaption(progress: ReadingProgress, filePath: string, finished = false): string | null {
   const pct = bookPct(progress, filePath, finished);
   if (pct == null) return null;
-  const p = progress[filePath];
-  return `Chapter ${Math.min(p.chapter + 1, p.totalChapters)} of ${p.totalChapters} · ${Math.round(pct)}%`;
+  const place = placeLabel(progress[filePath]);
+  return `${place ? `${place} · ` : ""}${Math.round(pct)}%`;
 }
 
 /** Shelves whose books count as finished (100%). */

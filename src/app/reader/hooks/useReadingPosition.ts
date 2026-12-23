@@ -15,6 +15,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { BookContentV2, ChapterId, ParaId, RenderedChapter } from "@shared/pipeline/types";
 import { resolveAnchor } from "@shared/pipeline/build";
+import type { ChapterLabels } from "@/lib/chapter-labels";
 import type { PageAnchor, PageInfo, PositionControl } from "./usePageAnchor";
 
 interface SavedPosition {
@@ -23,6 +24,9 @@ interface SavedPosition {
   totalChapters: number;
   /** Pages in the chapter, for library progress. */
   totalPages?: number;
+  /** The chapter's number as shown, and how many are numbered (`LibraryProgress`). */
+  number?: number | null;
+  numbered?: number;
   chapterId?: ChapterId;
   paraId?: ParaId;
   offset?: number;
@@ -39,6 +43,7 @@ interface UseReadingPositionOptions {
   currentPage: number;
   /** Undefined until the chapter is laid out. */
   totalPages?: number;
+  chapterLabels: ChapterLabels;
   /** Open somewhere else (a citation) instead of the saved position. */
   skipRestore: boolean;
   onSkipRestore: () => void;
@@ -49,7 +54,7 @@ interface UseReadingPositionOptions {
 const samePoint = (a: PageInfo["start"], b: PageInfo["start"]) => a?.paraId === b?.paraId && a?.offset === b?.offset;
 
 export function useReadingPosition({
-  filePath, book, chapter, chapterId, currentChapter, currentPage, totalPages, skipRestore, onSkipRestore, onRestore, onReflow,
+  filePath, book, chapter, chapterId, currentChapter, currentPage, totalPages, chapterLabels, skipRestore, onSkipRestore, onRestore, onReflow,
 }: UseReadingPositionOptions): {
   /** For `TextContent`. */
   control: PositionControl;
@@ -104,9 +109,11 @@ export function useReadingPosition({
     const id = chapters[currentChapter]?.id;
     const a = anchorRef.current;
     const saved: SavedPosition = { chapter: currentChapter, page: currentPage, totalChapters: chapters.length, ...(totalPages !== undefined && { totalPages }) };
+    const numbered = Object.keys(chapterLabels).length;
+    if (numbered > 0) Object.assign(saved, { number: chapterLabels[currentChapter] ?? null, numbered });
     if (id && a?.chapterId === id) Object.assign(saved, { chapterId: id, paraId: a.paraId, offset: a.offset, atStart: a.atStart });
     void window.electronAPI?.setSetting(key, JSON.stringify(saved));
-  }, [chapters, currentChapter, currentPage, totalPages, key]);
+  }, [chapters, currentChapter, currentPage, totalPages, chapterLabels, key]);
 
   const [held, setHeld] = useState(false);
   const flushRef = useRef<(() => void) | null>(null);

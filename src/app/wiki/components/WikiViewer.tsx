@@ -1269,7 +1269,7 @@ function EntryPage({
               </div>
               <div className="px-4 [&>*+*]:border-t [&>*+*]:border-separator">
                 <InfoRow label="Status" value={entry.status} />
-                <InfoRow label="First seen" value={`Chapter ${entry.firstAppearance + 1}`} />
+                <InfoRow label="First seen" value={`Chapter ${fmtCh(entry.firstAppearance, chapterLabels) ?? entry.firstAppearance + 1}`} />
                 <InfoRow label="Appearances" value={`${entry.chapterAppearances.length}`} />
                 <InfoRow label="Significance" value={entry.significance >= 3 ? "★".repeat(entry.significance) : `${entry.significance}/5`} />
                 {historicalAliases.length > 0 && (

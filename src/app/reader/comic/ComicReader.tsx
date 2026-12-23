@@ -173,11 +173,11 @@ export function ComicReader({ filePath, title, author }: ComicReaderProps) {
     if (!total) return;
     const t = setTimeout(() => {
       void window.electronAPI?.setSetting(progressKey, JSON.stringify({
-        chapter: sectionIndex, page: pageInSection, totalChapters: total, ...(strip ? { offset: Math.round(position.offset * 1000) / 1000 } : {}),
+        chapter: sectionIndex, page: pageInSection, totalChapters: total, totalPages: sectionCount, ...(strip ? { offset: Math.round(position.offset * 1000) / 1000 } : {}),
       }));
     }, 400);
     return () => clearTimeout(t);
-  }, [progressKey, total, sectionIndex, pageInSection, strip, position.offset]);
+  }, [progressKey, total, sectionIndex, sectionCount, pageInSection, strip, position.offset]);
   useEffect(() => {
     if (!total) return;
     const t = setTimeout(() => {
