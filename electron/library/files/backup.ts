@@ -17,6 +17,7 @@ import yauzl from "yauzl";
 import yazl from "yazl";
 import type { SqlDb } from "../../db/sql";
 import type { BackupPreview, BackupResult, RestoreMode, RestoreResult } from "../../shared/library/files";
+import { localPictures } from "../../book/formats/html";
 import { formatOf } from "../../shared/library/formats";
 import { MACHINE_SETTINGS, mergeDatabase, relinkItem, SECRET_SETTINGS } from "./book-data";
 import { fingerprintOf } from "./fingerprint";
@@ -30,7 +31,14 @@ const KEEP_COPIES = 5;
 /** A problem to show as it is. */
 export class BackupError extends Error {}
 
-interface ManifestFile { path: string; entry: string; size: number; fingerprint: string }
+interface ManifestFile {
+  path: string;
+  entry: string;
+  size: number;
+  fingerprint: string;
+  /** Web pages: pictures from the page's folder, with their path below it. */
+  pictures?: { rel: string; entry: string; size: number }[];
+}
 interface Manifest {
   kind: "codex-backup";
   formatVersion: number;
@@ -116,12 +124,23 @@ export class BackupService {
         }
 
         const files: ManifestFile[] = [];
+        const pictures: { file: string; entry: string }[] = [];
         let skipped = 0;
         if (opts.includeBooks) {
           for (const [i, { filePath }] of items.entries()) {
             try {
               const p = await fingerprintOf(filePath);
-              files.push({ path: filePath, entry: `books/${String(i + 1).padStart(5, "0")}${path.extname(filePath)}`, size: p.size, fingerprint: p.fingerprint });
+              const id = String(i + 1).padStart(5, "0");
+              const file: ManifestFile = { path: filePath, entry: `books/${id}${path.extname(filePath)}`, size: p.size, fingerprint: p.fingerprint };
+              if (formatOf(filePath) === "HTML") {
+                const found = localPictures(fs.readFileSync(filePath), path.dirname(filePath));
+                if (found.length) file.pictures = found.map((x, n) => {
+                  const entry = `books/${id}/${n + 1}${path.extname(x.file)}`;
+                  pictures.push({ file: x.file, entry });
+                  return { rel: x.rel, entry, size: fs.statSync(x.file).size };
+                });
+              }
+              files.push(file);
             } catch {
               skipped++; // the file is missing; its notes are still in the database
             }
@@ -135,11 +154,12 @@ export class BackupService {
         const zip = new yazl.ZipFile();
         const done = new Promise<void>((resolve, reject) => {
           (zip as unknown as NodeJS.EventEmitter).on("error", reject); // a book file vanished or can't be read
-          pipeline(zip.outputStream, this.counter(files.reduce((n, f) => n + f.size, 0)), fs.createWriteStream(partial)).then(resolve, reject);
+          pipeline(zip.outputStream, this.counter(files.reduce((n, f) => n + f.size + (f.pictures ?? []).reduce((m, x) => m + x.size, 0), 0)), fs.createWriteStream(partial)).then(resolve, reject);
         });
         zip.addBuffer(Buffer.from(JSON.stringify(manifest, null, 2)), "manifest.json");
         zip.addFile(dbFile, "codex.db");
         for (const f of files) zip.addFile(f.path, f.entry, { compress: false }); // book files are already compressed
+        for (const x of pictures) zip.addFile(x.file, x.entry, { compress: false });
         zip.end();
         await done;
 
@@ -279,7 +299,7 @@ export class BackupService {
         const unpack: ManifestFile[] = [];
         for (const f of wanted) {
           // Unpacked by an earlier restore: use that file instead of making "Book (2)".
-          const there = path.join(this.deps.booksDir, safeName(f.path));
+          const there = path.join(this.deps.booksDir, ...(f.pictures ? [folderName(f.path)] : []), safeName(f.path));
           const print = isFile(there) ? await fingerprintOf(there).catch(() => null) : null;
           if (print?.fingerprint === f.fingerprint) paths.set(f.path, there);
           else unpack.push(f);
@@ -293,11 +313,23 @@ export class BackupService {
           const targets = new Map<string, string>();
           const taken = new Set<string>();
           for (const f of unpack) {
+            if (f.pictures) {
+              // A web page gets its own folder, with its pictures where it expects them.
+              const home = freeName(this.deps.booksDir, folderName(f.path), taken);
+              unpacked.push(home);
+              targets.set(f.entry, path.join(home, safeName(f.path)));
+              for (const x of f.pictures) {
+                const to = path.join(home, ...x.rel.split("/").filter((s) => s && s !== "." && s !== "..").map(safeName));
+                fs.mkdirSync(path.dirname(to), { recursive: true });
+                targets.set(x.entry, to);
+              }
+              continue;
+            }
             const to = freeName(this.deps.booksDir, f.path, taken);
             targets.set(f.entry, to);
             unpacked.push(to);
           }
-          await extract(picked.file, targets, (d) => this.deps.onProgress?.(d, unpack.length));
+          await extract(picked.file, targets, (d) => this.deps.onProgress?.(d, targets.size));
           for (const f of unpack) {
             const to = targets.get(f.entry)!;
             if (!isFile(to) || (await fingerprintOf(to)).fingerprint !== f.fingerprint) throw new BackupError("A book inside this backup is damaged, so nothing was restored.");
@@ -332,7 +364,7 @@ export class BackupService {
         });
         return { ...report, bookFiles: unpack.length, missingFiles, restarting: false };
       } catch (err) {
-        for (const f of unpacked) fs.rmSync(f, { force: true });
+        for (const f of unpacked) fs.rmSync(f, { recursive: true, force: true });
         throw err;
       } finally {
         if (open) src.close();
@@ -401,6 +433,10 @@ export function applyPendingRestore(dataDir: string, checkpoint: (dbFile: string
 /** The file name of a path that may come from another operating system, safe to use on this one. */
 function safeName(from: string): string {
   return (from.split(/[\\/]/).pop() ?? "").replace(/[<>:"|?*\u0000-\u001f]/g, "_").replace(/^\.+/, "").slice(-180) || "book";
+}
+
+function folderName(from: string): string {
+  return safeName(from).replace(/\.[^.]+$/, "") || "book";
 }
 
 /** A name in `dir` that isn't taken. */

@@ -50,6 +50,8 @@ export interface FolderWatcherDeps {
   importer: Importer;
   onImported: (r: ImportResult) => void;
   settleMs?: number;
+  /** How soon to look again at a book that couldn't be moved because it was open. */
+  deferMs?: number;
 }
 
 export class FolderWatcher {
@@ -59,9 +61,11 @@ export class FolderWatcher {
   private readonly pending = new Map<string, { size: number; mtimeMs: number; waits: number }>();
   private retry: NodeJS.Timeout | null = null;
   private readonly settleMs: number;
+  private readonly deferMs: number;
 
   constructor(private readonly deps: FolderWatcherDeps) {
     this.settleMs = deps.settleMs ?? SETTLE_MS;
+    this.deferMs = deps.deferMs ?? 30_000;
   }
 
   // ── Settings ──
@@ -198,6 +202,8 @@ export class FolderWatcher {
     if (ready.length) {
       const r = await this.deps.importer.importFound(ready);
       if (r.added || r.moved) this.deps.onImported(r);
+      // A moved book that is open in a reader waits until it is closed.
+      if (r.existing && !waiting && !this.timers.has(folder)) this.schedule(folder, this.deferMs);
     }
     if (waiting && !this.timers.has(folder)) this.schedule(folder);
   }

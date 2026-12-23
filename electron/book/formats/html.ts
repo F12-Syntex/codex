@@ -13,19 +13,45 @@ function load(buf: Buffer) {
   return cheerio.load(decodeText(buf, declaredCharset(buf)));
 }
 
-/** A picture next to the page (same folder or below), as a data URI. "" for anything else. */
-function localImage(src: string, dir: string): string {
-  if (/^data:image\//i.test(src)) return src;
-  if (/^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith("//")) return "";
+const isBelow = (rel: string): boolean => !!rel && !rel.startsWith("..") && !path.isAbsolute(rel);
+
+/** A picture file next to the page (same folder or below). Null for anything else. */
+function localFile(src: string, dir: string): { file: string; rel: string } | null {
+  if (!src || /^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith("//")) return null;
   try {
     const root = fs.realpathSync(dir);
-    const file = fs.realpathSync(path.resolve(root, decodeURIComponent(src.split(/[?#]/)[0])));
-    const rel = path.relative(root, file);
-    if (!rel || rel.startsWith("..") || path.isAbsolute(rel) || fs.statSync(file).size > MAX_IMAGE_BYTES) return "";
-    return imageDataUri(fs.readFileSync(file));
+    const asked = path.resolve(root, decodeURIComponent(src.split(/[?#]/)[0]));
+    const file = fs.realpathSync(asked); // a link must not lead outside either
+    const rel = path.relative(root, asked);
+    if (!isBelow(rel) || !isBelow(path.relative(root, file))) return null;
+    const st = fs.statSync(file);
+    return st.isFile() && st.size <= MAX_IMAGE_BYTES ? { file, rel } : null;
+  } catch {
+    return null;
+  }
+}
+
+function localImage(src: string, dir: string): string {
+  if (/^data:image\//i.test(src)) return src;
+  const found = localFile(src, dir);
+  try {
+    return found ? imageDataUri(fs.readFileSync(found.file)) : "";
   } catch {
     return "";
   }
+}
+
+/** The pictures a page shows from its own folder, so a backup can keep them with it. */
+export function localPictures(buf: Buffer, dir: string): { file: string; rel: string }[] {
+  const $ = load(buf);
+  const out = new Map<string, { file: string; rel: string }>();
+  const add = (src: string | undefined) => {
+    const p = localFile(src ?? "", dir);
+    if (p && imageDataUri(fs.readFileSync(p.file))) out.set(p.rel, { file: p.file, rel: p.rel.split(path.sep).join("/") });
+  };
+  $("img").each((_, el) => add($(el).attr("src")));
+  add($('meta[name="og:image" i], meta[property="og:image" i]').first().attr("content"));
+  return [...out.values()];
 }
 
 function infoFrom($: cheerio.CheerioAPI, dir: string): RawBookInfo {

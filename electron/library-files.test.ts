@@ -16,6 +16,7 @@ import { applyPendingRestore, BackupError, BackupService, type BackupDeps } from
 import { dismissDuplicates, findDuplicates, mergeDuplicates, normalizeAuthor, normalizeTitle } from "./library/files/duplicates";
 import { Importer, moveMisfiledComics } from "./library/files/importer";
 import { FolderWatcher } from "./library/files/watcher";
+import { parseBookContent } from "./book-parser";
 import { dataTables, mergeDatabase, moveBookData } from "./library/files/book-data";
 
 let SQL: Awaited<ReturnType<typeof initSqlJs>>;
@@ -178,6 +179,24 @@ test("a watched folder brings in new files once they are complete", async () => 
   } finally { w.stop(); }
 });
 
+test("a book moved while it is open follows once the reader closes", async () => {
+  const l = lib(), dir = path.join(l.dir, "w");
+  const from = file(dir, "a.pdf", "the book");
+  let open = true;
+  const w = new FolderWatcher({ db: l.db, importer: importerFor(l, () => open), onImported: () => {}, settleMs: 40, deferMs: 80 });
+  try {
+    await importerFor(l).importPaths([from]);
+    w.addFolder(dir);
+    const to = path.join(dir, "b.pdf");
+    fs.renameSync(from, to);
+    await new Promise((r) => setTimeout(r, 400));
+    assert.deepEqual(items(l.db).map((i) => i.filePath), [from]);
+    open = false; // nothing changes on disk from here on
+    await until(() => items(l.db)[0].filePath === to);
+    assert.equal(items(l.db).length, 1);
+  } finally { w.stop(); }
+});
+
 test("the library folder of earlier versions becomes the first watched folder", () => {
   const l = lib();
   l.db.run("INSERT INTO settings VALUES ('libraryPath', '/old/books'), ('autoScan', 'false')");
@@ -304,6 +323,30 @@ test("restore on a new computer brings books, notes and place back", async () =>
   assert.equal((await s.restore("merge")).items, 2);
   assert.ok(items(now.db).some((i) => i.filePath === path.join(now.dir, "restored", "b.epub")));
   assert.ok(!fs.existsSync(path.join(now.dir, "restored", "b (2).epub")));
+});
+
+test("a web page is backed up with the pictures it shows", async () => {
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const old = lib();
+  const page = file(old.dir, "web/Tale.html", `<h1>Tale</h1><p>Once <img src="img/one%20a.png"> <img src="../private.png"> <img src="https://x.test/y.png"></p>`);
+  fs.mkdirSync(path.join(old.dir, "web/img"));
+  fs.writeFileSync(path.join(old.dir, "web/img/one a.png"), png);
+  fs.writeFileSync(path.join(old.dir, "private.png"), png);
+  await importerFor(old).importPaths([page]);
+  await backupFor(old).create(target(old), { includeBooks: true });
+  fs.rmSync(path.join(old.dir, "web"), { recursive: true });
+
+  const now = lib(), s = backupFor(now);
+  for (let i = 0; i < 2; i++) {
+    await s.pick(target(old));
+    await s.restore("merge");
+    now.db.run(i === 0 ? "DELETE FROM items" : "SELECT 1");
+  }
+  const home = path.join(now.dir, "restored");
+  assert.deepEqual(fs.readdirSync(home), ["Tale"], "restoring twice doesn't unpack twice, and nothing else was taken along");
+  const [item] = items(now.db);
+  assert.equal(item.filePath, path.join(home, "Tale", "Tale.html"));
+  assert.equal(parseBookContent(item.filePath, "HTML").chapters.flatMap((c) => c.htmlParagraphs).join("").match(/data:image\/png/g)?.length, 1);
 });
 
 test("merge never changes what is already here, and is safe to repeat", async () => {
