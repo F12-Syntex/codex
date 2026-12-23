@@ -88,6 +88,7 @@ export function useReadingPosition({
           anchorRef.current = { chapterId: p.chapterId, paraId: p.paraId, offset: Math.max(0, Number(p.offset) || 0), page };
         }
         onRestore(index, page);
+        setRestored(true); // in the same render as the page, before anything replaces the anchor
       })
       .catch(() => { /* corrupt data: start at the beginning */ })
       .finally(() => setRestored(true));
@@ -141,7 +142,7 @@ export function useReadingPosition({
         : next
     ));
   }, []);
-  const control = useMemo<PositionControl>(() => ({ anchorRef, resolve, onReflow, onPageInfo }), [resolve, onReflow, onPageInfo]);
+  const control = useMemo<PositionControl>(() => ({ anchorRef, restored, resolve, onReflow, onPageInfo }), [restored, resolve, onReflow, onPageInfo]);
 
   return { control, pageInfo: info && info.chapterId === chapterId ? info : null, restored, held, holdSaving, resumeSaving };
 }
