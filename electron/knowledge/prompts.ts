@@ -5,7 +5,7 @@
  */
 
 /** Bump when the ingest prompt or response handling changes (task version). */
-export const INGEST_PROMPT_VERSION = 1;
+export const INGEST_PROMPT_VERSION = 2;
 
 /** Per-chapter text budget before truncation. */
 export const CHAPTER_TEXT_BUDGET = 160_000;
@@ -78,14 +78,16 @@ Each detail entry needs a **relevance** score (1–5):
 - 2 = minor supporting detail
 - 1 = trivia, one-off mention
 
-**Do not repeat details that are already in the wiki.** If the Entity Index or roster shows a fact you've already extracted, skip it. Only add genuinely new information revealed in this chapter.
+**Do not repeat details that are already in the wiki.** Entities named in this chapter list what is already known after "known:". Skip those facts, however they are worded. Only add genuinely new information revealed in this chapter.
 
 ## Source Attribution
-Each detail entry must include a **source** field — a short verbatim quote (1-2 sentences, max ~150 chars) from the chapter text that directly supports the detail.
+Each detail entry must include a **source** field — a short verbatim quote (1-2 sentences, max ~150 chars) from the chapter text that directly supports the detail. Copy it character for character: it is checked against the book, and it links the detail to its paragraph.
 
 ## Superseding Old Information
 When new chapter information directly replaces or invalidates a previous fact (status change, location change, role change, title revoked, power lost), include a **supersede** array:
-- {"category": "status", "reason": "Character died in this chapter"}
+- {"category": "possession", "fact": "Carries her father's sword", "reason": "The sword was destroyed"}
+- **fact** is the one known fact that stopped being true, copied from "known:". Leave it out only when every fact in the category is out of date
+- When an entity's one-line description is no longer right, send a new **shortDescription** in its update. It must describe the entity as of the end of this chapter
 - Only supersede when genuinely contradicted — not just when adding more detail
 - Track entity status changes: active, deceased, destroyed, unknown, transformed, captured, missing
 
@@ -100,7 +102,9 @@ When new chapter information directly replaces or invalidates a previous fact (s
 - character: "blue", item: "amber", location: "emerald", event: "rose", concept: "violet"
 
 ## Detail Categories
-"personality", "ability", "backstory", "appearance", "speech_pattern", "motivation", "status", "role", "trait", "power", "skill", "title", "affiliation", "history", "geography", "function", "origin", "goal", "weakness", "strength", "possession", "family", "secret", "belief", "occupation"
+"personality", "ability", "backstory", "appearance", "speech_pattern", "motivation", "status", "role", "trait", "power", "skill", "title", "affiliation", "history", "geography", "function", "origin", "goal", "weakness", "strength", "possession", "family", "secret", "belief", "occupation", "gender", "age"
+
+For characters, record "gender" (content exactly "female", "male" or "nonbinary") and "age" (content exactly "child", "teen", "adult" or "elderly") once, when the text makes them clear.
 
 ## Relationships — Capture ALL types
 For every pair of entities that interact or have a connection, record it:
@@ -113,6 +117,19 @@ For every pair of entities that interact or have a connection, record it:
 - **Location**: resides-in, born-in, rules-over, origin, destination, imprisoned-in
 - **Narrative**: knows-secret-of, unaware-of, investigating, protecting, pursuing, fleeing-from
 - **Organizational**: member-of, leader-of, founded, allied-with, opposes
+
+Use the names above in lowercase with hyphens. The source is the entity you are writing about: for "Mara is Kai's mentor", put {"targetId": "kai", "relation": "mentor"} on Mara.
+
+When a relationship stops being true (allies turn on each other, a servant is dismissed), list it in the update's **endedRelationships** and add the new one to relationships.
+
+## Scenes
+Split the chapter into its scenes, in order: a new scene starts when the place, the time or the group of people changes. Most chapters have 1-6.
+- **starts_with**: the first 8-12 words of the scene, copied character for character from the text
+- **title**: 2-6 words naming the setting or situation as the scene opens. It is shown while the scene is being read, so it must not give away what happens
+- **location**: the place, using the wiki name when it is an entity. Leave it out when the text does not say
+- **time**: when it happens, in the text's own terms ("that night"). Leave it out when the text does not say
+- **mood**: one of calm, tension, action, mystery, romance, sorrow, joy, dread, wonder, humour
+- **summary**: 1 sentence on what happens
 
 ## Chapter Appearances (IMPORTANT)
 For EVERY existing entity that appears in or is mentioned in this chapter, include them in "updates" with at minimum their id. This tracks chapter appearances accurately.
@@ -148,8 +165,11 @@ Respond with ONLY valid JSON (no markdown fences). Use the batch format below �
       "chapter_summary": {
         "summary": "2-4 sentence plot summary",
         "mood": "tension|calm|action|mystery|revelation",
-        "key_events": ["event-slug-1"]
+        "key_events": ["Short phrase per key event"]
       },
+      "scenes": [
+        { "starts_with": "Verbatim opening words", "title": "Night watch on the wall", "location": "Silver Gate", "time": "midnight", "mood": "tension", "summary": "What happens" }
+      ],
       "arc_updates": [
         {
           "arc_id": "existing-arc-id",
@@ -193,12 +213,14 @@ Respond with ONLY valid JSON (no markdown fences). Use the batch format below �
         {
           "id": "existing-entity-slug",
           "newAliases": [{ "alias": "New Name", "type": "title", "relevance": 4 }],
+          "shortDescription": "Only when the old one is no longer right",
           "descriptionAppend": "",
           "significance": 3,
           "status": "active",
           "details": [{ "chapterIndex": 0, "content": "New info", "category": "category", "relevance": 3, "source": "Verbatim quote" }],
           "relationships": [{ "targetId": "other-slug", "relation": "type", "since": 0 }],
-          "supersede": [{ "category": "status", "reason": "Why" }]
+          "endedRelationships": [{ "targetId": "other-slug", "relation": "ally" }],
+          "supersede": [{ "category": "status", "fact": "Known fact that is no longer true", "reason": "Why" }]
         }
       ],
       "mc_stats": [

@@ -77,12 +77,12 @@ function defaultRuntime(ctx: AreaContext): ChapterRuntime | null {
   const knowledge: KnowledgePort = {
     chapterState(filePath, chapter) {
       if (!knowledgeService()) return "skipped";
-      const { getRun, KNOWLEDGE_TASK_VERSION } = require("../knowledge/ingest") as typeof import("../knowledge/ingest");
+      const { getRun, KNOWLEDGE_MIN_VERSION } = require("../knowledge/ingest") as typeof import("../knowledge/ingest");
       const run = getRun(ctx.db, filePath, chapter.id);
       if (!run) return "missing";
       if (run.status === "skipped") return "skipped";
       if (run.status !== "done") return "missing";
-      return Number(run.task_version) === KNOWLEDGE_TASK_VERSION ? "ready" : "stale";
+      return Number(run.task_version) >= KNOWLEDGE_MIN_VERSION ? "ready" : "stale";
     },
     ingest(filePath, chapterIndex, priority: Priority, group) {
       return ai.scheduler.submit({

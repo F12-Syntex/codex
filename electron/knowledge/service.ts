@@ -7,8 +7,8 @@
 import type { SqlDb } from "../db/sql";
 import type { AIEvent } from "../shared/ai/types";
 import type {
-  EntityIndexItem, EntitySnapshot, Frontier, KnowledgeContext, KnowledgeContextRequest, KnowledgeReader,
-  ReadingPosition, RecapStatus, SearchHit, WikiEdit, WikiSnapshot,
+  EntityIndexItem, EntityMentions, EntitySnapshot, Frontier, KnowledgeContext, KnowledgeContextRequest, KnowledgeReader,
+  ReadingPosition, RecapStatus, SceneRequest, SceneSnapshot, SearchHit, WikiEdit, WikiSnapshot,
 } from "../shared/knowledge/types";
 import { getContext } from "./context";
 import { applyEdits, undoEdit, type ApplyEditsOutcome } from "./edits";
@@ -17,6 +17,7 @@ import { getFrontier, markRecapSeen, recapStatus, recordPosition, type SpoilerMo
 import { clearChapterKnowledge } from "./ingest";
 import { adoptLegacyMerges, mergeLogAt } from "./legacy";
 import { buildWikiSnapshot, defaultLabel, getEntityAt, getEntityIndexAt, type ChapterLabeler } from "./read";
+import { SceneReader } from "./scene";
 import { ensureIndexed, isIndexed, searchBook, type BookSource } from "./search";
 import { clearWiki } from "./store";
 
@@ -48,6 +49,10 @@ export interface KnowledgeService extends KnowledgeReader {
   recapSeen(filePath: string, chapterIndex: number): void;
   /** Builds the index first when a book source is available. */
   searchAsync(filePath: string, query: string, frontier: Frontier, limit: number): Promise<SearchHit[]>;
+  /** What the visible page is about (`scene.ts`). Needs a book source. */
+  scene(filePath: string, req: SceneRequest): Promise<SceneSnapshot>;
+  /** Chapters ≤ frontier that name an entity. Needs a book source. */
+  mentions(filePath: string, entityId: string, frontier?: Frontier): Promise<EntityMentions>;
   /** Index the book in the background (no-op without a book source). */
   warmSearch(filePath: string): void;
 }
@@ -77,6 +82,8 @@ export function createKnowledgeService(opts: KnowledgeServiceOptions): Knowledge
     ensureIndexed(db, filePath, opts.books).catch((err) => console.warn("[knowledge] indexing failed", err));
   };
 
+  const scenes = new SceneReader(db, opts.books);
+
   const svc: KnowledgeService = {
     db,
     resolveFrontier,
@@ -102,6 +109,8 @@ export function createKnowledgeService(opts: KnowledgeServiceOptions): Knowledge
       return searchBook(db, filePath, query, frontier, limit);
     },
     warmSearch,
+    scene: (filePath, req) => scenes.scene(filePath, req, resolveFrontier(filePath, req.frontier)),
+    mentions: (filePath, entityId, frontier) => scenes.mentions(filePath, entityId, resolveFrontier(filePath, frontier)),
     recordPosition(filePath, pos) {
       const r = recordPosition(db, filePath, pos, now());
       if (r.changed) emit(frontierEvent(filePath, r.frontier));

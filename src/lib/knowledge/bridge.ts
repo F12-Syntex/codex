@@ -8,7 +8,7 @@ import type { JobResult } from "@shared/ai/types";
 import { Priority } from "@shared/ai/types";
 import type {
   EntityLookupInput, EntityLookupOutput, Frontier, KnowledgeContextRequest, ReadingPosition, RecapInput, RecapOutput,
-  WikiEdit,
+  SceneRequest, WikiEdit,
 } from "@shared/knowledge/types";
 import { rpc } from "@/lib/ai/rpc";
 
@@ -32,6 +32,10 @@ export const knowledge = {
   recapStatus: (filePath: string) => rpc("knowledge:recapStatus", filePath),
   /** The recap up to `chapterIndex` was shown or dismissed. */
   recapSeen: (filePath: string, chapterIndex: number) => rpc("knowledge:recapSeen", filePath, chapterIndex),
+  /** Who, where and what is on the visible page (spoiler-gated, no AI call). */
+  scene: (filePath: string, req: SceneRequest) => rpc("knowledge:scene", filePath, req),
+  /** The chapters that name an entity, up to the frontier. */
+  mentions: (filePath: string, entityId: string, frontier?: Frontier) => rpc("knowledge:mentions", filePath, entityId, frontier),
 
   /** F1: generate the recap (task `book.recap`, Interactive). Cached in main per frontier. */
   recap: async (input: RecapInput, group?: string): Promise<JobResult<RecapOutput>> => {

@@ -14,17 +14,15 @@ import type {
   WikiArcItem, WikiEntryListItem, WikiEntryType, WikiRelationshipItem, WikiSnapshot,
 } from "../shared/knowledge/types";
 import { maxChapterSql } from "./frontier";
-import { getMCEntityId, getWikiMeta, tableExists, validateType, type EntryVersionRow, type WikiEntryRow } from "./store";
+import type { KnownName } from "./mentions";
+import {
+  aliasHasFirstChapter, getMCEntityId, getWikiMeta, parseKeyEvents, SYMMETRIC_RELATIONS, tableExists, validateType,
+  type EntryVersionRow, type WikiEntryRow,
+} from "./store";
 
 export type ChapterLabeler = (chapterIndex: number) => string;
 /** Until WS-C's `classify.ts` labels are wired in: 1-based spine numbers. */
 export const defaultLabel: ChapterLabeler = (i) => String(i + 1);
-
-/** Relations that read the same from either end (shown on both entities). */
-const SYMMETRIC = new Set([
-  "friend", "ally", "rival", "enemy", "acquaintance", "colleague", "partner", "sibling", "spouse", "relative",
-  "lover", "romantic-interest", "ex-partner", "betrothed", "allied-with", "at-war-with", "opposes",
-]);
 
 export interface VersionView {
   shortDescription: string;
@@ -33,16 +31,19 @@ export interface VersionView {
 }
 
 /** Latest version ≤ frontier per entry (entries without any versions are absent from the map). */
-export function versionsAt(db: SqlDb, filePath: string, f: Frontier): { at: Map<string, VersionView>; versioned: Set<string> } {
+export function versionsAt(db: SqlDb, filePath: string, f: Frontier, ids?: readonly string[]): { at: Map<string, VersionView>; versioned: Set<string> } {
   const at = new Map<string, VersionView>();
   const versioned = new Set<string>();
   if (!tableExists(db, "wiki_entry_versions")) return { at, versioned };
-  for (const r of db.all<{ entry_id: string }>("SELECT DISTINCT entry_id FROM wiki_entry_versions WHERE file_path = ?", [filePath])) {
+  const only = ids ? ` AND entry_id IN (${ids.map(() => "?").join(",")})` : "";
+  for (const r of db.all<{ entry_id: string }>(`SELECT DISTINCT entry_id FROM wiki_entry_versions WHERE file_path = ?${only}`, [filePath, ...(ids ?? [])])) {
     versioned.add(r.entry_id);
   }
+  // With MAX(), SQLite takes the other columns from the row holding the maximum: one row per entry.
   const rows = db.all<EntryVersionRow>(
-    "SELECT * FROM wiki_entry_versions WHERE file_path = ? AND chapter_index <= ? ORDER BY entry_id, chapter_index",
-    [filePath, maxChapterSql(f)],
+    `SELECT entry_id, MAX(chapter_index) AS chapter_index, short_description, status, significance
+     FROM wiki_entry_versions WHERE file_path = ?${only} AND chapter_index <= ? GROUP BY entry_id`,
+    [filePath, ...(ids ?? []), maxChapterSql(f)],
   );
   for (const r of rows) at.set(r.entry_id, { shortDescription: r.short_description, status: r.status, significance: r.significance });
   return { at, versioned };
@@ -63,25 +64,30 @@ export function visibleEntries(db: SqlDb, filePath: string, f: Frontier): WikiEn
   );
 }
 
-function aliasRows(db: SqlDb, filePath: string, f: Frontier, minRelevance: number, entryId?: string): { entry_id: string; alias: string; relevance: number }[] {
+function aliasRows(db: SqlDb, filePath: string, f: Frontier, minRelevance: number, ids?: readonly string[]): { entry_id: string; alias: string; relevance: number }[] {
   const hasFirst = aliasHasFirstChapter(db);
   const firstExpr = hasFirst ? "COALESCE(a.first_chapter, e.first_appearance)" : "e.first_appearance";
   return db.all<{ entry_id: string; alias: string; relevance: number }>(
     `SELECT a.entry_id, a.alias, a.relevance FROM wiki_aliases a
      JOIN wiki_entries e ON e.file_path = a.file_path AND e.id = a.entry_id
-     WHERE a.file_path = ? AND a.relevance >= ? AND ${firstExpr} <= ? ${entryId ? "AND a.entry_id = ?" : ""}
+     WHERE a.file_path = ? AND a.relevance >= ? AND ${firstExpr} <= ? ${ids ? `AND a.entry_id IN (${ids.map(() => "?").join(",")})` : ""}
      ORDER BY a.relevance DESC, a.alias ASC`,
-    entryId ? [filePath, minRelevance, maxChapterSql(f), entryId] : [filePath, minRelevance, maxChapterSql(f)],
+    [filePath, minRelevance, maxChapterSql(f), ...(ids ?? [])],
   );
 }
 
-const aliasColCache = new WeakMap<SqlDb, boolean>();
-function aliasHasFirstChapter(db: SqlDb): boolean {
-  const hit = aliasColCache.get(db);
-  if (hit) return true;
-  const has = db.all<{ name: string }>("PRAGMA table_info(wiki_aliases)").some((c) => c.name === "first_chapter");
-  if (has) aliasColCache.set(db, true);
-  return has;
+/** Every name in the book with the chapter it became known in (for `NameMatcher`). */
+export function bookNames(db: SqlDb, filePath: string): KnownName[] {
+  const names = db
+    .all<{ id: string; name: string; first_appearance: number }>("SELECT id, name, first_appearance FROM wiki_entries WHERE file_path = ? AND trim(name) != ''", [filePath])
+    .map((e): KnownName => ({ entryId: e.id, name: e.name, since: Number(e.first_appearance), primary: true, relevance: 5 }));
+  for (const a of db.all<{ entry_id: string; alias: string; relevance: number; since: number }>(
+    `SELECT a.entry_id, a.alias, a.relevance, MAX(COALESCE(a.first_chapter, e.first_appearance), e.first_appearance) AS since
+     FROM wiki_aliases a JOIN wiki_entries e ON e.file_path = a.file_path AND e.id = a.entry_id
+     WHERE a.file_path = ? AND a.relevance >= 3`,
+    [filePath],
+  )) names.push({ entryId: a.entry_id, name: a.alias, since: Number(a.since), primary: false, relevance: Number(a.relevance) });
+  return names;
 }
 
 /** Highlight index (`knowledge:entityIndex`): aliases with relevance ≥ 3 and first_chapter ≤ frontier. */
@@ -102,11 +108,12 @@ export function getEntityIndexAt(db: SqlDb, filePath: string, f: Frontier): Enti
   }));
 }
 
-function lastSeenMap(db: SqlDb, filePath: string, f: Frontier): Map<string, { last: number; count: number }> {
+function lastSeenMap(db: SqlDb, filePath: string, f: Frontier, ids?: readonly string[]): Map<string, { last: number; count: number }> {
   const m = new Map<string, { last: number; count: number }>();
   for (const r of db.all<{ entry_id: string; last: number; count: number }>(
-    "SELECT entry_id, MAX(chapter_index) AS last, COUNT(*) AS count FROM wiki_appearances WHERE file_path = ? AND chapter_index <= ? GROUP BY entry_id",
-    [filePath, maxChapterSql(f)],
+    `SELECT entry_id, MAX(chapter_index) AS last, COUNT(*) AS count FROM wiki_appearances
+     WHERE file_path = ? AND chapter_index <= ? ${ids ? `AND entry_id IN (${ids.map(() => "?").join(",")})` : ""} GROUP BY entry_id`,
+    [filePath, maxChapterSql(f), ...(ids ?? [])],
   )) m.set(r.entry_id, { last: Number(r.last), count: Number(r.count) });
   return m;
 }
@@ -118,21 +125,30 @@ export function getEntityAt(db: SqlDb, filePath: string, id: string, f: Frontier
   if (!e || e.first_appearance > max) return null;
   const snap = snapshotsFor(db, filePath, [e], f)[0];
   if (!snap) return null;
-  // Article extras (Phase 2b). The long description accumulates over chapters and is not
-  // versioned: show it only when nothing about the entry happens after the frontier.
+  // Article extras (Phase 2b). The long description accumulates over chapters. The row holds all
+  // of it, so it is used only when nothing about the entry happens after the frontier; before
+  // that, the parts recorded per chapter are joined.
   const last = db.get<{ last: number | null }>(
     `SELECT MAX(ch) AS last FROM (
        SELECT MAX(chapter_index) AS ch FROM wiki_appearances WHERE file_path = ? AND entry_id = ?
        UNION ALL SELECT MAX(chapter_index) FROM wiki_details WHERE file_path = ? AND entry_id = ?
        UNION ALL SELECT MAX(since_chapter) FROM wiki_relationships WHERE file_path = ? AND (source_id = ? OR target_id = ?)
+       UNION ALL SELECT MAX(revealed_chapter) FROM wiki_entry_notes WHERE file_path = ? AND entry_id = ?
      )`,
-    [filePath, id, filePath, id, filePath, id, id],
+    [filePath, id, filePath, id, filePath, id, id, filePath, id],
   )?.last;
   const versionMax = tableExists(db, "wiki_entry_versions")
     ? db.get<{ last: number | null }>("SELECT MAX(chapter_index) AS last FROM wiki_entry_versions WHERE file_path = ? AND entry_id = ?", [filePath, id])?.last
     : null;
   const touched = Math.max(e.first_appearance, Number(last ?? -1), Number(versionMax ?? -1));
   if (e.description && (f.mode === "off" || touched <= max)) snap.description = e.description;
+  else {
+    const parts = db.all<{ text: string }>(
+      "SELECT text FROM wiki_entry_notes WHERE file_path = ? AND entry_id = ? AND COALESCE(revealed_chapter, chapter_index) <= ? ORDER BY chapter_index, id",
+      [filePath, id, max],
+    );
+    if (parts.length) snap.description = parts.map((p) => p.text).join("\n\n");
+  }
   snap.aliasDetails = aliasDetailRows(db, filePath, f, id).filter((a) => a.alias.toLowerCase() !== e.name.toLowerCase());
   snap.appearances = db
     .all<{ chapter_index: number }>(
@@ -161,16 +177,17 @@ function aliasDetailRows(db: SqlDb, filePath: string, f: Frontier, entryId: stri
 export function snapshotsFor(db: SqlDb, filePath: string, entries: WikiEntryRow[], f: Frontier): EntitySnapshot[] {
   if (entries.length === 0) return [];
   const max = maxChapterSql(f);
-  const versions = versionsAt(db, filePath, f);
-  const seen = lastSeenMap(db, filePath, f);
   const ids = new Set(entries.map((e) => e.id));
   // Large sets: scan the book instead of binding thousands of parameters (sql.js caps at 999).
   const many = ids.size > 300;
   const idList = many ? [] : [...ids];
+  const only = many ? undefined : idList;
+  const versions = versionsAt(db, filePath, f, only);
+  const seen = lastSeenMap(db, filePath, f, only);
   const inIds = (col: string) => (many ? "1 = 1" : `${col} IN (${idList.map(() => "?").join(",")})`);
 
   const aliases = new Map<string, string[]>();
-  for (const a of aliasRows(db, filePath, f, 2)) {
+  for (const a of aliasRows(db, filePath, f, 2, only)) {
     if (!ids.has(a.entry_id)) continue;
     const list = aliases.get(a.entry_id) ?? [];
     list.push(a.alias);
@@ -178,8 +195,8 @@ export function snapshotsFor(db: SqlDb, filePath: string, entries: WikiEntryRow[
   }
 
   const details = new Map<string, EntityDetail[]>();
-  for (const d of db.all<{ entry_id: string; chapter_index: number; category: string; content: string; source_text: string | null; is_superseded: number; superseded_chapter: number | null; relevance: number | null }>(
-    `SELECT entry_id, chapter_index, category, content, source_text, is_superseded, superseded_chapter, relevance FROM wiki_details
+  for (const d of db.all<{ entry_id: string; chapter_index: number; category: string; content: string; source_text: string | null; is_superseded: number; superseded_chapter: number | null; relevance: number | null; para_id: string | null; source_ok: number | null }>(
+    `SELECT entry_id, chapter_index, category, content, source_text, is_superseded, superseded_chapter, relevance, para_id, source_ok FROM wiki_details
      WHERE file_path = ? AND chapter_index <= ? AND ${inIds("entry_id")}
      ORDER BY chapter_index ASC, relevance DESC, id ASC`,
     [filePath, max, ...idList],
@@ -188,7 +205,8 @@ export function snapshotsFor(db: SqlDb, filePath: string, entries: WikiEntryRow[
     const list = details.get(d.entry_id) ?? [];
     const superseded = d.is_superseded === 1 && d.superseded_chapter != null && d.superseded_chapter <= max;
     const item: EntityDetail = { chapter: d.chapter_index, category: d.category, content: d.content, superseded };
-    if (d.source_text) item.source = d.source_text;
+    if (d.source_text && d.source_ok !== 0) item.source = d.source_text; // never quote what the book does not say
+    if (d.para_id) item.paraId = d.para_id;
     if (d.relevance != null) item.relevance = Number(d.relevance);
     list.push(item);
     details.set(d.entry_id, list);
@@ -216,7 +234,7 @@ export function snapshotsFor(db: SqlDb, filePath: string, entries: WikiEntryRow[
       rels.set(from, list);
     };
     push(r.source_id, r.target_id);
-    if (SYMMETRIC.has(r.relation.toLowerCase())) push(r.target_id, r.source_id);
+    if (SYMMETRIC_RELATIONS.has(r.relation.toLowerCase())) push(r.target_id, r.source_id);
   }
 
   return entries.map((e) => {
@@ -260,7 +278,7 @@ export function summariesAt(
         chapter: s.chapter_index,
         label: labelOf(s.chapter_index),
         summary: s.summary,
-        keyEvents: (s.key_events ?? "").split(",").map((k) => k.trim()).filter(Boolean),
+        keyEvents: parseKeyEvents(s.key_events),
       };
       if (s.mood) item.mood = s.mood;
       return item;
@@ -283,15 +301,14 @@ export function arcsAt(db: SqlDb, filePath: string, f: Frontier): WikiArcItem[] 
     list.push({ chapter: b.chapter_index, type: b.beat_type, description: b.description });
     beats.set(b.arc_id, list);
   }
+  const statuses = arcStatusesAt(db, filePath, max);
   return arcs.map((a) => {
     const ended = a.end_chapter != null && a.end_chapter <= max;
     const arcBeats = beats.get(a.id) ?? [];
-    // Status as of the frontier: an arc that ends later is still unfolding; if its latest
-    // visible beat is a climax, say so.
-    // Arc status is not versioned: when it ended after the frontier, infer it from the latest
-    // visible beat instead of revealing the ending.
-    let status = a.status;
-    if (!ended && (status === "resolved" || status === "abandoned")) {
+    // Status as of the frontier. Without a recorded one (arcs from before v2), infer it from the
+    // latest visible beat rather than reveal what comes later.
+    let status = statuses.at.get(a.id) ?? a.status;
+    if (!statuses.at.has(a.id) && !ended && (statuses.tracked.has(a.id) || status === "resolved" || status === "abandoned")) {
       const last = arcBeats[arcBeats.length - 1]?.type;
       status = last === "setup" ? "setup" : last === "climax" ? "climax" : "active";
     }
@@ -306,6 +323,20 @@ export function arcsAt(db: SqlDb, filePath: string, f: Frontier): WikiArcItem[] 
       beats: arcBeats,
     };
   });
+}
+
+/** Latest recorded status ≤ `max` per arc, and which arcs have any record. */
+function arcStatusesAt(db: SqlDb, filePath: string, max: number): { at: Map<string, string>; tracked: Set<string> } {
+  const at = new Map<string, string>();
+  const tracked = new Set<string>();
+  for (const r of db.all<{ arc_id: string; chapter_index: number; status: string }>(
+    "SELECT arc_id, chapter_index, status FROM wiki_arc_status WHERE file_path = ? ORDER BY arc_id, chapter_index",
+    [filePath],
+  )) {
+    tracked.add(r.arc_id);
+    if (r.chapter_index <= max) at.set(r.arc_id, r.status);
+  }
+  return { at, tracked };
 }
 
 export function arcItems(arcs: WikiArcItem[]): ArcItem[] {
@@ -323,11 +354,18 @@ export function mcAt(db: SqlDb, filePath: string, f: Frontier): WikiSnapshot["mc
   const entry = db.get<{ first_appearance: number }>("SELECT first_appearance FROM wiki_entries WHERE file_path = ? AND id = ?", [filePath, entityId]);
   const max = maxChapterSql(f);
   if (!entry || entry.first_appearance > max) return undefined;
-  // Stats are not versioned: a stat last updated after the frontier is hidden entirely.
+  // Each stat as it stood at the frontier. One without a history (from before v2) is hidden when
+  // it was last updated after the frontier.
   const stats = db
     .all<{ display_name: string; value: string | null; category: string; is_active: number; last_chapter: number }>(
-      "SELECT display_name, value, category, is_active, last_chapter FROM wiki_mc_stats WHERE file_path = ? AND last_chapter <= ? ORDER BY category, display_name",
-      [filePath, max],
+      `SELECT display_name, value, category, is_active, MAX(chapter_index) AS last_chapter FROM wiki_mc_stat_history
+         WHERE file_path = ? AND chapter_index <= ? GROUP BY stat_key
+       UNION ALL
+       SELECT display_name, value, category, is_active, last_chapter FROM wiki_mc_stats s
+         WHERE file_path = ? AND last_chapter <= ?
+           AND NOT EXISTS (SELECT 1 FROM wiki_mc_stat_history h WHERE h.file_path = s.file_path AND h.stat_key = s.stat_key)
+       ORDER BY category, display_name`,
+      [filePath, max, filePath, max],
     )
     .map((s) => ({ name: s.display_name, value: s.value, category: s.category, active: s.is_active === 1, chapter: s.last_chapter }));
   return { entityId, stats };

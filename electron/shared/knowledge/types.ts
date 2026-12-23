@@ -60,6 +60,8 @@ export interface EntityDetail {
   superseded: boolean;
   /** Additive (Phase 2b): 1–5 importance from ingestion (the wiki archives < 2). */
   relevance?: number;
+  /** Additive (v2): the paragraph of `chapter` that supports it, when the quote was located. */
+  paraId?: ParaId;
 }
 
 export interface EntityRelationship {
@@ -86,8 +88,8 @@ export interface EntitySnapshot {
   details: EntityDetail[];
   relationships: EntityRelationship[];
   // Additive (Phase 2b) — filled by `knowledge:entity` only (the wiki article page):
-  /** Long description. It is not versioned, so it is only included when nothing about the entry
-   *  happens after the frontier (or the frontier is "off"). */
+  /** Long description, up to the frontier. Parts written before v2 have no chapter, so they are
+   *  only included when nothing about the entry happens after the frontier. */
   description?: string;
   /** Aliases (≤ frontier) with their kind and 1–5 relevance; `aliases` keeps the plain names. */
   aliasDetails?: { alias: string; type: string; relevance: number }[];
@@ -351,4 +353,80 @@ export interface KnowledgeIngestOutput {
   status: "done" | "skipped" | "unchanged";
   createdEntries: number;
   updatedEntries: number;
+}
+
+// ── Additive (v2): what is on the page (`knowledge:scene`) ───────────────────
+
+/** `knowledge:scene` request. Cheap enough for every page turn: no AI call. */
+export interface SceneRequest {
+  chapterIndex: number;
+  /** First visible paragraph. Default: the start of the chapter. */
+  paraId?: ParaId;
+  /** Last visible paragraph. Default: `paraId`. */
+  endParaId?: ParaId;
+  /** Default: the book's current frontier. */
+  frontier?: Frontier;
+}
+
+/** The scene the visible page belongs to (chapters analysed since v2). */
+export interface SceneInfo {
+  /** 0-based position in the chapter. */
+  index: number;
+  title: string;
+  location?: string;
+  /** Set when the location is a wiki entry. */
+  locationId?: string;
+  /** When it happens, as the text puts it ("the next morning"). */
+  time?: string;
+  mood?: string;
+  startParaId: ParaId;
+  /** Only once the reader has moved past the scene. */
+  summary?: string;
+}
+
+/** An entity named in the chapter so far, as known to the reader at this point. */
+export interface SceneEntity {
+  id: string;
+  name: string;
+  type: WikiEntryType;
+  color: string;
+  /** "" while `isNew`: it was written with knowledge of the whole chapter. */
+  shortDescription: string;
+  status: string;
+  significance: number;
+  aliases: string[];
+  /** Named in the visible range. */
+  onPage: boolean;
+  /** Mentions in this chapter up to the last visible paragraph. */
+  mentions: number;
+  lastParaId: ParaId;
+  /** Not known at the frontier: the reader is meeting it in this chapter. */
+  isNew: boolean;
+  /** The last chapter before this one it appeared in. */
+  previousChapter: number | null;
+  /** Up to 3 current facts, most important first. */
+  facts: EntityDetail[];
+}
+
+export interface SceneSnapshot {
+  filePath: string;
+  chapterIndex: number;
+  /** The frontier applied (what came before this page). */
+  frontier: Frontier;
+  /** Whether this chapter has been analysed. Earlier knowledge is used either way. */
+  hasKnowledge: boolean;
+  scene?: SceneInfo;
+  /** On-page entities first, then the rest of the chapter so far. */
+  present: SceneEntity[];
+  /** Current relationships between entities in `present`. */
+  relationships: { sourceId: string; targetId: string; relation: string; since: number }[];
+  /** Open story arcs that involve entities in `present`. */
+  arcs: ArcItem[];
+  mc?: { entityId: string; stats: MCStat[] };
+}
+
+/** `knowledge:mentions`: where an entity is named, ≤ frontier. */
+export interface EntityMentions {
+  total: number;
+  chapters: { chapter: number; count: number; firstParaId: ParaId }[];
 }
