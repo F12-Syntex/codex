@@ -230,6 +230,39 @@ test("merge: aliases keep their strength and chapter, notes follow, and undo res
   db.close();
 });
 
+test("history: analysing an earlier chapter keeps a newer stat from before stats had a history", async () => {
+  const db = await openDb();
+  store.upsertWikiMeta(db, FP, "Old Book");
+  store.upsertMCStat(db, FP, { key: "gold", category: "currency", name: "Gold", value: "50", isActive: true, chapter: 10 });
+  const { svc } = await build(db, [0]);
+  assert.deepEqual([at(0), at(10), OFF].map((f) => svc.wiki(FP, f).mc!.stats[0].value), ["5", "50", "50"]);
+  clearChapterKnowledge(db, FP, 0);
+  assert.equal(store.getMCStats(db, FP)[0].value, "50");
+  db.close();
+});
+
+test("merge: a secret identity's description stays hidden until the chapter that reveals it", async () => {
+  const db = await openDb();
+  const { svc, ingest } = await build(db, [0, 1]);
+  const before = dump(db);
+  const original = replies[2];
+  replies[2] = { ...(original as object), entity_merges: [{ source_id: "teodor", target_id: "joss" }] };
+  try {
+    await ingest(2);
+  } finally {
+    replies[2] = original;
+  }
+  assert.equal(store.getWikiEntry(db, FP, "teodor"), null);
+  const text = (f: Frontier) => svc.getEntity(FP, "joss", f)!.description!;
+  assert.doesNotMatch(text(at(1)), /Grey Fox/);
+  assert.match(text(at(2)), /Grey Fox/);
+  // Clearing the chapter that revealed it gives the other entry its description back.
+  clearChapterKnowledge(db, FP, 2);
+  assert.equal(dump(db), before);
+  assert.equal(svc.getEntity(FP, "teodor", at(1))!.description, "The Grey Fox.");
+  db.close();
+});
+
 // ── Existing data ───────────────────────────────────────────────────────────
 
 test("migration: an existing wiki keeps every row, is not analysed again, and gains page reads", async () => {

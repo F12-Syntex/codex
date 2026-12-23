@@ -133,8 +133,9 @@ export function getEntityAt(db: SqlDb, filePath: string, id: string, f: Frontier
        SELECT MAX(chapter_index) AS ch FROM wiki_appearances WHERE file_path = ? AND entry_id = ?
        UNION ALL SELECT MAX(chapter_index) FROM wiki_details WHERE file_path = ? AND entry_id = ?
        UNION ALL SELECT MAX(since_chapter) FROM wiki_relationships WHERE file_path = ? AND (source_id = ? OR target_id = ?)
+       UNION ALL SELECT MAX(revealed_chapter) FROM wiki_entry_notes WHERE file_path = ? AND entry_id = ?
      )`,
-    [filePath, id, filePath, id, filePath, id, id],
+    [filePath, id, filePath, id, filePath, id, id, filePath, id],
   )?.last;
   const versionMax = tableExists(db, "wiki_entry_versions")
     ? db.get<{ last: number | null }>("SELECT MAX(chapter_index) AS last FROM wiki_entry_versions WHERE file_path = ? AND entry_id = ?", [filePath, id])?.last
@@ -143,7 +144,7 @@ export function getEntityAt(db: SqlDb, filePath: string, id: string, f: Frontier
   if (e.description && (f.mode === "off" || touched <= max)) snap.description = e.description;
   else {
     const parts = db.all<{ text: string }>(
-      "SELECT text FROM wiki_entry_notes WHERE file_path = ? AND entry_id = ? AND chapter_index <= ? ORDER BY chapter_index, id",
+      "SELECT text FROM wiki_entry_notes WHERE file_path = ? AND entry_id = ? AND COALESCE(revealed_chapter, chapter_index) <= ? ORDER BY chapter_index, id",
       [filePath, id, max],
     );
     if (parts.length) snap.description = parts.map((p) => p.text).join("\n\n");

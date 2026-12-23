@@ -492,8 +492,9 @@ export function applyChapterData(db: SqlDb, input: ApplyChapterInput): ApplyChap
     if (!stat || !stat.key || !stat.category || !stat.name) continue;
     const current = db.get<MCStatRow>("SELECT * FROM wiki_mc_stats WHERE file_path = ? AND stat_key = ?", [filePath, stat.key]) ?? null;
     if (!L.mcStats.some((m) => m.key === stat.key)) L.mcStats.push({ key: stat.key, before: current });
-    // Data from before stats had a history: keep the value it held until now.
-    if (current && current.last_chapter < ch) writeStatHistory(db, filePath, current, true);
+    // Data from before stats had a history: keep the value it holds, whether this chapter comes
+    // after it or before it.
+    if (current && current.last_chapter !== ch) writeStatHistory(db, filePath, current, true);
     const next: MCStatRow = {
       id: 0, file_path: filePath, stat_key: stat.key, category: stat.category, display_name: stat.name,
       value: stat.value == null ? null : String(stat.value), is_active: stat.is_active === false ? 0 : 1, last_chapter: ch,

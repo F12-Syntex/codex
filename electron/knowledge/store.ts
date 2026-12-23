@@ -231,7 +231,7 @@ export function mergeWikiEntries(db: SqlDb, filePath: string, sourceId: string, 
       : [];
     const aliasRows = db.all<MergeAliasRow>("SELECT * FROM wiki_aliases WHERE file_path = ? AND entry_id = ?", [filePath, sourceId]);
     const hasNotes = tableExists(db, "wiki_entry_notes");
-    const notes = hasNotes ? db.all("SELECT id FROM wiki_entry_notes WHERE file_path = ? AND entry_id = ?", [filePath, sourceId]).map((r) => r.id) : [];
+    const notes = hasNotes ? db.all("SELECT id, revealed_chapter FROM wiki_entry_notes WHERE file_path = ? AND entry_id = ?", [filePath, sourceId]) : [];
     const targetBefore = { description: target.description, significance: target.significance, first_appearance: target.first_appearance };
     const targetAliases = db.all<{ alias: string }>("SELECT alias FROM wiki_aliases WHERE file_path = ? AND entry_id = ?", [filePath, targetId]).map((r) => r.alias);
     const targetArcs = db.all<{ arc_id: string }>("SELECT arc_id FROM wiki_arc_entities WHERE file_path = ? AND entry_id = ?", [filePath, targetId]).map((r) => r.arc_id);
@@ -264,7 +264,12 @@ export function mergeWikiEntries(db: SqlDb, filePath: string, sourceId: string, 
     for (const a of aliasRows) {
       insertAlias(db, filePath, targetId, { ...a, first_chapter: Math.max(a.first_chapter ?? source.first_appearance, revealedAt) });
     }
-    if (hasNotes) db.run("UPDATE wiki_entry_notes SET entry_id = ? WHERE file_path = ? AND entry_id = ?", [targetId, filePath, sourceId]);
+    if (hasNotes) {
+      if (revealedAt > 0) {
+        db.run("UPDATE wiki_entry_notes SET revealed_chapter = ? WHERE file_path = ? AND entry_id = ? AND COALESCE(revealed_chapter, chapter_index) < ?", [revealedAt, filePath, sourceId, revealedAt]);
+      }
+      db.run("UPDATE wiki_entry_notes SET entry_id = ? WHERE file_path = ? AND entry_id = ?", [targetId, filePath, sourceId]);
+    }
 
     // Move details
     db.run("UPDATE wiki_details SET entry_id = ? WHERE file_path = ? AND entry_id = ?", [targetId, filePath, sourceId]);
@@ -338,7 +343,8 @@ export function unmergeWikiEntries(db: SqlDb, filePath: string, mergeLogId: numb
       versions?: { chapter_index: number; short_description: string; status: string; significance: number }[];
       targetBefore?: { description: string; significance: number; first_appearance: number };
       aliasRows?: MergeAliasRow[];
-      notes?: number[];
+      /** Plain ids in merges logged before knowledge v5. */
+      notes?: (number | { id: number; revealed_chapter: number | null })[];
       targetAliases?: string[];
       targetArcs?: string[];
       targetAppearances?: number[];
@@ -355,7 +361,10 @@ export function unmergeWikiEntries(db: SqlDb, filePath: string, mergeLogId: numb
     for (const a of snapshot.aliasRows ?? snapshot.aliases.map((alias) => ({ alias, first_chapter: e.first_appearance }))) {
       insertAlias(db, filePath, e.id, a);
     }
-    for (const id of snapshot.notes ?? []) db.run("UPDATE wiki_entry_notes SET entry_id = ? WHERE id = ? AND file_path = ?", [e.id, id, filePath]);
+    for (const n of snapshot.notes ?? []) {
+      const note = typeof n === "number" ? { id: n, revealed_chapter: null } : n;
+      db.run("UPDATE wiki_entry_notes SET entry_id = ?, revealed_chapter = ? WHERE id = ? AND file_path = ?", [e.id, note.revealed_chapter, note.id, filePath]);
+    }
 
     // Re-add details (they were moved, so move them back)
     for (const d of snapshot.details) {
