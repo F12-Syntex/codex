@@ -153,6 +153,43 @@ test("library: all words first, then some of them; phrases and prefixes", async 
   }
 });
 
+test("library: finds words in Korean, Russian, Greek, Japanese and accented Latin", async () => {
+  for (const [name, db] of await backends()) {
+    addItem(db, "/w.epub", "finished");
+    const h = harness(db);
+    h.files["/w.epub"] = [makeSourceChapter(0, ["그는 한국 사람이다.", "Мой чай остыл.", "Ο άνθρωπος έφυγε.", "彼は学校がある町に住む。", "Señor Núñez left."])];
+    await h.svc.sync();
+    for (const [query, hit] of [["한국", "한국"], ["чай ", "чай"], ["άνθρωπος ", "άνθρωπος"], ["学校が", "学校が"], ["Núñez ", "Núñez"], ["Nu\u0301n\u0303ez ", "Núñez"]]) {
+      if (name === "like" && /n/i.test(query)) continue; // LIKE doesn't fold accents
+      const r = (await h.svc.search({ query }))!;
+      assert.equal(r.total, 1, `${name} ${query}`);
+      assert.equal(r.books[0].hits[0].snippet.find((p) => p.hit)?.text, hit, `${name} ${query}`);
+    }
+    db.close();
+  }
+});
+
+test("index: files are checked again after a while, though the library list is the same", async () => {
+  const [[, db]] = await backends();
+  addItem(db, "/a.epub", "finished");
+  const h = harness(db);
+  await h.svc.sync();
+  h.sig["/a.epub"] = 2;
+  h.files["/a.epub"] = [makeSourceChapter(0, ["A fleet arrived."])];
+  h.svc.syncIfDue();
+  assert.equal(h.svc.status().running, false, "checked just now");
+  const now = Date.now;
+  Date.now = () => now() + 11 * 60_000;
+  try {
+    h.svc.syncIfDue();
+  } finally {
+    Date.now = now;
+  }
+  await h.svc.sync();
+  assert.equal((await h.svc.search({ query: "fleet" }))!.total, 1);
+  db.close();
+});
+
 test("index: unchanged files aren't parsed again; changed, removed and unreadable ones are handled", async () => {
   for (const [name, db] of await backends()) {
     addItem(db, "/a.epub", "finished");

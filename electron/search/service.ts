@@ -20,6 +20,8 @@ export interface SearchServiceDeps {
   stat?(filePath: string): Promise<{ mtimeMs: number; size: number } | null>;
   /** Rest between books, so indexing stays in the background. */
   restMs?: number;
+  /** How often files are checked for changes, and missing ones looked for again. */
+  recheckMs?: number;
 }
 
 interface Item {
@@ -30,6 +32,7 @@ interface Item {
   view: string;
 }
 
+const RECHECK_MS = 10 * 60_000;
 const IMAGE_FORMATS = new Set(["CBZ", "CBR", "CB7", "CBT"]);
 /** Shelves the user moves books to when they are done with them. */
 const FINISHED_VIEWS = new Set(["finished", "completed"]);
@@ -41,6 +44,7 @@ export class SearchService {
   private again = false;
   private retried = false;
   private library = "";
+  private checkedAt = 0;
   private queued: { run(): void; skip(): void } | null = null;
   private searching = false;
 
@@ -75,9 +79,9 @@ export class SearchService {
     return this.syncing;
   }
 
-  /** `sync()` only if books were added or removed since the last pass. */
-  syncIfChanged(): void {
-    if (this.fingerprint() !== this.library) void this.sync().catch((err) => console.warn("[search] indexing failed", err));
+  /** `sync()` if books were added or removed, or the files themselves haven't been checked for a while. */
+  syncIfDue(): void {
+    if (this.fingerprint() !== this.library || Date.now() - this.checkedAt > (this.deps.recheckMs ?? RECHECK_MS)) void this.sync().catch((err) => console.warn("[search] indexing failed", err));
   }
 
   private fingerprint(): string {
@@ -89,6 +93,7 @@ export class SearchService {
     const { db, engine } = this.deps;
     const stat = this.deps.stat ?? defaultStat;
     this.library = this.fingerprint();
+    this.checkedAt = Date.now();
     const items = this.items();
 
     const known = new Set(items.map((i) => i.filePath));

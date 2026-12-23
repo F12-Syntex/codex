@@ -20,13 +20,17 @@ const WORD = /[\p{L}\p{N}]+/gu;
 /** Scripts written without spaces: the tokenizer makes one token per run, so scan instead. */
 const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
 
-/** Lower-cased, accents removed, with the same length as the input so offsets carry over. */
+/**
+ * Lower-cased, accents removed, with the same length as the input so offsets carry over.
+ * Like the index's tokenizer, only Latin letters lose their marks: й, が and 한 are letters of their own.
+ */
 export function fold(text: string): string {
   if (/^[\x00-\x7f]*$/.test(text)) return text.toLowerCase();
   let out = "";
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
-    out += c < "\x80" ? c.toLowerCase() : (c.normalize("NFD")[0] ?? c).toLowerCase()[0] ?? c;
+    const base = c < "\x80" ? c : c.normalize("NFD")[0];
+    out += (/[a-z]/i.test(base) ? base : c).toLowerCase()[0];
   }
   return out;
 }
@@ -36,7 +40,7 @@ export function isUnspaced(query: string): boolean {
 }
 
 export function parseQuery(raw: string): Phrase[] {
-  const query = raw.slice(0, 300);
+  const query = raw.normalize("NFC").slice(0, 300);
   const out: Phrase[] = [];
   const seen = new Set<string>();
   // Closed quotes are phrases; an unclosed quote (still typing) runs to the end.

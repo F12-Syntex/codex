@@ -43,7 +43,7 @@ export function registerSearch(ctx: AreaContext, opts: { engine?: SearchEngine; 
   ctx.handle("library:text:search", (_m, req) => svc.search(request(req)));
   ctx.handle("library:text:book", (_m, filePath, req) => svc.searchInBook(filePathArg(filePath), request(req)));
   ctx.handle("library:text:status", () => {
-    svc.syncIfChanged();
+    svc.syncIfDue();
     return svc.status();
   });
   ctx.handle("library:text:open", (_m, filePath, ref) => {
@@ -61,7 +61,7 @@ export function registerSearch(ctx: AreaContext, opts: { engine?: SearchEngine; 
     const start = setTimeout(() => {
       void svc.sync().catch((err) => console.warn("[search] indexing failed", err));
     }, START_DELAY_MS);
-    const check = setInterval(() => svc.syncIfChanged(), CHECK_EVERY_MS);
+    const check = setInterval(() => svc.syncIfDue(), CHECK_EVERY_MS);
     start.unref?.();
     check.unref?.();
   }
