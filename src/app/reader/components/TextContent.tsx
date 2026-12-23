@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useEffect, useLayoutEffect, useState, useCallback, useMemo } from "react";
-import { User, MessageCircle, Plus, X, Sparkles, ArrowRight } from "lucide-react";
+import { MessageCircle, X, Sparkles, ArrowRight } from "lucide-react";
 import type { RenderedPara } from "@shared/pipeline/types";
 import type { BranchChoice } from "@shared/assistant/types";
 import { BLOCK_ELEMENTS } from "@shared/pipeline/html";
@@ -10,6 +10,7 @@ import { TypingDots } from "@/components/ui/typing-dots";
 import type { SelectionActions } from "@/lib/assistant/selection";
 import { AI_FORMATTING_STYLES } from "@/lib/ai-formatting-css";
 import { CommentInput } from "./CommentInput";
+import { CommentAvatar, ImageParagraph, Paragraph } from "./Paragraph";
 import type { ThemeClasses, ReadingTheme, TTSStatus, TTSHighlightMode } from "../lib/types";
 import { SelectionToolbar } from "./SelectionToolbar";
 
@@ -418,6 +419,18 @@ export function TextContent({
     );
   }, [fontSize, lineHeight]);
 
+  const canAddComment = !!onAddComment;
+  const toggleComments = useCallback((i: number) => {
+    setExpandedCommentPara((prev) => (prev === i ? null : i));
+    setAddingCommentPara(null);
+    setCommentInput("");
+  }, []);
+  const toggleAddComment = useCallback((i: number) => {
+    setAddingCommentPara((prev) => (prev === i ? null : i));
+    setExpandedCommentPara(null);
+    setCommentInput("");
+  }, []);
+
   const paragraphsJSX = useMemo(() => {
     const isRead = (idx: number) => ttsShowReadMark && ttsHighWaterMark >= 0 && (
       ttsParagraphIndex >= 0
@@ -439,14 +452,7 @@ export function TextContent({
 
       if (p.kind === "image" || (html.includes("<img ") && !html.includes("<p"))) {
         return (
-          <div
-            key={p.id}
-            data-para-idx={i}
-            data-para-id={p.id}
-            className="reader-image"
-            style={{ marginBottom: `${paraSpacing}px`, breakInside: "avoid" }}
-            dangerouslySetInnerHTML={{ __html: html }}
-          />
+          <ImageParagraph key={p.id} index={i} paraId={p.id} html={html} marginBottom={paraSpacing} />
         );
       }
 
@@ -456,91 +462,35 @@ export function TextContent({
       const hasComments = commentsEnabled && !!paraComments && paraComments.length > 0;
 
       return (
-        <div
+        <Paragraph
           key={p.id}
-          data-para-idx={i}
-          data-para-id={p.id}
-          className="comment-para-wrap"
-          style={{
-            marginBottom: `${paraSpacing}px`,
-            textIndent: !isFirst && k > 0 ? `${fontSize * 1.5}px` : undefined,
-            opacity: opacityOf(i),
-            transition: "opacity 0.45s cubic-bezier(0.32, 0.72, 0, 1)",
-            position: "relative",
-          }}
-        >
-          <span data-para-content dangerouslySetInnerHTML={{ __html: renderedHtml }} />
-          {/* Comment indicator — absolutely positioned, zero layout impact */}
-          {hasComments && (
-            <span
-              className="comment-badge"
-              data-comment-para={i}
-              onClick={(e) => {
-                e.stopPropagation();
-                setExpandedCommentPara(prev => prev === i ? null : i);
-                setAddingCommentPara(null);
-                setCommentInput("");
-              }}
-              style={{
-                position: "absolute", left: "calc(100% + 10px)", right: "auto", top: "2px",
-                display: "inline-flex", alignItems: "center", gap: "2px",
-                cursor: "pointer", opacity: 0.7, transition: "opacity 0.15s ease",
-                zIndex: 5,
-              }}
-            >
-              {paraComments!.some((c) => c.author === "ai") && (
-                <CommentAvatar author="ai" />
-              )}
-              {paraComments!.some((c) => c.author === "user") && (
-                <CommentAvatar
-                  author="user"
-                  className={paraComments!.some((c) => c.author === "ai") ? "-ml-1.5" : undefined}
-                />
-              )}
-            </span>
-          )}
-          {/* Add comment icon — absolutely positioned, hidden until hover */}
-          {commentsEnabled && !hasComments && onAddComment && (
-            <span
-              className="comment-add-btn"
-              onClick={(e) => {
-                e.stopPropagation();
-                setAddingCommentPara(prev => prev === i ? null : i);
-                setExpandedCommentPara(null);
-                setCommentInput("");
-              }}
-              style={{
-                position: "absolute", left: "calc(100% + 10px)", right: "auto", top: "2px",
-                display: "inline-flex", alignItems: "center",
-                cursor: "pointer", opacity: 0, transition: "opacity 0.15s ease",
-                zIndex: 5,
-              }}
-            >
-              <span className="inline-flex size-5 items-center justify-center rounded-full bg-current/10 shadow-xs">
-                <Plus className="size-3.5" strokeWidth={2} />
-              </span>
-            </span>
-          )}
-        </div>
+          index={i}
+          paraId={p.id}
+          html={renderedHtml}
+          marginBottom={paraSpacing}
+          textIndent={!isFirst && k > 0 ? fontSize * 1.5 : undefined}
+          opacity={opacityOf(i)}
+          hasAiComment={hasComments && paraComments.some((c) => c.author === "ai")}
+          hasUserComment={hasComments && paraComments.some((c) => c.author === "user")}
+          canAddComment={commentsEnabled && !hasComments && canAddComment}
+          onToggleComments={toggleComments}
+          onToggleAdd={toggleAddComment}
+        />
       );
     });
     // A "what if" branch: the generated continuation follows the branch point.
     const extra = extraParagraphs.map((html, k) => {
       const idx = paras.length + k;
       return (
-        <div
+        <Paragraph
           key={`branch-${k}`}
-          data-para-idx={idx}
+          index={idx}
+          html={html}
           className="reader-branch-para"
-          style={{
-            marginBottom: `${paraSpacing}px`,
-            textIndent: `${fontSize * 1.5}px`,
-            opacity: opacityOf(idx),
-            transition: "opacity 0.45s cubic-bezier(0.32, 0.72, 0, 1)",
-          }}
-        >
-          <span data-para-content dangerouslySetInnerHTML={{ __html: html }} />
-        </div>
+          marginBottom={paraSpacing}
+          textIndent={fontSize * 1.5}
+          opacity={opacityOf(idx)}
+        />
       );
     });
     return [...body, ...extra];
@@ -558,7 +508,9 @@ export function TextContent({
     ttsParagraphIndex,
     commentsEnabled,
     commentsByPara,
-    onAddComment,
+    canAddComment,
+    toggleComments,
+    toggleAddComment,
     buildFirstParagraph,
   ]);
 
@@ -703,12 +655,12 @@ export function TextContent({
   const showParaHighlight = ttsHighlightMode === "paragraph" || ttsHighlightMode === "both";
   const showWordBold = ttsHighlightMode === "both";
 
-  const [wordRects, setWordRects] = useState<DOMRect[]>([]);
-  const [paraRects, setParaRects] = useState<DOMRect[]>([]);
+  const [wordRects, setWordRects] = useRects();
+  const [paraRects, setParaRects] = useRects();
 
-  // Word highlight rects (for "word" mode)
+  // Rects of the spoken word: a filled highlight in "word" mode, an underline in "both" mode.
   useEffect(() => {
-    if (!showWordHighlight) { setWordRects([]); return; }
+    if (!showWordHighlight && !showWordBold) { setWordRects([]); return; }
 
     const ttsPlaying = ttsStatus === "playing" || ttsStatus === "synthesizing";
     if (!ttsPlaying || ttsActiveWordIndex < 0 || ttsParagraphIndex < 0) {
@@ -742,7 +694,7 @@ export function TextContent({
     } catch {
       setWordRects([]);
     }
-  }, [showWordHighlight, ttsStatus, ttsParagraphIndex, ttsActiveWordIndex, fontSize, lineHeight, shown]);
+  }, [showWordHighlight, showWordBold, ttsStatus, ttsParagraphIndex, ttsActiveWordIndex, fontSize, lineHeight, shown, setWordRects]);
 
   // Paragraph highlight rects (for "paragraph" and "both" modes)
   // Uses Range over all text nodes to get accurate column-aware rects
@@ -805,46 +757,7 @@ export function TextContent({
     } catch {
       setParaRects([]);
     }
-  }, [showParaHighlight, ttsStatus, ttsParagraphIndex, ttsActiveWordIndex, columnPitch, pageWidth, contentHeight]);
-
-  // Word underline rects for "both" mode (overlay approach — no DOM mutation)
-  const [bothWordRects, setBothWordRects] = useState<DOMRect[]>([]);
-
-  useEffect(() => {
-    if (!showWordBold) { setBothWordRects([]); return; }
-
-    const ttsPlaying = ttsStatus === "playing" || ttsStatus === "synthesizing";
-    if (!ttsPlaying || ttsActiveWordIndex < 0 || ttsParagraphIndex < 0) {
-      setBothWordRects([]);
-      return;
-    }
-
-    const slider = sliderRef.current;
-    const clipper = slider?.parentElement;
-    if (!slider || !clipper) { setBothWordRects([]); return; }
-
-    const paraEl = slider.querySelector(`[data-para-idx="${ttsParagraphIndex}"]`);
-    if (!paraEl) { setBothWordRects([]); return; }
-
-    try {
-      const range = wordRangeIn(paraEl, ttsActiveWordIndex);
-      if (!range) { setBothWordRects([]); return; }
-      const clipperRect = clipper.getBoundingClientRect();
-      const computedLH = parseFloat(getComputedStyle(paraEl).lineHeight) || (fontSize * lineHeight);
-      const rects = Array.from(range.getClientRects()).map(r => {
-        const heightDiff = computedLH - r.height;
-        return new DOMRect(
-          r.x - clipperRect.x,
-          r.y - clipperRect.y - heightDiff / 2,
-          r.width,
-          computedLH,
-        );
-      });
-      setBothWordRects(rects);
-    } catch {
-      setBothWordRects([]);
-    }
-  }, [showWordBold, ttsStatus, ttsParagraphIndex, ttsActiveWordIndex, fontSize, lineHeight, shown]);
+  }, [showParaHighlight, ttsStatus, ttsParagraphIndex, ttsActiveWordIndex, columnPitch, pageWidth, contentHeight, setParaRects]);
 
   // ── Speed Reader: auto-navigate + highlight ──
 
@@ -865,7 +778,7 @@ export function TextContent({
   }, [speedReaderActive, speedReaderParaIndex, stride, currentPage, totalPages, onPageRequest]);
 
   // Speed reader chunk underline: find the chunk text within the paragraph and underline it
-  const [srChunkRects, setSrChunkRects] = useState<DOMRect[]>([]);
+  const [srChunkRects, setSrChunkRects] = useRects();
 
   useEffect(() => {
     if (!speedReaderActive || speedReaderParaIndex < 0 || !speedReaderChunkText) {
@@ -942,7 +855,7 @@ export function TextContent({
     } catch {
       setSrChunkRects([]);
     }
-  }, [speedReaderActive, speedReaderParaIndex, speedReaderChunkText, speedReaderChunkOffset, currentPage, fontSize, lineHeight]);
+  }, [speedReaderActive, speedReaderParaIndex, speedReaderChunkText, speedReaderChunkOffset, currentPage, fontSize, lineHeight, setSrChunkRects]);
 
   // ── Render ──────────────────────────────────────────
 
@@ -1183,7 +1096,7 @@ export function TextContent({
         ))}
 
         {/* TTS current word underline ("both" mode only) */}
-        {showWordBold && bothWordRects.map((r, i) => (
+        {showWordBold && wordRects.map((r, i) => (
           <div
             key={`both-${i}`}
             style={{
@@ -1415,23 +1328,6 @@ export function TextContent({
   );
 }
 
-// ── Comment avatar (AI = accent sparkle, you = success person) ──
-function CommentAvatar({ author, className }: { author: string; className?: string }) {
-  const ai = author === "ai";
-  return (
-    <span
-      aria-label={ai ? "AI note" : "Your note"}
-      className={`inline-flex size-5 shrink-0 items-center justify-center rounded-full shadow-xs ${
-        ai ? "bg-brand text-brand-fg" : "bg-success text-brand-fg"
-      } ${className ?? ""}`}
-    >
-      {ai
-        ? <Sparkles className="size-3.5" strokeWidth={2} />
-        : <User className="size-3.5" strokeWidth={2} />}
-    </span>
-  );
-}
-
 /** The parser often repeats the chapter title as the first paragraph. */
 function isTitleParagraph(html: string, title: string): boolean {
   if (!title) return false;
@@ -1446,6 +1342,23 @@ function isTitleParagraph(html: string, title: string): boolean {
 
 function stripTags(s: string): string {
   return s.replace(/<[^>]+>/g, "").replace(/&[^;]+;/g, " ").trim();
+}
+
+/**
+ * Overlay rects that keep their identity while the geometry is unchanged. The highlight effects run
+ * on every spoken word, and a fresh array each time would re-render the page for nothing.
+ */
+function useRects(): [DOMRect[], (next: DOMRect[]) => void] {
+  const [rects, setRects] = useState<DOMRect[]>([]);
+  const set = useCallback((next: DOMRect[]) => {
+    setRects((prev) => (sameRects(prev, next) ? prev : next));
+  }, []);
+  return [rects, set];
+}
+
+function sameRects(a: DOMRect[], b: DOMRect[]): boolean {
+  return a.length === b.length
+    && a.every((r, i) => r.x === b[i].x && r.y === b[i].y && r.width === b[i].width && r.height === b[i].height);
 }
 
 /** Width of the "0" glyph (CSS `ch`) for a font, in px. Falls back to 0.5em. */

@@ -116,6 +116,13 @@ test("ai:events: artifact (this chapter only), lexicon, knowledge/frontier (this
   await pl.idle();
   assert.match(pl.getState().chapter!.paras[0].html, /data-wiki-id="kim"/);
 
+  // A frontier move that changes nothing keeps the built chapter (the page must not re-render).
+  const built = pl.getState().chapter;
+  env.setEntities([{ id: "kim", names: ["Kim"], color: "blue", type: "character" }]);
+  env.emit({ type: "frontier", filePath: "/a.epub", frontier: { mode: "book", chapterIndex: 0 } } as unknown as AIEvent);
+  await pl.idle();
+  assert.equal(pl.getState().chapter, built);
+
   const lex = makeLexicon([{ from: "god", to: "Ascendant" }]);
   env.setLexicon(lex);
   const key = pl.getState().chapter!.variantKey;

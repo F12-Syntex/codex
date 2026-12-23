@@ -83,6 +83,14 @@ const DEFAULT_OPTIONS: ChapterPipelineOptions = {
   showRewrite: true, showFormat: true, entities: true, withOriginal: false, annotations: [], blocks: [],
 };
 
+function sameMatchers(a: EntityMatcher[], b: EntityMatcher[]): boolean {
+  return a.length === b.length && a.every((x, i) => {
+    const y = b[i];
+    return x.id === y.id && x.color === y.color && x.type === y.type
+      && x.names.length === y.names.length && x.names.every((n, k) => n === y.names[k]);
+  });
+}
+
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export function createChapterPipeline(sources: ChapterPipelineSources, initial?: Partial<ChapterPipelineOptions>): ChapterPipeline {
@@ -235,7 +243,11 @@ export function createChapterPipeline(sources: ChapterPipelineSources, initial?:
     track(sources.getEntities(fp)).then(
       (list) => {
         if (disposed || g !== gen.entities) return;
-        entities = Array.isArray(list) ? list : [];
+        const next = Array.isArray(list) ? list : [];
+        // Re-fetched on every frontier move, usually unchanged: keep the old list so the chapter
+        // isn't rebuilt (and the page re-rendered) for nothing.
+        if (sameMatchers(entities, next)) return;
+        entities = next;
         recompute();
       },
       (err) => {
