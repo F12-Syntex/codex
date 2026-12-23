@@ -23,7 +23,7 @@ export const MODEL_ROLE_INFO: Record<ModelRole, { label: string; description: st
   rewrite: { label: "Rewrite", description: "Polished and concise chapter rewrites" },
   format: { label: "Format", description: "Chapter formatting and styles" },
   analysis: { label: "Analysis", description: "Wiki knowledge, recaps and comments" },
-  chat: { label: "Chat", description: "The assistant, Define and Translate" },
+  chat: { label: "Chat", description: "The assistant, Define, Translate and comic pages" },
   creative: { label: "Creative", description: "Branch simulation and long-form writing" },
   web: { label: "Web", description: "Book lookups that search the web" },
 };
@@ -51,5 +51,6 @@ export const TASK_LABELS: Record<TaskId, string> = {
   "book.digest": "Highlights digests",
   "series.catchup": "Series catch-ups",
   "vocab.drill": "Vocabulary drills",
+  "comic.translate": "Comic translation",
   "legacy.complete": "Other AI features",
 };

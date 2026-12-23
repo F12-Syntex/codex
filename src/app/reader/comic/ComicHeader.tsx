@@ -1,6 +1,6 @@
 "use client";
 
-import { Bookmark, BookmarkCheck, Columns2, LayoutGrid, Maximize2, Minimize2, RectangleVertical, ScrollText, SlidersHorizontal } from "lucide-react";
+import { Bookmark, BookmarkCheck, Columns2, Languages, LayoutGrid, Maximize2, Minimize2, RectangleVertical, ScrollText, SlidersHorizontal } from "lucide-react";
 import type { ComicLayout } from "@shared/comic/types";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { WindowControls } from "@/components/window-controls";
@@ -22,17 +22,19 @@ interface ComicHeaderProps {
   isBookmarked: boolean;
   showPages: boolean;
   showView: boolean;
+  showTranslate: boolean;
   onLayoutChange: (layout: ComicLayout) => void;
   onPagesToggle: () => void;
   onViewToggle: () => void;
+  onTranslateToggle: () => void;
   onBookmarkToggle: () => void;
   onFullscreenToggle: () => void;
 }
 
 /** Floats over the page: every group sits on its own glass, because the art runs underneath. */
 export function ComicHeader({
-  title, subtitle, ready, layout, isFullscreen, isBookmarked, showPages, showView,
-  onLayoutChange, onPagesToggle, onViewToggle, onBookmarkToggle, onFullscreenToggle,
+  title, subtitle, ready, layout, isFullscreen, isBookmarked, showPages, showView, showTranslate,
+  onLayoutChange, onPagesToggle, onViewToggle, onTranslateToggle, onBookmarkToggle, onFullscreenToggle,
 }: ComicHeaderProps) {
   return (
     <div className="app-drag-region flex h-13 items-center gap-2 px-3" data-reader-header>
@@ -62,6 +64,9 @@ export function ComicHeader({
             options={LAYOUT_OPTIONS.map(({ value, title: t, icon }) => ({ value, title: t, icon }))}
           />
           <PillDivider />
+          <ChromeButton onClick={onTranslateToggle} active={showTranslate} title="Translate the page (T)" aria-label="Translate the page">
+            <Languages strokeWidth={1.75} />
+          </ChromeButton>
           <ChromeButton onClick={onViewToggle} active={showView} title="View settings" aria-label="View settings">
             <SlidersHorizontal strokeWidth={1.75} />
           </ChromeButton>

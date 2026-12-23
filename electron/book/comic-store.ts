@@ -149,6 +149,14 @@ export async function comicPageResponse(url: string): Promise<{ status: number; 
   }
 }
 
+/** One page's file, for the translation task. */
+export async function comicPageFile(filePath: string, index: number): Promise<{ body: Buffer; mime: string }> {
+  const { archive } = await openComic(filePath);
+  if (index >= archive.names.length) throw new Error(`comic: no page ${index + 1}`);
+  const body = await archive.readPage(index);
+  return { body, mime: imageMime(body, archive.names[index]) };
+}
+
 /** Cover image as a data URI (library import); "" when there is none. */
 export async function comicCover(filePath: string): Promise<string> {
   let archive: ComicArchive | null = null;

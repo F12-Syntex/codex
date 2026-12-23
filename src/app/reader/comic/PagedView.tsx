@@ -180,7 +180,8 @@ export function PagedView({ ref, pages, spreads, spreadIndex, view, zoom, jump, 
         const d = drag.current;
         drag.current = null;
         if (!d || d.moved) return;
-        const x = e.clientX / window.innerWidth;
+        const box = e.currentTarget.getBoundingClientRect();
+        const x = (e.clientX - box.left) / box.width;
         if (x > 0.3 && x < 0.7) onToggleChrome();
         else onStep((x >= 0.7) === rtl ? -1 : 1);
       }}

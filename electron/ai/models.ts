@@ -27,6 +27,7 @@ interface RawModel {
   pricing?: { prompt?: unknown; completion?: unknown };
   supported_parameters?: unknown;
   expiration_date?: unknown;
+  architecture?: { input_modalities?: unknown };
 }
 
 function toNum(v: unknown): number {
@@ -54,6 +55,8 @@ export function parseModels(json: unknown): ModelInfo[] {
         reasoning: params.includes("reasoning") || params.includes("include_reasoning"),
       },
     };
+    const inputs = m.architecture?.input_modalities;
+    if (Array.isArray(inputs)) info.capabilities.image = inputs.includes("image");
     if (typeof m.expiration_date === "string" && m.expiration_date) {
       const t = Date.parse(m.expiration_date);
       if (Number.isFinite(t)) info.expiresAt = t;

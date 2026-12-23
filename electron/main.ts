@@ -36,6 +36,8 @@ import { searchNovels, getNovelInfo, getDownloadManager, fetchImageAsDataUrl, ge
 import { getDownloads, removeDownload, clearCompletedDownloads, getDownload } from "./database";
 import { COVER_WIDTH, COVERS_PREFIX, CoverStore } from "./covers";
 import { isSameApp, isWebUrl, resolveInside } from "./url-guard";
+import { comicPageImages } from "./book/comic-vision";
+import { createComicTranslateTask } from "./ai/tasks/comic-translate";
 import { registerAll } from "./ipc/registry";
 import { registerLibraryFiles, type FileFilter, type LibraryFiles } from "./library/files/ipc";
 import { getAIRuntime, peekAIRuntime } from "./ai/runtime";
@@ -217,6 +219,9 @@ function createWindow() {
   initDatabase();
   // New RPC areas (ai:*, chapters:*, knowledge:*, book:*, assistant:*). Idempotent.
   const areas = registerAll({ db: getDb(), getWindows: () => BrowserWindow.getAllWindows(), ipcMain, bookCacheDir: path.join(app.getPath("userData"), "book-cache") });
+  // Here and not in the book area: preparing the picture needs Electron's image decoder.
+  const { registry } = getAIRuntime();
+  if (!registry.has("comic.translate")) registry.register(createComicTranslateTask({ page: comicPageImages }));
   if (!libraryFiles) {
     libraryFiles = startLibraryFiles(areas);
     // After the first paint: look for new files, then fingerprint books from earlier versions.

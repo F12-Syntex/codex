@@ -173,6 +173,9 @@ export function buildRequestBody(req: CompletionRequest, caps: ModelCapabilities
 
 function toWireMessage(m: ChatMessage): Record<string, unknown> {
   const out: Record<string, unknown> = { role: m.role, content: m.content };
+  if (m.role === "user" && m.images?.length) {
+    out.content = [{ type: "text", text: m.content }, ...m.images.map((url) => ({ type: "image_url", image_url: { url } }))];
+  }
   if (m.role === "tool" && m.toolCallId) out.tool_call_id = m.toolCallId;
   if (m.role === "assistant" && m.toolCalls?.length) {
     out.tool_calls = m.toolCalls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: c.arguments } }));

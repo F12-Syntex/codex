@@ -5,7 +5,8 @@
  * and bottom edges or on a click in the middle. Pages load one at a time over `codex-page://`
  * (electron/book/comic-store.ts). Layout, direction and fit are saved per series.
  *
- * Separate from the text reader: none of its text, speech or AI layers apply to images.
+ * Separate from the text reader: none of its text or speech layers apply to images. The AI can
+ * translate the page on screen (`ComicTranslatePanel`).
  */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -19,10 +20,12 @@ import { useAppAppearance } from "@/lib/use-app-theme";
 import { useReaderSettings } from "../hooks/useReaderSettings";
 import { useReadingClock } from "../hooks/useReadingClock";
 import { getThemeClasses } from "../lib/theme";
+import { cn } from "@/lib/utils";
 import type { ReadingTheme } from "../lib/types";
 import { ComicFooter } from "./ComicFooter";
 import { ComicHeader } from "./ComicHeader";
 import { ComicPagesPanel } from "./ComicPagesPanel";
+import { ComicTranslatePanel } from "./ComicTranslatePanel";
 import { ComicViewPanel } from "./ComicViewPanel";
 import { PagedView } from "./PagedView";
 import { StripView } from "./StripView";
@@ -58,7 +61,7 @@ export function ComicReader({ filePath, title, author }: ComicReaderProps) {
   const [position, setPosition] = useState({ page: 0, offset: 0 });
   const [jump, setJump] = useState<ComicJump>({ page: 0, edge: "start" });
   const [zoom, setZoom] = useState(1);
-  const [panel, setPanel] = useState<"pages" | "view" | null>(null);
+  const [panel, setPanel] = useState<"pages" | "view" | "translate" | null>(null);
   const [pinned, setPinned] = useState(true);
   const [nearEdge, setNearEdge] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -224,7 +227,7 @@ export function ComicReader({ filePath, title, author }: ComicReaderProps) {
       document.documentElement.removeEventListener("mouseleave", onLeave);
     };
   }, []);
-  const showChrome = pinned || nearEdge || panel !== null || !manifest;
+  const showChrome = pinned || nearEdge || (panel !== null && panel !== "translate") || !manifest;
   const toggleChrome = useCallback(() => setPinned((v) => !v), []);
 
   const toggleFullscreen = useCallback(() => {
@@ -283,6 +286,7 @@ export function ComicReader({ filePath, title, author }: ComicReaderProps) {
         case "2": return run(() => changeView({ layout: "double" }));
         case "3": return run(() => changeView({ layout: "strip" }));
         case "r": if (!strip) run(() => changeView({ direction: rtl ? "ltr" : "rtl" })); return;
+        case "t": return run(() => setPanel((p) => (p === "translate" ? null : "translate")));
         case "f": return run(toggleFullscreen);
         case "b": return run(() => toggleBookmark(current));
         case "+": case "=": return run(() => changeZoom(1));
@@ -308,10 +312,15 @@ export function ComicReader({ filePath, title, author }: ComicReaderProps) {
         <div className="flex h-full items-center justify-center">
           <Loader2 className="size-5 animate-spin text-label-secondary" strokeWidth={1.75} />
         </div>
-      ) : strip ? (
-        <StripView ref={viewRef} pages={pages} view={view} jump={jump} onPosition={handlePosition} onZoom={changeZoom} onToggleChrome={toggleChrome} onSize={handleSize} />
       ) : (
-        <PagedView ref={viewRef} pages={pages} spreads={spreads} spreadIndex={spreadIndex} view={view} zoom={zoom} jump={jump} onStep={step} onZoom={changeZoom} onToggleChrome={toggleChrome} onSize={handleSize} />
+        // The translation is read beside the art, so the page makes room for it.
+        <div className={cn("h-full", panel === "translate" && "pr-84")}>
+          {strip ? (
+            <StripView ref={viewRef} pages={pages} view={view} jump={jump} onPosition={handlePosition} onZoom={changeZoom} onToggleChrome={toggleChrome} onSize={handleSize} />
+          ) : (
+            <PagedView ref={viewRef} pages={pages} spreads={spreads} spreadIndex={spreadIndex} view={view} zoom={zoom} jump={jump} onStep={step} onZoom={changeZoom} onToggleChrome={toggleChrome} onSize={handleSize} />
+          )}
+        </div>
       )}
 
       <AnimatePresence>
@@ -319,10 +328,11 @@ export function ComicReader({ filePath, title, author }: ComicReaderProps) {
           <motion.header key="header" {...FADE} className="absolute inset-x-0 top-0 z-20">
             <ComicHeader
               title={title} subtitle={sectionTitle || author} ready={!!manifest} layout={view?.layout ?? "single"}
-              isFullscreen={isFullscreen} isBookmarked={isBookmarked} showPages={panel === "pages"} showView={panel === "view"}
+              isFullscreen={isFullscreen} isBookmarked={isBookmarked} showPages={panel === "pages"} showView={panel === "view"} showTranslate={panel === "translate"}
               onLayoutChange={(layout) => changeView({ layout })}
               onPagesToggle={() => setPanel((p) => (p === "pages" ? null : "pages"))}
               onViewToggle={() => setPanel((p) => (p === "view" ? null : "view"))}
+              onTranslateToggle={() => setPanel((p) => (p === "translate" ? null : "translate"))}
               onBookmarkToggle={() => toggleBookmark(current)}
               onFullscreenToggle={toggleFullscreen}
             />
@@ -335,6 +345,9 @@ export function ComicReader({ filePath, title, author }: ComicReaderProps) {
         )}
         {panel === "pages" && manifest && (
           <ComicPagesPanel key="pages" pages={pages} sections={sections} current={current} bookmarks={bookmarks} onSelect={goTo} onDeleteBookmark={removeBookmark} onClose={() => setPanel(null)} />
+        )}
+        {panel === "translate" && manifest && (
+          <ComicTranslatePanel key="translate" filePath={filePath} bookTitle={title} direction={strip || !rtl ? "ltr" : "rtl"} pages={current.map((p) => ({ page: p, url: pages[p].url }))} onClose={() => setPanel(null)} />
         )}
         {panel === "view" && view && (
           <ComicViewPanel key="view" view={view} paper={paper} onChange={changeView}
