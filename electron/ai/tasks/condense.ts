@@ -271,7 +271,10 @@ export async function runRewrite(input: RewriteInput, ctx: ChapterTaskContext): 
       ctx.progress(++done, chunks.length);
     }
   };
-  await Promise.all(Array.from({ length: Math.min(PARALLEL_CHUNKS, chunks.length) }, work));
+  // Wait for every worker, also after a failure: the job must not end with requests in flight.
+  const ended = await Promise.allSettled(Array.from({ length: Math.min(PARALLEL_CHUNKS, chunks.length) }, work));
+  const broken = ended.find((r) => r.status === "rejected");
+  if (broken) throw broken.reason;
 
   const sent = new Map(sendable.map((p) => [p.id, p]));
   const paras: Record<ParaId, RewriteEntry> = {};
