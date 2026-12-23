@@ -8,6 +8,11 @@ import { toBookContentV2 } from "./shared/pipeline/source";
 import { LinkCollector, mayHaveMarks, type RawMarks } from "./shared/pipeline/links";
 import type { BookContentV2 } from "./shared/pipeline/types";
 import { comicBookContent } from "./book/comic-store";
+import { readMobi } from "./book/formats/mobi";
+import { readFb2 } from "./book/formats/fb2";
+import { readTxt } from "./book/formats/txt";
+import { readHtml } from "./book/formats/html";
+import { BookFormatError, type RawBook } from "./book/formats/types";
 
 export interface BookChapter {
   title: string;
@@ -658,6 +663,37 @@ function buildToc(chapters: BookChapter[], ncxTitles: Map<string, string>, navTi
   return chapters.map((ch, i) => ({ label: ch.title, chapterIndex: i }));
 }
 
+// ── MOBI, AZW3, FB2, TXT, HTML ───────────────────────
+
+/** Many Kindle and web books use a <div> per paragraph; make each innermost one a real paragraph. */
+const LEAF_DIV_RE = /<(div|center)\b([^>]*)>((?:(?!<\/?(?:div|center|p|h[1-6]|ul|ol|li|dl|table|t[rdh]|blockquote|section|article|pre|hr|figure)\b)[\s\S])*?)<\/\1>/gi;
+
+/** A short first line that is all bold is a heading in books that don't use heading tags. */
+function boldTitle(html: string[]): string {
+  const m = /^<(p|div)\b[^>]*>\s*<(b|strong)\b[^>]*>([\s\S]*)<\/\2>\s*<\/\1>$/i.exec(html[0]?.trim() ?? "");
+  const t = m ? stripHtml(m[3]).replace(/\s+/g, " ").trim() : "";
+  return t.length <= 120 ? t : "";
+}
+
+/** Sections from `book/formats/*` → chapters, with the same synthetic contents chapter EPUBs get. */
+function assembleTextBook(raw: RawBook): BookContent {
+  const chapters: BookChapter[] = [];
+  raw.sections.forEach((section, i) => {
+    const { plain, html } = extractParagraphs(section.html.replace(LEAF_DIV_RE, "<p$2>$3</p>"));
+    if (plain.length === 0) return;
+    const title = section.title || extractTitle(section.html) || boldTitle(html) || (chapters.length === 0 ? raw.title : "") || `Chapter ${chapters.length + 1}`;
+    if (TOC_TITLE_PATTERNS.some((p) => p.test(title.trim()))) return;
+    // The key follows the section's place in the file, so ids survive changes in what gets skipped.
+    chapters.push({ title, paragraphs: plain, htmlParagraphs: html, sourceKey: `section-${i}` });
+  });
+  if (chapters.length === 0) {
+    return { chapters: [noticeChapter("Empty", "This book has no readable text.")], isImageBook: false, toc: [] };
+  }
+  const labels = chapters.map((ch) => ch.title);
+  chapters.unshift({ title: "Table of Contents", paragraphs: labels, htmlParagraphs: labels.map(textPara), sourceKey: "#toc" });
+  return { chapters, isImageBook: false, toc: labels.map((label, i) => ({ label, chapterIndex: i + 1 })) };
+}
+
 // ── PDF parser ───────────────────────────────────────
 
 interface PdfPageData {
@@ -722,6 +758,20 @@ export function parseBookContent(filePath: string, format: string): BookContent 
       case "CBZ":
       case "CBR":
         throw new Error("Use parseBookContentV2() for comics (async).");
+      case "MOBI":
+      case "AZW3":
+      case "AZW":
+        result = assembleTextBook(readMobi(fs.readFileSync(filePath)));
+        break;
+      case "FB2":
+        result = assembleTextBook(readFb2(fs.readFileSync(filePath)));
+        break;
+      case "TXT":
+        result = assembleTextBook(readTxt(fs.readFileSync(filePath)));
+        break;
+      case "HTML":
+        result = assembleTextBook(readHtml(fs.readFileSync(filePath), path.dirname(filePath)));
+        break;
       case "PDF":
         throw new Error("Use parsePdfContent() for PDF files (async).");
       default:
@@ -740,6 +790,9 @@ export function parseBookContent(filePath: string, format: string): BookContent 
     }
     return result;
   } catch (err) {
+    if (err instanceof BookFormatError) {
+      return { chapters: [noticeChapter("Can't open this book", err.message)], isImageBook: false, toc: [] };
+    }
     console.error(`[book-parser] EXCEPTION parsing "${filePath}":`, err);
     return {
       chapters: [noticeChapter("Error", `Failed to parse book: ${err instanceof Error ? err.message : String(err)}`)],

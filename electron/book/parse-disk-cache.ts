@@ -34,7 +34,7 @@ export async function readCachedBook(file: string): Promise<BookContentV2 | null
 
 /** Parse failures come back as a one-chapter notice; those must be retried, not remembered. */
 function isNotice(book: BookContentV2): boolean {
-  return book.chapters.length <= 1 && ["Error", "Unsupported Format"].includes(book.chapters[0]?.title ?? "Error");
+  return book.chapters.length <= 1 && ["Error", "Unsupported Format", "Can't open this book"].includes(book.chapters[0]?.title ?? "Error");
 }
 
 export function writeCachedBook(file: string, book: BookContentV2, limits = { total: MAX_TOTAL_BYTES, book: MAX_BOOK_BYTES }): void {

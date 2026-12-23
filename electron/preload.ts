@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 
 // ── RPC / event allowlists ──────────────────────────────────────────────────
 // Sandboxed preloads cannot `require` local modules, so these are copies of `isAllowedChannel` /
@@ -44,11 +44,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
     subscribe("window:maximized", (_event, maximized) => callback(maximized)),
 
   // Library operations
-  importFiles: (section: string, view: string) =>
-    ipcRenderer.invoke("library:import-files", section, view),
-  selectFolder: () => ipcRenderer.invoke("library:select-folder"),
-  scanFolder: (folderPath: string, section: string, view: string) =>
-    ipcRenderer.invoke("library:scan-folder", folderPath, section, view),
+  /** Where a dropped file or folder is on disk ("" if it isn't on disk). */
+  getPathForFile: (file: File) => webUtils.getPathForFile(file),
   getItems: (section: string) =>
     ipcRenderer.invoke("library:get-items", section),
   deleteItem: (id: number) =>

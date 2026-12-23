@@ -3,11 +3,11 @@ import assert from "node:assert";
 import { parseBookContent } from "./book-parser";
 
 test("parseBookContent handles unsupported format", () => {
-  const result = parseBookContent("test.txt", "TXT");
+  const result = parseBookContent("test.xyz", "XYZ");
 
   assert.strictEqual(result.chapters.length, 1);
   assert.strictEqual(result.chapters[0].title, "Unsupported Format");
-  assert.match(result.chapters[0].paragraphs[0], /The format "TXT" is not yet supported/);
+  assert.match(result.chapters[0].paragraphs[0], /The format "XYZ" is not yet supported/);
   assert.strictEqual(result.isImageBook, false);
   assert.strictEqual(result.toc.length, 0);
 });

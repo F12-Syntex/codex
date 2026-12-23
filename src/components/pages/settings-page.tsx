@@ -19,7 +19,6 @@ import {
   Palette,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ListGroup, ListRow } from "@/components/ui/list-group";
@@ -29,6 +28,7 @@ import { APP_VERSION } from "@/lib/version";
 import { ThemePanel } from "@/components/theme-panel";
 import { ReadingStatusGroup } from "@/components/settings/reading-status-group";
 import { IntelligencePane, AICacheGroup } from "@/components/settings/intelligence-pane";
+import { BackupGroup, WatchedFoldersGroup } from "@/components/settings/library-files";
 import { chapters, hasRpc } from "@/lib/ai/bridge";
 import type { ThemeConfig } from "@/lib/theme";
 import {
@@ -39,8 +39,6 @@ import {
 
 
 interface SettingsPageProps {
-  onImportItems: (items: LibraryItem[]) => void;
-  activeSection: string;
   /** Settings › Appearance renders the same ThemePanel as the dock's quick
       path. The pane appears only when the shell passes both of these. */
   theme?: ThemeConfig;
@@ -59,7 +57,7 @@ const LIBRARY_SECTIONS = ["books", "comic"] as const;
 const CONFIRM_COPY: Record<string, { title: string; body: string; action: string }> = {
   library: {
     title: "Clear your library?",
-    body: "Every book and comic will be removed from Codex. Files on disk aren't touched, but folder scans will skip them. Import the files again to bring them back.",
+    body: "Every book and comic will be removed from Codex. Files on disk aren't touched, but watched folders will skip them. Import the files again to bring them back.",
     action: "Clear Library",
   },
   wiki: {
@@ -76,12 +74,8 @@ const CONFIRM_COPY: Record<string, { title: string; body: string; action: string
 
 /* ── Settings page ───────────────────────────────────────── */
 
-export function SettingsPage({ onImportItems, activeSection, theme, onThemeChange, onLibraryCleared }: SettingsPageProps) {
+export function SettingsPage({ theme, onThemeChange, onLibraryCleared }: SettingsPageProps) {
   const [activeTab, setActiveTab] = useState<SettingsTab>("library");
-  const [autoScan, setAutoScan] = useState(false);
-  const [libraryPath, setLibraryPath] = useState<string | null>(null);
-  const [scanning, setScanning] = useState(false);
-  const [lastScanCount, setLastScanCount] = useState<number | null>(null);
   const [checkingUpdates, setCheckingUpdates] = useState(false);
   const [updateStatus, setUpdateStatus] = useState<string | null>(null);
   const [confirmAction, setConfirmAction] = useState<string | null>(null);
@@ -91,56 +85,17 @@ export function SettingsPage({ onImportItems, activeSection, theme, onThemeChang
   const reduceMotion = useReducedMotion();
 
   const api = typeof window !== "undefined" ? window.electronAPI : undefined;
-  const hasApi = !!api && "getSetting" in api && "setSetting" in api && "scanFolder" in api;
+  const hasApi = !!api && "getSetting" in api && "setSetting" in api;
 
   // Load saved settings on mount
   useEffect(() => {
     if (!hasApi) return;
     let live = true;
-    Promise.all([
-      api!.getSetting("libraryPath"),
-      api!.getSetting("autoScan"),
-    ]).then(([path, scan]) => {
-      if (!live) return;
-      if (path) setLibraryPath(path);
-      if (scan) setAutoScan(scan === "true");
-    });
     loadReplacements().then((r) => live && setWordReplacements(r));
     return () => {
       live = false;
     };
-  }, [api, hasApi]);
-
-  const handleSelectFolder = async () => {
-    const folder = await api?.selectFolder?.();
-    if (folder) {
-      setLibraryPath(folder);
-      if (hasApi) api!.setSetting("libraryPath", folder);
-    }
-  };
-
-  const handleAutoScanChange = (v: boolean) => {
-    setAutoScan(v);
-    if (hasApi) api!.setSetting("autoScan", String(v));
-  };
-
-  const handleScan = async () => {
-    if (!libraryPath || !hasApi) return;
-    setScanning(true);
-    setLastScanCount(null);
-    const defaultView = activeSection === "books" ? "bookshelf" : "series";
-    try {
-      const items = await api!.scanFolder(libraryPath, activeSection, defaultView);
-      if (items && items.length > 0) {
-        onImportItems(items);
-        setLastScanCount(items.length);
-      } else {
-        setLastScanCount(0);
-      }
-    } finally {
-      setScanning(false);
-    }
-  };
+  }, [hasApi]);
 
   const handleCheckUpdates = async () => {
     if (!api?.checkForUpdates) {
@@ -200,7 +155,6 @@ export function SettingsPage({ onImportItems, activeSection, theme, onThemeChang
       const sections = await Promise.all(LIBRARY_SECTIONS.map((s) => api.getItems(s)));
       const items = sections.flat();
       for (const item of items) await api.deleteItem(item.id);
-      setLastScanCount(null);
       onLibraryCleared?.();
       setClearStatus(`Removed ${items.length} item${items.length === 1 ? "" : "s"} from your library`);
       setTimeout(() => setClearStatus(null), 3000);
@@ -278,7 +232,7 @@ export function SettingsPage({ onImportItems, activeSection, theme, onThemeChang
     { value: "books", label: "Reading", icon: BookText, description: "Fine-tune how book text is rendered while you read." },
     { value: "ai", label: "Intelligence", icon: Sparkles, description: "Connect OpenRouter, choose the models behind every AI feature, and set limits." },
     { value: "updates", label: "Software Update", icon: Download, description: "Keep Codex current and learn about this build." },
-    { value: "storage", label: "Storage", icon: HardDrive, description: "Reset cached data. Files on disk are never touched." },
+    { value: "storage", label: "Storage", icon: HardDrive, description: "Back up and restore your library, or reset cached data." },
   ];
   const panes = allPanes.filter((p) => p.value !== "appearance" || hasAppearance);
   const pane = panes.find((p) => p.value === activeTab) ?? panes[0];
@@ -358,55 +312,7 @@ export function SettingsPage({ onImportItems, activeSection, theme, onThemeChang
                 <p className="mt-1 text-sm text-label-secondary">{pane.description}</p>
               </div>
 
-              {activeTab === "library" && (
-                <ListGroup title="Library Folder" footer="Scans import new files into the section you’re currently viewing.">
-                  <ListRow
-                    label="Library folder"
-                    description={
-                      libraryPath ? (
-                        <span className="block truncate font-mono text-2xs" title={libraryPath}>
-                          {libraryPath}
-                        </span>
-                      ) : (
-                        "No folder selected"
-                      )
-                    }
-                  >
-                    <Button size="sm" variant="secondary" onClick={handleSelectFolder} className="w-24">
-                      {libraryPath ? "Change…" : "Browse…"}
-                    </Button>
-                  </ListRow>
-
-                  <ListRow
-                    label="Auto-scan on launch"
-                    description="Automatically import new files when the app starts"
-                  >
-                    <Switch checked={autoScan} onCheckedChange={handleAutoScanChange} />
-                  </ListRow>
-
-                  {libraryPath && (
-                    <ListRow
-                      label="Scan library"
-                      description={
-                        lastScanCount !== null ? (
-                          <span className={cn(lastScanCount > 0 && "text-success")}>
-                            {lastScanCount === 0
-                              ? "No new files found"
-                              : `Imported ${lastScanCount} file${lastScanCount !== 1 ? "s" : ""}`}
-                          </span>
-                        ) : (
-                          "Look for new books and comics in your library folder"
-                        )
-                      }
-                    >
-                      <Button size="sm" variant="secondary" onClick={handleScan} disabled={scanning} className="w-24">
-                        <RefreshCw className={cn("size-3.5", scanning && "animate-spin")} />
-                        {scanning ? "Scanning" : "Scan Now"}
-                      </Button>
-                    </ListRow>
-                  )}
-                </ListGroup>
-              )}
+              {activeTab === "library" && <WatchedFoldersGroup />}
 
               {activeTab === "library" && <ReadingStatusGroup />}
 
@@ -447,6 +353,7 @@ export function SettingsPage({ onImportItems, activeSection, theme, onThemeChang
 
               {activeTab === "storage" && (
                 <>
+                  <BackupGroup />
                   <AICacheGroup />
                   <ListGroup
                     title="Reset"

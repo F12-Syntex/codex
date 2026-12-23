@@ -22,13 +22,14 @@ import {
   ResizableHandle,
 } from "@/components/ui/resizable";
 import { SHORTCUT_REGISTRY, parseKeys, matchesShortcut, shouldIgnoreShortcut } from "@/lib/shortcuts";
-import { groupByView, libraryItemToMockItem, type LibraryData, type MockItem } from "@/lib/mock-data";
+import { groupByView, type LibraryData, type MockItem } from "@/lib/mock-data";
 import { DEFAULT_THEME, FONT_FAMILY_CSS, type ThemeConfig } from "@/lib/theme";
 import { BookDetailsModal } from "@/components/content/book-details-modal";
 import { HomePage } from "@/components/content/home-page";
 import { CollectionModals } from "@/components/content/collection-modals";
 import { ShelvesProvider, useShelves } from "@/lib/library/useShelves";
 import { shelfOf, viewOf } from "@shared/library/collections";
+import { DropOverlay, ImportNotice, useImport } from "@/components/content/import-drop";
 import { SeriesReviewModal } from "@/components/content/series-review-modal";
 import { hasRpc, rpc } from "@/lib/ai/rpc";
 import { useLibraryOverview, useLibraryTagRun } from "@/lib/library/useLibraryAI";
@@ -42,6 +43,7 @@ import { FilterChips, filterSummary } from "@/components/library/browse-controls
 import { BulkEditModal } from "@/components/library/bulk-edit-modal";
 import { QuickLook } from "@/components/library/quick-look";
 import { LibraryToasts, useToasts } from "@/components/library/toasts";
+import type { ImportResult } from "@shared/library/files";
 import type { BulkEditRequest, LibraryEvent } from "@shared/library/types";
 import { defaultView } from "@shared/library/shelves";
 
@@ -135,7 +137,7 @@ export default function Home() {
 
   // Listen for library changes (e.g. download auto-import)
   useEffect(() => {
-    window.electronAPI?.onLibraryChanged?.(() => refreshLibrary());
+    return window.electronAPI?.onLibraryChanged?.(() => refreshLibrary());
   }, [refreshLibrary]);
 
   // ── Load settings from database on mount ──────────
@@ -153,37 +155,6 @@ export default function Home() {
       } catch { /* ignore invalid JSON */ }
     });
   }, []);
-
-  // ── Auto-scan on launch ───────────────────────────
-
-  useEffect(() => {
-    if (!window.electronAPI?.getSetting || !window.electronAPI?.scanFolder) return;
-    Promise.all([
-      window.electronAPI.getSetting("autoScan"),
-      window.electronAPI.getSetting("libraryPath"),
-    ]).then(([autoScan, libraryPath]) => {
-      if (autoScan === "true" && libraryPath) {
-        // Scan both sections
-        Promise.all([
-          window.electronAPI.scanFolder(libraryPath, "books", "bookshelf"),
-          window.electronAPI.scanFolder(libraryPath, "comic", "series"),
-        ]).then(([newBooks, newComics]) => {
-          if (newBooks?.length) {
-            setBookData((prev) => {
-              const items = newBooks.map(libraryItemToMockItem);
-              return { ...prev, bookshelf: [...(prev.bookshelf ?? []), ...items] };
-            });
-          }
-          if (newComics?.length) {
-            setComicData((prev) => {
-              const items = newComics.map(libraryItemToMockItem);
-              return { ...prev, series: [...(prev.series ?? []), ...items] };
-            });
-          }
-        });
-      }
-    });
-  }, [setBookData, setComicData]);
 
   // ── Save theme to database (debounced) ────────────
 
@@ -315,37 +286,27 @@ export default function Home() {
     });
   }, []);
 
-  /** Import files via Electron file dialog */
+  // Imports land on the shelf in view (comics always go to Comics). The library reloads itself
+  // through `onLibraryChanged` once files are in.
+  const onPage = PAGE_VIEWS.has(activeView);
+  // Home and collections aren't shelves either: new files land on the section's main one.
+  const shelf = onPage || activeView === "home" || activeView === "collection" ? viewOf("library", activeSection) : activeView;
+  const importer = useImport({ section: activeSection, view: shelf });
+  const { choose, add: addFiles } = importer;
+  const openList = activeView === "collection" ? shelves.collections.find((c) => c.id === collectionId && c.kind === "manual") : undefined;
+  const { setMembers } = shelves;
+  /** Imported while a collection is open: the files join it. */
+  const joinOpenList = useCallback((r: ImportResult | null) => {
+    if (openList && r?.paths.length) void setMembers(openList.id, r.paths, true).catch((e) => console.error("[collections] import", e));
+  }, [openList, setMembers]);
+  const handleDropFiles = useCallback(async (paths: string[]) => joinOpenList(await addFiles(paths)), [addFiles, joinOpenList]);
   const handleImport = useCallback(async () => {
-    if (!window.electronAPI?.importFiles) return;
-    if (PAGE_VIEWS.has(activeView)) return;
-    // Home and collections aren't shelves: new files land on the section's main one.
-    const defaultView = activeView === "home" || activeView === "collection" ? viewOf("library", activeSection) : activeView;
-    const items = await window.electronAPI.importFiles(activeSection, defaultView);
-    if (!items || items.length === 0) return;
-    const mockItems = items.map(libraryItemToMockItem);
-    const setter = activeSection === "books" ? setBookData : setComicData;
-    setter((prev) => ({
-      ...prev,
-      [defaultView]: [...(prev[defaultView] ?? []), ...mockItems],
-    }));
-    const target = activeView === "collection" ? shelves.collections.find((c) => c.id === collectionId) : undefined;
-    if (target?.kind === "manual") {
-      void shelves.setMembers(target.id, items.map((i) => i.filePath), true).catch((e) => console.error("[collections] import", e));
-    }
-  }, [activeSection, activeView, shelves, collectionId, setBookData, setComicData]);
-
-  /** Import items from folder scan (called from Settings) */
-  const handleImportItems = useCallback((items: LibraryItem[]) => {
-    if (items.length === 0) return;
-    const mockItems = items.map(libraryItemToMockItem);
-    const setter = activeSection === "books" ? setBookData : setComicData;
-    const defaultView = activeSection === "books" ? "bookshelf" : "series";
-    setter((prev) => ({
-      ...prev,
-      [defaultView]: [...(prev[defaultView] ?? []), ...mockItems],
-    }));
-  }, [activeSection, setBookData, setComicData]);
+    if (!hasRpc()) return;
+    const r = await choose();
+    joinOpenList(r);
+    // From Settings or What's New: show what came in.
+    if (onPage && r && r.added > 0) setActiveView(shelf);
+  }, [choose, joinOpenList, onPage, shelf]);
 
   useEffect(() => {
     const parsed = SHORTCUT_REGISTRY.filter((s) => !s.grid && s.scope !== "reader").map((s) => ({
@@ -503,7 +464,7 @@ export default function Home() {
 
   // ── Command palette ────────────────────────────
   const { actions, bookActions } = usePaletteActions({
-    section: activeSection, view: activeView, isShelf, viewMode, theme, bookData, comicData, ctx: browseCtx,
+    section: activeSection, view: activeView, viewMode, theme, bookData, comicData, ctx: browseCtx,
     collections: shelves.collections, collectionId,
     openCollection: handleOpenCollection,
     openTextSearch,
@@ -520,7 +481,6 @@ export default function Home() {
       setDockPanel("shortcuts");
     },
     importHere: () => void handleImport(),
-    refreshLibrary,
     openItem: handleOpenItem,
     viewDetails: handleViewDetails,
     moveItem: (item, to, label) => void applyBulk({ ids: [item.id], ...to }, `“${item.title}” moved to ${label}`),
@@ -654,9 +614,7 @@ export default function Home() {
               <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
                 <div className="flex h-full min-h-0 flex-col">
                   {activeView === "settings" ? (
-                    <SettingsPage onImportItems={handleImportItems} onLibraryCleared={refreshLibrary} activeSection={activeSection} theme={theme} onThemeChange={handleThemeChange} />
-                  ) : activeView === "stats" ? (
-                    <StatsPage items={libraryItems} onOpenItem={handleOpenItem} />
+                    <SettingsPage onLibraryCleared={refreshLibrary} theme={theme} onThemeChange={handleThemeChange} />
                   ) : activeView === "changelog" ? (
                     <ChangelogPage />
                   ) : activeView === "installer" ? (
@@ -744,6 +702,8 @@ export default function Home() {
             </div>
           </ResizablePanel>
         </ResizablePanelGroup>
+        <DropOverlay onDrop={handleDropFiles} target={viewLabelMap[shelf]} />
+        <ImportNotice notice={importer.notice} />
         <SearchOverlay
           open={searchOpen}
           onClose={() => setSearchOpen(false)}

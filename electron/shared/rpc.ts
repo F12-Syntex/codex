@@ -38,14 +38,15 @@ import type { ComicOpenResult, ComicPageSize, ComicView } from "./comic/types";
 export type { CancelSelector } from "./ai/types";
 import type { LibraryEvent, LibraryRpcMap } from "./library/types";
 import type { NoteItem, NotesExportRequest, SaveResult } from "./notes/types";
+import type { LibraryFilesEvent, LibraryFilesRpcMap } from "./library/files";
 import type { StatsRpcMap } from "./stats/types";
 import type { SpeechRpcMap } from "./speech/types";
 import type { SearchRpcMap } from "./search/types";
 
 /** `library:*` (smart tagging + series, WS-E Phase 2d) is declared in `./library/types.ts`,
- *  `stats:*` in `./stats/types.ts`, `book:cast:*` (read-aloud voices) in `./speech/types.ts`,
+ *  files, watched folders and backups in `./library/files.ts`, `stats:*` in `./stats/types.ts`, `book:cast:*` (read-aloud voices) in `./speech/types.ts`,
  *  `library:text:*` (search inside books) in `./search/types.ts`. */
-export interface RpcMap extends LibraryRpcMap, StatsRpcMap, SpeechRpcMap, SearchRpcMap {
+export interface RpcMap extends LibraryRpcMap, LibraryFilesRpcMap, StatsRpcMap, SpeechRpcMap, SearchRpcMap {
   // ── WS-A: AI core ─────────────────────────────────────────────────────────
   /** Queue a job. Dedupes onto an identical in-flight job (raising its priority if needed). */
   "ai:submit": (spec: JobSpec) => JobTicket;
@@ -201,8 +202,8 @@ export type RpcResult<K extends RpcChannel> = Awaited<ReturnType<RpcMap[K]>>;
 /** Main → renderer broadcast channels and their payloads. */
 export interface EventMap {
   "ai:event": AIEvent;
-  /** Live reading progress and automatic shelf moves. */
-  "library:event": LibraryEvent;
+  /** Live reading progress, automatic shelf moves, import and backup progress, watched folders. */
+  "library:event": LibraryEvent | LibraryFilesEvent;
 }
 
 export type EventChannel = keyof EventMap;

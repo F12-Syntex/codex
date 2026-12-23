@@ -120,7 +120,7 @@ export const RULE_FIELDS: Readonly<Record<RuleField, RuleFieldSpec>> = {
   series: { label: "Series", input: "text", ops: ["contains", "is", "isNot", "isSet", "isNotSet"] },
   format: {
     label: "Format", input: "choice", ops: ["is", "isNot"],
-    choices: ["EPUB", "PDF", "CBZ", "CBR", "MOBI"].map((f) => ({ value: f, label: f })),
+    choices: ["EPUB", "PDF", "MOBI", "AZW3", "FB2", "TXT", "HTML", "CBZ", "CBR"].map((f) => ({ value: f, label: f })),
   },
   type: {
     label: "Type", input: "choice", ops: ["is"],

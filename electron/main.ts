@@ -4,10 +4,10 @@ import fs from "fs";
 import { pathToFileURL } from "url";
 import { initUpdater } from "./updater";
 import {
-  initDatabase, getDb, getAllItems, addItems, deleteItem, moveItem, transferItem, updateItemMeta,
+  initDatabase, getDb, openDatabaseFile, getAllItems, deleteItem, moveItem, transferItem, updateItemMeta,
   getSetting, setSetting, getAllSettings, getBookmarks, addBookmark, deleteBookmark,
   getQuotes, getAllQuotes, addQuote, updateQuote, deleteQuote,
-  getExcludedPaths, getItemPaths, recordPageView, getReadingActivity, getReadingStats,
+  recordPageView, getReadingActivity, getReadingStats,
   // Wiki
   upsertWikiEntry, getWikiEntries, getWikiEntry, deleteWikiEntry, purgeNullWikiEntries,
   addWikiAliases, getWikiAliases,
@@ -27,8 +27,7 @@ import {
   // Simulate
   upsertBranch, getBranches, getBranchSegments, addSegment, deleteBranch,
 } from "./database";
-import { extractMetadata } from "./metadata";
-import { addBookFiles, scanLibraryFolder } from "./library-scan";
+import { extractMetadata, type ExtractedMetadata } from "./metadata";
 import { parseAnyFormat } from "./book-parser";
 import { closeAllComics, comicCover, comicPageResponse } from "./book/comic-store";
 import { removeComicTemp, removeStaleComicTemp } from "./book/comic-archive";
@@ -38,70 +37,14 @@ import { getDownloads, removeDownload, clearCompletedDownloads, getDownload } fr
 import { COVER_WIDTH, COVERS_PREFIX, CoverStore } from "./covers";
 import { isSameApp, isWebUrl, resolveInside } from "./url-guard";
 import { registerAll } from "./ipc/registry";
+import { registerLibraryFiles, type FileFilter, type LibraryFiles } from "./library/files/ipc";
 import { getAIRuntime, peekAIRuntime } from "./ai/runtime";
 import { PROTECTED_SETTINGS, readLegacySetting, writeLegacySetting } from "./ai/legacy";
+import { formatOf, isComicFormat } from "./shared/library/formats";
 import { safeExternalUrl } from "./shared/pipeline/links";
 import { getLibraryReading } from "./library/ipc";
 import { configureReaderOpener, onBookLastWindowClosed, trackReaderWindow } from "./book/windows";
 import { configureNotesIO } from "./book/notes";
-
-function getFormat(ext: string): string {
-  return ext.slice(1).toUpperCase(); // ".epub" -> "EPUB"
-}
-
-// Gradient palette for imported items (cycles through these)
-const GRADIENTS = [
-  "linear-gradient(135deg, #667eea, #764ba2)",
-  "linear-gradient(135deg, #f093fb, #f5576c)",
-  "linear-gradient(135deg, #4facfe, #00f2fe)",
-  "linear-gradient(135deg, #43e97b, #38f9d7)",
-  "linear-gradient(135deg, #fa709a, #fee140)",
-  "linear-gradient(135deg, #a18cd1, #fbc2eb)",
-  "linear-gradient(135deg, #ff9a9e, #fad0c4)",
-  "linear-gradient(135deg, #84fab0, #8fd3f4)",
-];
-let gradientIndex = 0;
-
-function nextGradient(): string {
-  const g = GRADIENTS[gradientIndex % GRADIENTS.length];
-  gradientIndex++;
-  return g;
-}
-
-interface EnrichedFile {
-  id?: number;
-  name: string;
-  filePath: string;
-  format: string;
-  size: number;
-  title: string;
-  author: string;
-  coverBase64: string;
-  gradient: string;
-}
-
-function enrichFile(fp: string): EnrichedFile {
-  const ext = path.extname(fp).toLowerCase();
-  const stat = fs.statSync(fp);
-  const meta = extractMetadata(fp);
-  return {
-    name: path.basename(fp, ext),
-    filePath: fp,
-    format: getFormat(ext),
-    size: stat.size,
-    title: meta.title,
-    author: meta.author,
-    coverBase64: meta.cover,
-    gradient: nextGradient(),
-  };
-}
-
-/** RAR comics can only be read asynchronously, so their covers are filled in after `enrichFile`. */
-async function enrichBook(fp: string): Promise<EnrichedFile> {
-  const f = enrichFile(fp);
-  if (!f.coverBase64 && (f.format === "CBR" || f.format === "CBZ")) f.coverBase64 = await comicCover(fp);
-  return f;
-}
 
 let coverStore: CoverStore | null = null;
 function covers(): CoverStore {
@@ -118,18 +61,20 @@ function coverOf(id: number): string | undefined {
   return getDb().get<{ cover: string }>("SELECT cover FROM items WHERE id = ?", [id])?.cover;
 }
 
-function toItemRow(f: EnrichedFile, section: string, view: string) {
-  return {
-    title: f.title,
-    author: f.author,
-    cover: covers().save(f.coverBase64),
-    gradient: f.gradient,
-    format: f.format,
-    filePath: f.filePath,
-    size: f.size,
-    section,
-    view,
-  };
+/** Title, author and cover of a new file, with the cover stored on disk. */
+async function readMetadata(file: string): Promise<ExtractedMetadata> {
+  const meta = extractMetadata(file);
+  // RAR comics can only be read asynchronously, so `extractMetadata` leaves their cover out.
+  const cover = meta.cover || (isComicFormat(formatOf(file) ?? "") ? await comicCover(file) : "");
+  return { ...meta, cover: covers().save(cover) };
+}
+
+/** Move inline covers to disk: libraries from before covers lived there, and restored backups. */
+function storeCovers(): void {
+  covers().migrate(getDb()).then(
+    (n) => { if (n > 0) console.log(`[covers] moved ${n} covers to disk`); },
+    (err) => console.warn("[covers] migration stopped", err),
+  );
 }
 
 const isDev = process.env.NODE_ENV === "development";
@@ -150,6 +95,42 @@ protocol.registerSchemesAsPrivileged([
 
 let mainWindow: BrowserWindow | null = null;
 let isQuitting = false;
+let libraryFiles: LibraryFiles | null = null;
+
+/** Import, watched folders, duplicates and backups, with this app's dialogs and folders. */
+function startLibraryFiles(ctx: ReturnType<typeof registerAll>): LibraryFiles {
+  const parent = () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null);
+  const open = async (options: Electron.OpenDialogOptions): Promise<string[]> => {
+    const win = parent();
+    const r = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+    return r.canceled ? [] : r.filePaths;
+  };
+  return registerLibraryFiles(ctx, {
+    readMetadata,
+    storeCovers,
+    releaseCovers: (list) => list.forEach((c) => covers().release(getDb(), c)),
+    chooseFiles: (title: string, filters: FileFilter[], many: boolean) => open({ title, filters, properties: many ? ["openFile", "multiSelections"] : ["openFile"] }),
+    chooseFolder: async (title) => (await open({ title, properties: ["openDirectory"] }))[0] ?? null,
+    chooseSave: async (title, name, filters) => {
+      const options = { title, filters, defaultPath: path.join(app.getPath("documents"), name) };
+      const win = parent();
+      const r = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
+      return r.canceled || !r.filePath ? null : r.filePath;
+    },
+    showFolder: (dir) => {
+      fs.mkdirSync(dir, { recursive: true });
+      void shell.openPath(dir);
+    },
+    relaunch: () => {
+      app.relaunch();
+      app.exit(0);
+    },
+    dataDir: app.getPath("userData"),
+    booksDir: path.join(app.getPath("documents"), "Codex Library"),
+    appVersion: app.getVersion(),
+    openFile: openDatabaseFile,
+  });
+}
 
 function createAppWindow(
   route: string,
@@ -228,7 +209,15 @@ function createWindow() {
   // Initialize database before setting up IPC
   initDatabase();
   // New RPC areas (ai:*, chapters:*, knowledge:*, book:*, assistant:*). Idempotent.
-  registerAll({ db: getDb(), getWindows: () => BrowserWindow.getAllWindows(), ipcMain, bookCacheDir: path.join(app.getPath("userData"), "book-cache") });
+  const areas = registerAll({ db: getDb(), getWindows: () => BrowserWindow.getAllWindows(), ipcMain, bookCacheDir: path.join(app.getPath("userData"), "book-cache") });
+  if (!libraryFiles) {
+    libraryFiles = startLibraryFiles(areas);
+    // After the first paint: look for new files, then fingerprint books from earlier versions.
+    setTimeout(() => {
+      libraryFiles?.watcher.start();
+      void libraryFiles?.importer.rememberExisting();
+    }, 3000);
+  }
   // Phase 2a: the new AI settings become the single source; the legacy key moves into safeStorage.
   try {
     const migrated = getAIRuntime().settings.activateMigration();
@@ -419,22 +408,6 @@ function createWindow() {
     }
   });
 
-  // ── Library: import files via dialog ──────────────
-
-  ipcMain.handle("library:import-files", async (_event, section: string, view: string) => {
-    if (!mainWindow) return [];
-    const result = await dialog.showOpenDialog(mainWindow, {
-      title: "Import files",
-      filters: [
-        { name: "Books & Comics", extensions: ["epub", "pdf", "cbz", "cbr", "mobi"] },
-      ],
-      properties: ["openFile", "multiSelections"],
-    });
-    if (result.canceled) return [];
-
-    return addBookFiles(result.filePaths, { read: async (fp) => toItemRow(await enrichBook(fp), section, view), add: addItems });
-  });
-
   // ── Shell: open external URL ─────────────────────
 
   ipcMain.handle("shell:open-external", (_event, url: unknown) => {
@@ -446,28 +419,6 @@ function createWindow() {
 
   ipcMain.handle("shell:show-item-in-folder", (_event, filePath: string) => {
     return shell.showItemInFolder(filePath);
-  });
-
-  // ── Library: select folder ────────────────────────
-
-  ipcMain.handle("library:select-folder", async () => {
-    if (!mainWindow) return null;
-    const result = await dialog.showOpenDialog(mainWindow, {
-      title: "Select library folder",
-      properties: ["openDirectory"],
-    });
-    if (result.canceled || result.filePaths.length === 0) return null;
-    return result.filePaths[0];
-  });
-
-  // ── Library: scan folder recursively ──────────────
-
-  ipcMain.handle("library:scan-folder", (_event, folderPath: string, section: string, view: string) => {
-    return scanLibraryFolder(folderPath, {
-      skip: () => new Set([...getItemPaths(), ...getExcludedPaths()]),
-      read: async (fp) => toItemRow(await enrichBook(fp), section, view),
-      add: addItems,
-    });
   });
 
   // ── Library: get items from database ──────────────
@@ -657,18 +608,17 @@ function createWindow() {
     return clearCompletedDownloads();
   });
 
-  ipcMain.handle("installer:import-completed", (_event, id: number) => {
+  ipcMain.handle("installer:import-completed", async (_event, id: number) => {
     const row = getDownload(id);
     if (!row?.epub_path) return null;
-    const enriched = enrichFile(row.epub_path);
-    const imported = addItems([toItemRow(enriched, "books", "bookshelf")]);
+    await libraryFiles?.importer.importPaths([row.epub_path], { section: "books", view: "bookshelf" });
     // Notify all windows so the bookshelf refreshes
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed()) {
         win.webContents.send("library:items-changed");
       }
     }
-    return imported;
+    return getAllItems("books").filter((item) => item.filePath === row.epub_path);
   });
 
   ipcMain.handle("installer:proxy-image", async (_event, url: string) => {
@@ -676,12 +626,7 @@ function createWindow() {
   });
 
   // Libraries from before covers lived on disk: move them once the window has settled.
-  setTimeout(() => {
-    covers().migrate(getDb()).then(
-      (n) => { if (n > 0) console.log(`[covers] moved ${n} covers to disk`); },
-      (err) => console.warn("[covers] migration stopped", err),
-    );
-  }, 5000);
+  setTimeout(storeCovers, 5000);
   // Library cards show the final position once a book's reader is closed.
   onBookLastWindowClosed((filePath) => getLibraryReading()?.refresh(filePath));
 

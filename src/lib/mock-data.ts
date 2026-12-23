@@ -1,6 +1,6 @@
 import type { NavView } from "@/components/sidebar/app-sidebar";
 
-export type BookFormat = "EPUB" | "PDF" | "CBZ" | "CBR" | "MOBI";
+export type BookFormat = "EPUB" | "PDF" | "CBZ" | "CBR" | "MOBI" | "AZW3" | "FB2" | "TXT" | "HTML";
 
 export type MockItem = {
   id: number;

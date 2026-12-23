@@ -9,6 +9,7 @@
 import * as React from "react";
 import type { LibraryEvent, LibraryProgress } from "@shared/library/types";
 import { hasRpc, rpc } from "@/lib/ai/rpc";
+import { onLibraryChanged } from "./bridge";
 
 export type ReadingProgressMap = Record<string, LibraryProgress>;
 
@@ -42,8 +43,13 @@ export function useReadingProgress(onShelved: (e: Extract<LibraryEvent, { type: 
         shelvedRef.current(e);
         return;
       }
+      if (e.type !== "progress") return;
       pending.set(e.filePath, e.progress);
       timer ??= setTimeout(flush, Math.max(0, FLUSH_MS - (Date.now() - lastFlush)));
+    });
+    // A restored backup, a moved file or merged copies change saved places behind the readers' backs.
+    const offChanged = onLibraryChanged(() => {
+      rpc("library:progress").then((all) => live && setProgress(all)).catch(() => {});
     });
     // Anything saved while this loads is newer and wins.
     rpc("library:progress").then((all) => live && setProgress((prev) => ({ ...all, ...prev }))).catch(() => {});
@@ -51,6 +57,7 @@ export function useReadingProgress(onShelved: (e: Extract<LibraryEvent, { type: 
     return () => {
       live = false;
       off();
+      offChanged();
       if (timer) clearTimeout(timer);
     };
   }, []);

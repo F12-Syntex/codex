@@ -34,6 +34,7 @@ import { registerLibrary } from "./library/ipc";
 import { registerStats } from "./stats/ipc";
 import { registerSpeech } from "./speech/ipc";
 import { registerSearch } from "./search/ipc";
+import { registerLibraryFiles } from "./library/files/ipc";
 import { setAIRuntimeForTests, type AIRuntime } from "./ai/runtime";
 import { _resetReaderWindowsForTests, trackReaderWindow } from "./book/windows";
 import { _resetBookContentCacheForTests, getBookContentReader } from "./book/content-cache";
@@ -145,7 +146,7 @@ async function boot(opts: { prefs?: Partial<BookAIPrefs>; fakeEnv?: string; item
   const db = await openSqlJsDb();
   // main.ts: initDatabase() creates the legacy tables, then runMigrations(getDb()).
   db.exec("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
-  db.exec("CREATE TABLE IF NOT EXISTS items (id INTEGER PRIMARY KEY, filePath TEXT, title TEXT, author TEXT, format TEXT, section TEXT)");
+  db.exec("CREATE TABLE IF NOT EXISTS items (id INTEGER PRIMARY KEY, filePath TEXT, title TEXT, author TEXT, format TEXT, section TEXT, view TEXT)");
   for (const it of opts.items ?? []) db.run("INSERT INTO items (filePath, title, author, format, section) VALUES (?, ?, '', 'EPUB', 'books')", [it.filePath, it.title]);
   const report = runMigrations(db, AREA_MIGRATIONS, silent);
   assert.deepEqual(report.errors, [], "production migrations apply on a fresh DB");
@@ -185,6 +186,14 @@ async function boot(opts: { prefs?: Partial<BookAIPrefs>; fakeEnv?: string; item
   registerStats(ctx);
   registerSpeech(ctx);
   registerSearch(ctx, { background: false });
+  // main.ts registers these right after registerAll, with its dialogs and folders.
+  registerLibraryFiles(ctx, {
+    readMetadata: () => ({ title: "", author: "", cover: "" }),
+    chooseFiles: async () => [], chooseFolder: async () => null, chooseSave: async () => null,
+    showFolder: () => {}, relaunch: () => {},
+    dataDir: os.tmpdir(), booksDir: os.tmpdir(), appVersion: "0.0.0",
+    openFile: () => { throw new Error("not used here"); },
+  });
   const knowledge = getKnowledgeService()!;
   configureAssistant({ applyEdits: (filePath, edits) => knowledge.applyEdits(filePath, edits) });
   // ── main.ts startup: settings migration activation ──

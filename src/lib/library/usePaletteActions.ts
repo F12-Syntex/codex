@@ -20,13 +20,13 @@ import { APPEARANCE_OPTIONS, type ThemeConfig } from "@/lib/theme";
 import { readState, type BrowseContext } from "@shared/library/browse";
 import type { Collection } from "@shared/library/collections";
 import { defaultView } from "@shared/library/shelves";
+import { describeImport, libraryFiles } from "./files";
 import type { PaletteAction } from "./palette-actions";
 import { checkForUpdates } from "./update-check";
 
 interface PaletteDeps {
   section: Section;
   view: NavView;
-  isShelf: boolean;
   viewMode: ViewMode;
   theme: ThemeConfig;
   bookData: LibraryData;
@@ -44,7 +44,6 @@ interface PaletteDeps {
   toggleSidebar: () => void;
   openShortcuts: () => void;
   importHere: () => void;
-  refreshLibrary: () => void;
   openItem: (item: MockItem) => void;
   viewDetails: (item: MockItem) => void;
   moveItem: (item: MockItem, to: { section?: Section; view?: NavView }, label: string) => void;
@@ -66,31 +65,18 @@ export function usePaletteActions(deps: PaletteDeps): { actions: PaletteAction[]
   const actions = React.useMemo<PaletteAction[]>(() => {
     const d = () => ref.current;
 
-    const importFiles = async () => {
-      if (d().isShelf) return d().importHere();
-      // From Settings or What's New: import to the section's main shelf and show it.
-      const target = defaultView(d().section) as NavView;
-      const items = await window.electronAPI?.importFiles?.(d().section, target);
-      if (!items?.length) return;
-      d().refreshLibrary();
-      d().goTo(d().section, target);
-    };
-
     const scan = async () => {
-      const folder = await window.electronAPI?.getSetting?.("libraryPath");
-      if (!folder) {
-        d().goTo(d().section, "settings");
-        d().toast({ id: "scan", message: "Choose a library folder first, then scan it" });
-        return;
-      }
-      d().toast({ id: "scan", message: "Scanning your library folder…" });
       try {
-        const found = await window.electronAPI.scanFolder(folder, d().section, defaultView(d().section));
-        if (found?.length) d().refreshLibrary();
-        const n = found?.length ?? 0;
-        d().toast({ id: "scan", message: n ? `Added ${n} new ${n === 1 ? "file" : "files"}` : "No new files found" });
+        const { folders } = await libraryFiles.watch.get();
+        if (folders.length === 0) {
+          d().goTo(d().section, "settings");
+          d().toast({ id: "scan", message: "Choose a folder to watch first, then look for new files" });
+          return;
+        }
+        d().toast({ id: "scan", message: "Looking through your watched folders…" });
+        d().toast({ id: "scan", message: describeImport(await libraryFiles.watch.scan()).text });
       } catch {
-        d().toast({ id: "scan", message: "Couldn’t scan the library folder", tone: "danger" });
+        d().toast({ id: "scan", message: "Couldn’t look through your watched folders", tone: "danger" });
       }
     };
 
@@ -103,8 +89,8 @@ export function usePaletteActions(deps: PaletteDeps): { actions: PaletteAction[]
 
     const noun = section === "books" ? "book" : "comic";
     return [
-      { id: "import", title: "Import files…", group: "Actions", icon: Plus, keywords: "add open epub pdf cbz", shortcut: keysOf("import"), suggested: true, run: () => void importFiles() },
-      { id: "scan", title: "Scan library folder", group: "Actions", icon: FolderSearch, keywords: "refresh rescan import find new", run: () => void scan() },
+      { id: "import", title: "Import files…", group: "Actions", icon: Plus, keywords: "add open epub pdf cbz mobi kindle txt", shortcut: keysOf("import"), suggested: true, run: () => d().importHere() },
+      { id: "scan", title: "Look for new files", group: "Actions", icon: FolderSearch, keywords: "scan library folder watched refresh rescan import find", run: () => void scan() },
       {
         id: "text-search", title: (q) => (q.trim() ? `Search inside books for “${q.trim()}”` : "Search inside books"), group: "Actions", icon: TextSearch,
         shortcut: keysOf("text-search"), suggested: true, anyQuery: true, run: (q) => d().openTextSearch(q.trim() || undefined),

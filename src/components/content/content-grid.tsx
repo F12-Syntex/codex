@@ -301,8 +301,8 @@ function emptyStateFor(view: NavView, section: Section) {
         icon: Library,
         title: isComics ? "No series here yet" : "Your shelf is empty",
         description: isComics
-          ? "Import CBZ or CBR archives and they’ll line up here, ready to read."
-          : "Import EPUB, PDF or MOBI files and they’ll line up here, ready to read.",
+          ? "Import or drop CBZ or CBR archives and they’ll line up here, ready to read."
+          : "Import or drop EPUB, PDF, Kindle or text files and they’ll line up here, ready to read.",
         canImport: true,
       };
   }

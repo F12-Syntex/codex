@@ -11,9 +11,9 @@
  */
 
 import fs from "fs";
-import path from "path";
 import type { BookContentV2, SourceChapter } from "../shared/pipeline/types";
 import type { BookContentReader } from "../ai/registry";
+import { extensionOf, formatOf } from "../shared/library/formats";
 import { PARSER_VERSION } from "../shared/pipeline/ids";
 import { toSourceChapter } from "../shared/pipeline/source";
 
@@ -37,7 +37,7 @@ interface Entry {
 }
 
 export function formatFromExtension(filePath: string): string {
-  return path.extname(filePath).slice(1).toUpperCase();
+  return formatOf(filePath) ?? extensionOf(filePath).toUpperCase();
 }
 
 function defaultStat(filePath: string): { mtimeMs: number; size: number } | null {

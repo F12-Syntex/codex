@@ -3,7 +3,13 @@ import { zipPages } from "./book/comic-archive";
 import { readZipEntrySync, readZipIndex } from "./book/zip-reader";
 import fs from "fs";
 import path from "path";
+import { baseTitle, formatOf } from "./shared/library/formats";
 import { decodeEntities } from "./shared/pipeline/html";
+import { readMobiInfo } from "./book/formats/mobi";
+import { readFb2Info } from "./book/formats/fb2";
+import { readTxtInfo } from "./book/formats/txt";
+import { readHtmlInfo } from "./book/formats/html";
+import type { RawBookInfo } from "./book/formats/types";
 
 export interface ExtractedMetadata {
   title: string;
@@ -177,25 +183,48 @@ function extractPdfMetadata(filePath: string): ExtractedMetadata {
   }
 }
 
+// ── MOBI, AZW3, FB2, TXT, HTML ─────────────────────
+
+function withFallback(filePath: string, read: () => RawBookInfo): ExtractedMetadata {
+  let info: Partial<RawBookInfo> = {};
+  try {
+    info = read();
+  } catch { /* damaged or protected file: the reader explains when it is opened */ }
+  return { title: info.title || baseTitle(filePath), author: info.author || "Unknown", cover: info.cover ?? "" };
+}
+
+/** The start of a file: enough for the metadata of plain text. */
+function readHead(filePath: string, bytes: number): Buffer {
+  const fd = fs.openSync(filePath, "r");
+  try {
+    const buf = Buffer.alloc(bytes);
+    return buf.subarray(0, fs.readSync(fd, buf, 0, bytes, 0));
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 // ── Public API ─────────────────────────────────────
 
 export function extractMetadata(filePath: string): ExtractedMetadata {
-  const ext = path.extname(filePath).toLowerCase();
-
-  switch (ext) {
-    case ".epub":
+  switch (formatOf(filePath)) {
+    case "EPUB":
       return extractEpubMetadata(filePath);
-    case ".cbz":
-    case ".cbr": // often a renamed ZIP; real RARs get their cover from comicCover() (async)
+    case "CBZ":
+    case "CBR": // often a renamed ZIP; real RARs get their cover from comicCover() (async)
       return extractCbzMetadata(filePath);
-    case ".pdf":
+    case "PDF":
       return extractPdfMetadata(filePath);
+    case "MOBI":
+    case "AZW3":
+      return withFallback(filePath, () => readMobiInfo(fs.readFileSync(filePath)));
+    case "FB2":
+      return withFallback(filePath, () => readFb2Info(fs.readFileSync(filePath)));
+    case "TXT":
+      return withFallback(filePath, () => readTxtInfo(readHead(filePath, 64 * 1024)));
+    case "HTML":
+      return withFallback(filePath, () => readHtmlInfo(fs.readFileSync(filePath), path.dirname(filePath)));
     default:
-      // MOBI — fallback to filename
-      return {
-        title: path.basename(filePath, ext),
-        author: "Unknown",
-        cover: "",
-      };
+      return { title: baseTitle(filePath), author: "Unknown", cover: "" };
   }
 }

@@ -12,13 +12,6 @@ interface LibraryItem {
   addedAt: string;
 }
 
-interface ImportedFile {
-  name: string;
-  filePath: string;
-  format: string;
-  size: number;
-}
-
 interface UpdateEvent {
   status:
     | "checking"
@@ -306,9 +299,8 @@ interface ElectronAPI {
   ) => () => void;
 
   // Library operations
-  importFiles: (section: string, view: string) => Promise<LibraryItem[]>;
-  selectFolder: () => Promise<string | null>;
-  scanFolder: (folderPath: string, section: string, view: string) => Promise<LibraryItem[]>;
+  /** Where a dropped file or folder is on disk ("" if it isn't on disk). */
+  getPathForFile: (file: File) => string;
   getItems: (section: string) => Promise<LibraryItem[]>;
   deleteItem: (id: number) => Promise<void>;
   moveItem: (id: number, view: string) => Promise<void>;
