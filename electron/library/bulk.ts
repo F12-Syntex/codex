@@ -7,6 +7,7 @@ import { randomUUID } from "crypto";
 import type { SqlDb, SqlValue } from "../db/sql";
 import type { BulkEditRequest, BulkEditResult, BulkEditedItem } from "../shared/library/types";
 import { defaultView, viewInSection } from "../shared/library/shelves";
+import { finishDate, undoKeepingFinishDate } from "./finish-date";
 import type { LibraryReading } from "./reading";
 import type { LibraryStore } from "./store";
 
@@ -23,6 +24,8 @@ type Row = Record<string, SqlValue>;
 interface Snapshot {
   before: ItemRow[];
   after: ItemRow[];
+  /** Finish dates by path, before and after the edit. */
+  finished: { before: Map<string, number | null>; after: Map<string, number | null> };
   /** Rows of the side tables this edit wrote to, before and after it. */
   tables: { table: SideTable; rows: Row[]; after: Row[] }[];
 }
@@ -61,6 +64,10 @@ export class LibraryBulk {
     return out;
   }
 
+  private finishDates(items: readonly ItemRow[]): Map<string, number | null> {
+    return new Map(items.map((i) => [i.filePath, finishDate(this.db, i.filePath)]));
+  }
+
   private rows(table: SideTable, before: readonly ItemRow[]): Row[] {
     return before.flatMap((i) => this.db.all<Row>(`SELECT * FROM ${table} WHERE file_path = ?`, [i.filePath]));
   }
@@ -74,7 +81,7 @@ export class LibraryBulk {
     if (req.view && !VIEWS.includes(req.view)) throw new Error("library: unknown shelf");
     const moves = !!(req.section || req.view);
 
-    const snapshot: Snapshot = { before, after: [], tables: [] };
+    const snapshot: Snapshot = { before, after: [], finished: { before: this.finishDates(before), after: new Map() }, tables: [] };
     this.db.transaction(() => {
       const touched: SideTable[] = [
         ...(req.series ? (["item_series", "item_series_dismissed"] as const) : []),
@@ -106,6 +113,7 @@ export class LibraryBulk {
         }
       }
       snapshot.after = this.items(before.map((i) => i.id));
+      snapshot.finished.after = this.finishDates(before);
       for (const t of snapshot.tables) t.after = this.rows(t.table, before);
     });
 
@@ -127,7 +135,8 @@ export class LibraryBulk {
         const did = after.get(now.id);
         if (did && now.author === did.author) this.db.run("UPDATE items SET author = ? WHERE id = ?", [was.author, now.id]);
         if (did && now.section === did.section && now.view === did.view) {
-          this.db.run("UPDATE items SET section = ?, view = ? WHERE id = ?", [was.section, was.view, now.id]);
+          undoKeepingFinishDate(this.db, now.filePath, s.finished.before.get(now.filePath) ?? null, s.finished.after.get(now.filePath) ?? null, () =>
+            this.db.run("UPDATE items SET section = ?, view = ? WHERE id = ?", [was.section, was.view, now.id]));
         }
       }
       for (const { table, rows, after: wrote } of s.tables) {

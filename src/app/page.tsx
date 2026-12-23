@@ -20,9 +20,13 @@ import {
   ResizableHandle,
 } from "@/components/ui/resizable";
 import { SHORTCUT_REGISTRY, parseKeys, matchesShortcut, shouldIgnoreShortcut } from "@/lib/shortcuts";
-import { groupByView, libraryItemToMockItem, type MockItem } from "@/lib/mock-data";
+import { groupByView, libraryItemToMockItem, type LibraryData, type MockItem } from "@/lib/mock-data";
 import { DEFAULT_THEME, FONT_FAMILY_CSS, type ThemeConfig } from "@/lib/theme";
 import { BookDetailsModal } from "@/components/content/book-details-modal";
+import { HomePage } from "@/components/content/home-page";
+import { CollectionModals } from "@/components/content/collection-modals";
+import { ShelvesProvider, useShelves } from "@/lib/library/useShelves";
+import { shelfOf, viewOf } from "@shared/library/collections";
 import { SeriesReviewModal } from "@/components/content/series-review-modal";
 import { hasRpc, rpc } from "@/lib/ai/rpc";
 import { useLibraryOverview, useLibraryTagRun } from "@/lib/library/useLibraryAI";
@@ -40,6 +44,9 @@ import type { BulkEditRequest, LibraryEvent } from "@shared/library/types";
 import { defaultView } from "@shared/library/shelves";
 
 const viewLabelMap: Record<NavView, string> = {
+  home: "Home",
+  dropped: "Did Not Finish",
+  collection: "Collection",
   bookshelf: "Bookshelf",
   "read-later": "Read Later",
   reading: "Reading",
@@ -60,7 +67,8 @@ const PAGE_VIEWS = new Set<NavView>(["settings", "changelog", "installer"]);
 
 export default function Home() {
   const [activeSection, setActiveSection] = useState<Section>("books");
-  const [activeView, setActiveView] = useState<NavView>("bookshelf");
+  const [activeView, setActiveView] = useState<NavView>("home");
+  const [collectionId, setCollectionId] = useState<number | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>("grid");
@@ -87,6 +95,8 @@ export default function Home() {
       },
     });
   }, [patchItems, showToast]));
+  // Ratings, finish dates and collections, over every book of both sections.
+  const shelves = useShelves({ bookData, comicData, overview, progress: readingProgress });
   // The books being edited; kept while the sheet closes, when the selection is already gone.
   const [bulkItems, setBulkItems] = useState<MockItem[]>([]);
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -189,16 +199,29 @@ export default function Home() {
     setSelectedIds(new Set());
   }, []);
 
-  /** Move an item to a different view within the same section */
-  const handleMoveItem = useCallback((id: number, targetView: NavView) => {
+  const handleOpenCollection = useCallback((id: number) => {
+    setCollectionId(id);
+    setActiveView("collection");
+    setSelectedIds(new Set());
+  }, []);
+
+  /** Which section a book is in: Home and collections show both at once. */
+  const sectionOf = useCallback(
+    (id: number): Section => (Object.values(comicData).some((list) => list?.some((i) => i.id === id)) ? "comic" : "books"),
+    [comicData],
+  );
+
+  /** Move an item to a different view within its section */
+  const handleMoveItem = useCallback((id: number, view: NavView) => {
+    const targetView = viewOf(shelfOf(view), sectionOf(id));
     window.electronAPI?.moveItem(id, targetView);
     patchItems([{ id, view: targetView }]);
-  }, [patchItems]);
+  }, [patchItems, sectionOf]);
 
   /** Delete an item */
   const handleDeleteItem = useCallback((id: number) => {
     window.electronAPI?.deleteItem(id);
-    const setter = activeSection === "books" ? setBookData : setComicData;
+    const setter = sectionOf(id) === "books" ? setBookData : setComicData;
     setter((prev) => {
       const next = { ...prev };
       for (const [view, items] of Object.entries(next)) {
@@ -210,7 +233,7 @@ export default function Home() {
       }
       return prev;
     });
-  }, [activeSection, setBookData, setComicData]);
+  }, [sectionOf, setBookData, setComicData]);
 
   /** Transfer an item between books and comics */
   const handleTransferItem = useCallback((id: number, targetSection: Section) => {
@@ -283,16 +306,21 @@ export default function Home() {
   const handleImport = useCallback(async () => {
     if (!window.electronAPI?.importFiles) return;
     if (PAGE_VIEWS.has(activeView)) return;
-    const defaultView = activeView;
+    // Home and collections aren't shelves: new files land on the section's main one.
+    const defaultView = activeView === "home" || activeView === "collection" ? viewOf("library", activeSection) : activeView;
     const items = await window.electronAPI.importFiles(activeSection, defaultView);
     if (!items || items.length === 0) return;
     const mockItems = items.map(libraryItemToMockItem);
     const setter = activeSection === "books" ? setBookData : setComicData;
     setter((prev) => ({
       ...prev,
-      [activeView]: [...(prev[activeView] ?? []), ...mockItems],
+      [defaultView]: [...(prev[defaultView] ?? []), ...mockItems],
     }));
-  }, [activeSection, activeView, setBookData, setComicData]);
+    const target = activeView === "collection" ? shelves.collections.find((c) => c.id === collectionId) : undefined;
+    if (target?.kind === "manual") {
+      void shelves.setMembers(target.id, items.map((i) => i.filePath), true).catch((e) => console.error("[collections] import", e));
+    }
+  }, [activeSection, activeView, shelves, collectionId, setBookData, setComicData]);
 
   /** Import items from folder scan (called from Settings) */
   const handleImportItems = useCallback((items: LibraryItem[]) => {
@@ -358,11 +386,17 @@ export default function Home() {
     return () => window.removeEventListener("keydown", handler);
   }, [handleSectionChange, handleImport, selectedIds]);
 
-  const viewLabel = viewLabelMap[activeView] ?? activeView;
+  const activeCollection = activeView === "collection" ? shelves.collections.find((c) => c.id === collectionId) : undefined;
+  const viewLabel = activeCollection?.name ?? viewLabelMap[activeView] ?? activeView;
   const data = activeSection === "books" ? bookData : comicData;
+  const { itemsOf } = shelves;
+  const openCollection = useMemo(
+    () => (activeView === "collection" && collectionId !== null ? { id: collectionId, items: itemsOf(collectionId) } : undefined),
+    [activeView, collectionId, itemsOf],
+  );
   const browseCtx = useBrowseContext(readingProgress, overview);
   const { rawItems, items: processedItems, facets, prefs, filtered, continueItems, onSortChange, onFiltersChange, clearFilters } =
-    useShelfBrowse({ section: activeSection, view: activeView, data, ctx: browseCtx });
+    useShelfBrowse({ section: activeSection, view: activeView, data, ctx: browseCtx, collection: openCollection });
   // Every shelf of both sections, so Detect series can show covers of volumes on other shelves.
   const libraryItems = useMemo(
     () => [...Object.values(bookData), ...Object.values(comicData)].flatMap((list) => list ?? []),
@@ -402,16 +436,18 @@ export default function Home() {
   /** Delete multiple items at once */
   const handleBatchDelete = useCallback((ids: Set<number>) => {
     for (const id of ids) window.electronAPI?.deleteItem(id);
-    const setter = activeSection === "books" ? setBookData : setComicData;
-    setter((prev) => {
+    const remove = (prev: LibraryData) => {
       const next = { ...prev };
       for (const [view, items] of Object.entries(next)) {
         if (items) next[view as NavView] = items.filter((i) => !ids.has(i.id));
       }
       return next;
-    });
+    };
+    // A collection's selection can hold both sections.
+    setBookData(remove);
+    setComicData(remove);
     setSelectedIds(new Set());
-  }, [activeSection, setBookData, setComicData]);
+  }, [setBookData, setComicData]);
 
   /** Move multiple items to a different view */
   const handleBatchMove = useCallback((ids: Set<number>, targetView: NavView) => {
@@ -428,7 +464,7 @@ export default function Home() {
 
   // ── Keyboard: arrows, Quick Look, open ─────────
   const itemById = useCallback((id: number | null) => (id === null ? null : libraryItems.find((i) => i.id === id) ?? null), [libraryItems]);
-  const isShelf = !PAGE_VIEWS.has(activeView);
+  const isShelf = !PAGE_VIEWS.has(activeView) && activeView !== "home";
   const nav = useGridNavigation({
     enabled: isShelf,
     selectedId: selectedIds.size === 1 ? [...selectedIds][0] : null,
@@ -452,6 +488,8 @@ export default function Home() {
   // ── Command palette ────────────────────────────
   const { actions, bookActions } = usePaletteActions({
     section: activeSection, view: activeView, isShelf, viewMode, theme, bookData, comicData, ctx: browseCtx,
+    collections: shelves.collections, collectionId,
+    openCollection: handleOpenCollection,
     goTo: (section, view) => {
       setActiveSection(section);
       setActiveView(view);
@@ -550,6 +588,7 @@ export default function Home() {
 
   return (
     <TooltipProvider>
+    <ShelvesProvider value={shelves}>
       <div className="app-canvas relative flex h-full overflow-hidden">
         {/* ── Backdrop: wallpaper, or the living ink canvas ── */}
         {theme.backgroundImage ? (
@@ -580,6 +619,8 @@ export default function Home() {
                     activeView={activeView}
                     onViewChange={(v: NavView) => { setActiveView(v); setSelectedIds(new Set()); }}
                     data={data}
+                    activeCollectionId={collectionId}
+                    onOpenCollection={handleOpenCollection}
                     isDev={isDev}
                   />
                 </div>
@@ -601,6 +642,19 @@ export default function Home() {
                     <ChangelogPage />
                   ) : activeView === "installer" ? (
                     <InstallerPage />
+                  ) : activeView === "home" ? (
+                    <HomePage
+                      coverStyle={theme.coverStyle}
+                      showFormatBadge={theme.showFormatBadge}
+                      readingProgress={readingProgress}
+                      seriesOf={seriesOf}
+                      onImport={handleImport}
+                      onOpenItem={handleOpenItem}
+                      onViewDetails={handleViewDetails}
+                      onMoveItem={handleMoveItem}
+                      onDeleteItem={handleDeleteItem}
+                      onTransferItem={handleTransferItem}
+                    />
                   ) : (
                     <>
                       <ContentGrid
@@ -723,9 +777,16 @@ export default function Home() {
             open={detailsOpen}
             onClose={() => setDetailsOpen(false)}
             onSave={handleSaveDetails}
+            onMove={handleMoveItem}
           />
         )}
+        <CollectionModals
+          shelves={shelves}
+          onSaved={(c, created) => { if (created && !shelves.editor?.addPaths) { setCollectionId(c.id); setActiveView("collection"); } }}
+          onDeleted={(id) => { if (activeView === "collection" && collectionId === id) setActiveView("home"); }}
+        />
       </div>
+    </ShelvesProvider>
     </TooltipProvider>
   );
 }

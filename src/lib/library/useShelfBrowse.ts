@@ -28,7 +28,14 @@ export function useBrowseContext(progress: ReadingProgressMap, overview: Library
   }), [progress, overview]);
 }
 
-export function useShelfBrowse({ section, view, data, ctx }: { section: string; view: string; data: LibraryData; ctx: BrowseContext }) {
+export function useShelfBrowse({ section, view, data, ctx, collection }: {
+  section: string;
+  view: string;
+  data: LibraryData;
+  ctx: BrowseContext;
+  /** The open collection: its books can come from any shelf of both sections. */
+  collection?: { id: number; items: MockItem[] };
+}) {
   const [saved, setSaved] = React.useState<ShelfPrefsMap>({});
   const saveTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const dirty = React.useRef(false);
@@ -42,7 +49,7 @@ export function useShelfBrowse({ section, view, data, ctx }: { section: string; 
     saveTimer.current = setTimeout(() => window.electronAPI?.setSetting(SHELF_PREFS_KEY, JSON.stringify(saved)), 300);
   }, [saved]);
 
-  const key = shelfKey(section, view);
+  const key = collection ? `collection:${collection.id}` : shelfKey(section, view);
   const prefs = saved[key] ?? DEFAULT_PREFS;
   const update = React.useCallback((patch: Partial<ShelfPrefs>) => {
     dirty.current = true;
@@ -53,7 +60,8 @@ export function useShelfBrowse({ section, view, data, ctx }: { section: string; 
   const onFiltersChange = React.useCallback((filters: ShelfFilters) => update({ filters }), [update]);
   const clearFilters = React.useCallback(() => update({ filters: NO_FILTERS }), [update]);
 
-  const rawItems = React.useMemo<MockItem[]>(() => data[view as keyof LibraryData] ?? [], [data, view]);
+  const members = collection?.items;
+  const rawItems = React.useMemo<MockItem[]>(() => members ?? data[view as keyof LibraryData] ?? [], [members, data, view]);
   const facets = React.useMemo(() => shelfFacets(rawItems, ctx), [rawItems, ctx]);
   const items = React.useMemo(
     () => sortItems(filterItems(rawItems, prefs.filters, ctx), prefs.sortField, prefs.sortDir, ctx),

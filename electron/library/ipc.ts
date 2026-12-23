@@ -20,6 +20,7 @@ import { libraryMigrations } from "./schema";
 import { LibraryService } from "./service";
 import { LibraryReading } from "./reading";
 import { LibraryBulk } from "./bulk";
+import { ShelfStore } from "./shelf-store";
 
 let service: LibraryService | null = null;
 
@@ -109,6 +110,15 @@ export function registerLibrary(ctx: AreaContext): LibraryService {
     return bulk.apply(req);
   });
   ctx.handle("library:bulk:undo", (_m, undoId) => bulk.undo(String(undoId)));
+  // Ratings, finish dates and collections.
+  const shelf = new ShelfStore(ctx.db);
+  ctx.handle("library:shelf:overview", () => shelf.overview());
+  ctx.handle("library:shelf:set", (_m, filePath, patch) => shelf.set(filePathArg(filePath), patch ?? {}));
+  ctx.handle("library:collections:list", () => shelf.collections());
+  ctx.handle("library:collections:save", (_m, input) => shelf.save(input));
+  ctx.handle("library:collections:delete", (_m, id) => shelf.remove(id));
+  ctx.handle("library:collections:members", (_m, id, filePaths, member) =>
+    shelf.setMembers(id, Array.isArray(filePaths) ? filePaths.filter((f): f is string => typeof f === "string") : [], member === true));
 
   return svc;
 }

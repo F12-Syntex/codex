@@ -11,6 +11,7 @@ import {
   AUTO_STATUS_KEY, flagsAfterManualMove, NO_FLAGS, rearms, shelfOnEnd, shelfOnOpen, type ReadingFlags,
 } from "../shared/library/reading-status";
 import { isFinishedView } from "../shared/library/shelves";
+import { finishDate, undoKeepingFinishDate } from "./finish-date";
 import { parseProgress, type LibraryStore } from "./store";
 
 interface ItemRow {
@@ -32,6 +33,8 @@ interface UndoEntry {
   from: string;
   to: string;
   flags: ReadingFlags;
+  /** Finish date before and after the move. */
+  finished: { before: number | null; after: number | null };
 }
 
 const MAX_UNDO = 50;
@@ -79,9 +82,10 @@ export class LibraryReading {
   }
 
   private shelve(item: ItemRow, to: string, reason: "opened" | "finished", before: ReadingFlags): void {
+    const dateBefore = finishDate(this.db, item.filePath);
     this.db.run("UPDATE items SET view = ? WHERE id = ?", [to, item.id]);
     const undoId = this.newId();
-    this.undoable.set(undoId, { itemId: item.id, from: item.view, to, flags: before });
+    this.undoable.set(undoId, { itemId: item.id, from: item.view, to, flags: before, finished: { before: dateBefore, after: finishDate(this.db, item.filePath) } });
     if (this.undoable.size > MAX_UNDO) this.undoable.delete(this.undoable.keys().next().value!);
     this.deps.emit?.({
       type: "shelved", reason, undoId, title: item.title,
@@ -154,7 +158,8 @@ export class LibraryReading {
     const item = this.byId(u.itemId);
     if (!item || item.view !== u.to) return null;
     this.db.transaction(() => {
-      this.db.run("UPDATE items SET view = ? WHERE id = ?", [u.from, u.itemId]);
+      undoKeepingFinishDate(this.db, item.filePath, u.finished.before, u.finished.after, () =>
+        this.db.run("UPDATE items SET view = ? WHERE id = ?", [u.from, u.itemId]));
       // Undo is a manual decision: the same automatic move must not come straight back.
       this.setFlags(item.filePath, isFinishedView(u.to)
         ? { ...u.flags, holdFinish: true, reachedEnd: false }

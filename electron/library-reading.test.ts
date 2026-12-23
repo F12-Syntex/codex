@@ -206,3 +206,25 @@ test("undoing a bulk edit keeps tags, series and shelf holds changed after it", 
   assert.equal(series("/b"), "Old");
   assert.equal(db.get<{ h: number }>("SELECT hold_open AS h FROM item_reading WHERE file_path = '/a'")!.h, 1, "taken off Reading by hand since");
 });
+
+test("undo also puts the finish date back, in both directions", async () => {
+  const { db, reading, bulk, lastShelved } = await setup();
+  const date = (fp: string) => db.get<{ finished_at: number | null }>("SELECT finished_at FROM item_shelf WHERE file_path = ?", [fp])?.finished_at ?? null;
+
+  reading.opened("/a");
+  reading.reachedEnd("/a");
+  assert.ok(date("/a"));
+  reading.undo(lastShelved().undoId);
+  assert.equal(date("/a"), null, "never finished, so no date");
+
+  db.run("UPDATE items SET view = 'completed' WHERE id = 2");
+  db.run("UPDATE item_shelf SET finished_at = 123 WHERE file_path = '/b'");
+  const off = bulk.apply({ ids: [2], view: "reading" });
+  bulk.undo(off.undoId);
+  assert.equal(date("/b"), 123, "going back to Finished keeps the original date");
+
+  const on = bulk.apply({ ids: [3], view: "finished" });
+  db.run("UPDATE item_shelf SET finished_at = 456 WHERE file_path = '/c'");
+  bulk.undo(on.undoId);
+  assert.equal(date("/c"), 456, "a date edited since is the user's");
+});

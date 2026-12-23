@@ -7,7 +7,7 @@
 
 import * as React from "react";
 import {
-  ArrowRightLeft, BookOpen, Dices, Download, FolderOpen, FolderSearch, Info, Keyboard, LayoutGrid, Library, List, Moon, PanelLeft, Plus, Quote,
+  ArrowRightLeft, BookOpen, Dices, Download, Folder, FolderOpen, FolderSearch, House, Info, Keyboard, LayoutGrid, Library, List, Moon, PanelLeft, Plus, Quote,
   Settings, Sun, SunDim,
 } from "lucide-react";
 import { sectionNavItems, type NavView, type Section } from "@/components/sidebar/app-sidebar";
@@ -18,6 +18,7 @@ import type { LibraryData, MockItem } from "@/lib/mock-data";
 import { SHORTCUT_REGISTRY } from "@/lib/shortcuts";
 import { APPEARANCE_OPTIONS, type ThemeConfig } from "@/lib/theme";
 import { readState, type BrowseContext } from "@shared/library/browse";
+import type { Collection } from "@shared/library/collections";
 import { defaultView } from "@shared/library/shelves";
 import type { PaletteAction } from "./palette-actions";
 import { checkForUpdates } from "./update-check";
@@ -31,6 +32,10 @@ interface PaletteDeps {
   bookData: LibraryData;
   comicData: LibraryData;
   ctx: BrowseContext;
+  collections: readonly Collection[];
+  /** The open collection, or null. */
+  collectionId: number | null;
+  openCollection: (id: number) => void;
   goTo: (section: Section, view: NavView) => void;
   setViewMode: (m: ViewMode) => void;
   setTheme: (patch: Partial<ThemeConfig>) => void;
@@ -54,7 +59,7 @@ export function usePaletteActions(deps: PaletteDeps): { actions: PaletteAction[]
   React.useLayoutEffect(() => {
     ref.current = deps;
   });
-  const { section, view, viewMode, theme } = deps;
+  const { section, view, viewMode, theme, collections, collectionId } = deps;
 
   const actions = React.useMemo<PaletteAction[]>(() => {
     const d = () => ref.current;
@@ -103,6 +108,11 @@ export function usePaletteActions(deps: PaletteDeps): { actions: PaletteAction[]
       { id: "shortcuts", title: "Keyboard shortcuts", group: "Actions", icon: Keyboard, keywords: "keys help", suggested: true, run: () => d().openShortcuts() },
       { id: "updates", title: "Check for updates", group: "Actions", icon: Download, keywords: "version upgrade", run: () => void checkForUpdates((message, failed) => d().toast({ id: "updates", message, tone: failed ? "danger" : "default" })) },
 
+      { id: "go:home", title: "Home", group: "Go to", icon: House, keywords: "start continue recent", active: view === "home", run: () => d().goTo(d().section, "home") },
+      ...collections.map((c): PaletteAction => ({
+        id: `go:collection:${c.id}`, title: `Collection: ${c.name}`, group: "Go to", icon: Folder, keywords: "go open show list",
+        active: view === "collection" && c.id === collectionId, run: () => d().openCollection(c.id),
+      })),
       ...(["books", "comic"] as const).flatMap((s) => sectionNavItems[s].map((n): PaletteAction => ({
         id: `go:${s}:${n.id}`,
         title: `${SECTION_LABEL[s]}: ${n.label}`,
@@ -128,7 +138,7 @@ export function usePaletteActions(deps: PaletteDeps): { actions: PaletteAction[]
         keywords: "theme colour color", active: theme.accent === o.id, run: () => d().setTheme({ accent: o.id }),
       })),
     ];
-  }, [section, view, viewMode, theme.appearance, theme.accent]);
+  }, [section, view, viewMode, theme.appearance, theme.accent, collections, collectionId]);
 
   const bookActions = React.useCallback((item: MockItem): PaletteAction[] => {
     const d = () => ref.current;

@@ -6,6 +6,7 @@ import {
   Clock,
   BookOpenCheck,
   CheckCircle,
+  CircleSlash,
   Trash2,
   ArrowRightLeft,
   Check,
@@ -20,6 +21,7 @@ import {
 import { BLOOM_MASK, BookCard, coverRadius, extractDominantColor, SPINE_STYLE } from "./book-card";
 import { LazyCell } from "./lazy-cell";
 import { SelectionBar } from "./selection-bar";
+import { CollectionContextSubmenu } from "./collection-menus";
 import { ToolbarScrollContext } from "./content-toolbar";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { BLUR_FADE_LIMIT, BlurFade, blurFadeDelay } from "@/components/ui/blur-fade";
@@ -45,6 +47,7 @@ import { cn } from "@/lib/utils";
 import { bookProgress } from "@/lib/reading-progress";
 import { gridItemProps } from "@/lib/library/useGridNavigation";
 import type { ReadingProgressMap } from "@/lib/library/useReadingProgress";
+import { useShelvesContext } from "@/lib/library/useShelves";
 
 interface ContentGridProps {
   items: MockItem[];
@@ -86,13 +89,14 @@ interface ContentGridProps {
   onDetectSeries?: () => void;
 }
 
-type ReadingProgress = ReadingProgressMap;
+export type ReadingProgress = ReadingProgressMap;
 
 const bookMoveTargets: { view: NavView; label: string; icon: typeof Clock }[] = [
   { view: "bookshelf", label: "Bookshelf", icon: BookOpen },
   { view: "read-later", label: "Read Later", icon: Clock },
   { view: "reading", label: "Reading", icon: BookOpenCheck },
   { view: "finished", label: "Finished", icon: CheckCircle },
+  { view: "dropped", label: "Did Not Finish", icon: CircleSlash },
 ];
 
 const comicMoveTargets: { view: NavView; label: string; icon: typeof Clock }[] = [
@@ -101,6 +105,7 @@ const comicMoveTargets: { view: NavView; label: string; icon: typeof Clock }[] =
   { view: "reading", label: "Reading", icon: BookOpenCheck },
   // Label only: the id stays `completed`. "Finished" everywhere in the UI.
   { view: "completed", label: "Finished", icon: CheckCircle },
+  { view: "dropped", label: "Did Not Finish", icon: CircleSlash },
 ];
 
 /** Grid page rhythm (conventions §5): shared 32px gutter, clears the dock. */
@@ -143,7 +148,7 @@ function bookPct(progress: ReadingProgress, filePath: string, finished = false):
 }
 
 /** "Chapter 8 of 20 · 35%" — the one progress caption. */
-function progressCaption(progress: ReadingProgress, filePath: string, finished = false): string | null {
+export function progressCaption(progress: ReadingProgress, filePath: string, finished = false): string | null {
   const pct = bookPct(progress, filePath, finished);
   if (pct == null) return null;
   const p = progress[filePath];
@@ -277,6 +282,20 @@ function emptyStateFor(view: NavView, section: Section) {
         description: `${isComics ? "Comics" : "Books"} you finish are collected here.`,
         canImport: false,
       };
+    case "dropped":
+      return {
+        icon: CircleSlash,
+        title: "Nothing set aside",
+        description: `Move a ${noun} here when you decide not to finish it.`,
+        canImport: false,
+      };
+    case "collection":
+      return {
+        icon: Library,
+        title: "Nothing in this collection yet",
+        description: "Right-click a book and choose Collections. A smart collection fills itself as books match its rules.",
+        canImport: false,
+      };
     default:
       return {
         icon: Library,
@@ -294,7 +313,7 @@ function emptyStateFor(view: NavView, section: Section) {
    (auto-fit). The card re-grades to its cover: a soft bloom in the cover's
    dominant colour sits behind it (21st.dev "Hero Carousel", crafterui,
    id 24752). */
-function ContinueCard({
+export function ContinueCard({
   item,
   coverStyle,
   pct,
@@ -379,11 +398,11 @@ function ContinueCard({
 }
 
 /* ── Item context menu wrapper ──────────────────────────── */
-function ItemContextMenu({
+export function ItemContextMenu({
   itemId,
   filePath,
-  activeView,
-  section,
+  activeView: shownView,
+  section: shownSection,
   onMove,
   onDelete,
   onTransfer,
@@ -400,6 +419,10 @@ function ItemContextMenu({
   onViewDetails?: () => void;
   children: React.ReactNode;
 }) {
+  // A collection mixes shelves and sections: ask the book itself where it is.
+  const book = useShelvesContext()?.books.get(filePath);
+  const activeView = book?.view ?? shownView;
+  const section = book?.section ?? shownSection;
   const allTargets = section === "books" ? bookMoveTargets : comicMoveTargets;
   const targets = allTargets.filter((t) => t.view !== activeView);
   const transferLabel = section === "books" ? "Move to Comics" : "Move to Books";
@@ -419,6 +442,7 @@ function ItemContextMenu({
           <FolderOpen className="size-4" strokeWidth={1.75} />
           Show in Folder
         </ContextMenuItem>
+        <CollectionContextSubmenu filePath={filePath} />
         <ContextMenuSeparator />
         <ContextMenuLabel>Move to</ContextMenuLabel>
         {targets.map((t) => (
@@ -537,6 +561,7 @@ function GroupCard({
 }
 
 export function ContentGrid({ items, viewMode, coverStyle, showFormatBadge, onMoveItem, onDeleteItem, onTransferItem, onOpenItem, onViewDetails, activeView, section, selectedIds, onToggleSelect, onClearSelection, onBatchDelete, onBatchMove, readingProgress = {}, onImport, filterLabel, onClearFilter, header, seriesOf, onDetectSeries, continueItems = [], onBatchEdit }: ContentGridProps) {
+  const shelves = useShelvesContext();
   const hasSelection = selectedIds.size > 0;
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -598,7 +623,9 @@ export function ContentGrid({ items, viewMode, coverStyle, showFormatBadge, onMo
   const ctxProps = { activeView, section, onMove: onMoveItem, onDelete: onDeleteItem, onTransfer: onTransferItem };
 
   const finishedShelf = isFinishedView(activeView);
-  const getPct = (filePath: string) => bookPct(readingProgress, filePath, finishedShelf);
+  // Collections mix shelves, so "finished" is asked per book there.
+  const isDone = (filePath: string) => finishedShelf || isFinishedView(shelves?.books.get(filePath)?.view ?? activeView);
+  const getPct = (filePath: string) => bookPct(readingProgress, filePath, isDone(filePath));
 
   const allTargets = section === "books" ? bookMoveTargets : comicMoveTargets;
   const moveTargets = allTargets.filter((t) => t.view !== activeView);
@@ -613,6 +640,7 @@ export function ContentGrid({ items, viewMode, coverStyle, showFormatBadge, onMo
         onDelete={() => setConfirmDelete(true)}
         onEdit={onBatchEdit}
         onClear={onClearSelection}
+        filePaths={items.filter((i) => selectedIds.has(i.id)).map((i) => i.filePath)}
       />
 
       <GlassModal
@@ -718,7 +746,7 @@ export function ContentGrid({ items, viewMode, coverStyle, showFormatBadge, onMo
           {items.map((item, i) => {
             const isSelected = selectedIds.has(item.id);
             const pct = getPct(item.filePath);
-            const caption = progressCaption(readingProgress, item.filePath, finishedShelf);
+            const caption = progressCaption(readingProgress, item.filePath, isDone(item.filePath));
             const done = pct != null && pct >= 100;
             return (
               <LazyCell key={item.id} index={i} placeholder={TILE_SPACE}>
@@ -794,7 +822,7 @@ export function ContentGrid({ items, viewMode, coverStyle, showFormatBadge, onMo
   } else {
     /* ── Grid view — "Continue Reading" shelf + covers on the canvas ── */
     const inProgress = continueItems;
-    const showShelf = inProgress.length > 0;
+    const showShelf = inProgress.length > 0 && activeView !== "collection" && activeView !== "dropped";
 
     body = (
       <LibraryScroll header={header}>
@@ -916,6 +944,7 @@ function GroupView({
   onDetectSeries?: () => void;
 }) {
   const [expandedGroup, setExpandedGroup] = useState<string | null>(null);
+  const shelves = useShelvesContext();
   const bySeries = groupBy === "series";
 
   /** Author groups; or series groups (volume order) followed by books outside any series. */
@@ -949,7 +978,7 @@ function GroupView({
   };
 
   const renderBook = (item: MockItem, i: number) => {
-    const pct = bookPct(readingProgress, item.filePath, isFinishedView(ctxProps.activeView));
+    const pct = bookPct(readingProgress, item.filePath, isFinishedView(shelves?.books.get(item.filePath)?.view ?? ctxProps.activeView));
     return (
     <LazyCell key={item.id} index={i} placeholder={CARD_SPACE}>
       {() => (

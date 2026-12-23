@@ -5,6 +5,13 @@ import {
   Clock,
   BookOpenCheck,
   CheckCircle,
+  CircleSlash,
+  House,
+  Folder,
+  ListFilter,
+  Pencil,
+  Plus,
+  Trash2,
   BookCopy,
   Compass,
   Settings,
@@ -16,6 +23,9 @@ import { motion, useReducedMotion } from "motion/react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@/components/ui/context-menu";
+import { useShelvesContext } from "@/lib/library/useShelves";
 import { CodexIdentity } from "@/components/title-bar";
 import type { LibraryData } from "@/lib/mock-data";
 import { cn } from "@/lib/utils";
@@ -24,12 +34,16 @@ import { APP_VERSION } from "@/lib/version";
 export type Section = "books" | "comic";
 
 export type NavView =
+  | "home"
   | "bookshelf"
   | "read-later"
   | "reading"
   | "finished"
   | "series"
   | "completed"
+  | "dropped"
+  /** A collection; which one is `activeCollectionId`. */
+  | "collection"
   | "settings"
   | "changelog"
   | "installer";
@@ -40,6 +54,8 @@ interface AppSidebarProps {
   activeView: NavView;
   onViewChange: (view: NavView) => void;
   data: LibraryData;
+  activeCollectionId?: number | null;
+  onOpenCollection?: (id: number) => void;
   isDev?: boolean;
 }
 
@@ -56,12 +72,14 @@ export const sectionNavItems: Record<Section, { id: NavView; label: string; icon
     { id: "read-later", label: "Read Later", icon: Clock },
     { id: "reading", label: "Reading", icon: BookOpenCheck },
     { id: "finished", label: "Finished", icon: CheckCircle },
+    { id: "dropped", label: "Did Not Finish", icon: CircleSlash },
   ],
   comic: [
     { id: "series", label: "Series", icon: BookCopy },
     { id: "read-later", label: "Read Later", icon: Clock },
     { id: "reading", label: "Reading", icon: BookOpenCheck },
     { id: "completed", label: "Finished", icon: CheckCircle },
+    { id: "dropped", label: "Did Not Finish", icon: CircleSlash },
   ],
 };
 
@@ -160,11 +178,14 @@ export function AppSidebar({
   activeView,
   onViewChange,
   data,
+  activeCollectionId = null,
+  onOpenCollection,
   isDev,
 }: AppSidebarProps) {
   const navItems = sectionNavItems[activeSection];
   const updateVersion = useUpdateAvailable();
   const selectionId = useId();
+  const shelves = useShelvesContext();
 
   return (
     <aside className="glass-thin grain relative flex h-full flex-col overflow-hidden rounded-2xl">
@@ -172,6 +193,17 @@ export function AppSidebar({
       <div className="app-drag-region flex h-9 shrink-0 items-center pl-4.5">
         <CodexIdentity />
       </div>
+
+      {/* ── Home (both sections) ─────────────────── */}
+      <nav aria-label="Overview" className="flex shrink-0 flex-col gap-0.5 px-2 pt-1 pb-2">
+        <NavRow
+          active={activeView === "home"}
+          icon={House}
+          label="Home"
+          selectionId={selectionId}
+          onClick={() => onViewChange("home")}
+        />
+      </nav>
 
       {/* ── Section switcher ─────────────────────── */}
       <div className="shrink-0 px-2 pt-1">
@@ -186,7 +218,7 @@ export function AppSidebar({
 
       {/* ── Collection nav ───────────────────────── */}
       <ScrollArea className="min-h-0 flex-1">
-        <nav aria-label="Collections" className="flex flex-col gap-0.5 px-2 pb-2">
+        <nav aria-label="Library" className="flex flex-col gap-0.5 px-2 pb-2">
           <h2 className="px-2.5 pt-4 pb-1.5 text-section">Library</h2>
           {navItems.map((item) => (
             <NavRow
@@ -200,6 +232,44 @@ export function AppSidebar({
             />
           ))}
         </nav>
+
+        {/* ── Collections (both sections) ────────── */}
+        {shelves && (
+          <nav aria-label="Collections" className="flex flex-col gap-0.5 px-2 pb-2">
+            <div className="flex items-center pt-3 pb-1 pl-2.5">
+              <h2 className="flex-1 text-section">Collections</h2>
+              <Button variant="ghost" size="icon-xs" aria-label="New collection" title="New collection" onClick={() => shelves.openEditor({})}>
+                <Plus strokeWidth={2} />
+              </Button>
+            </div>
+            {shelves.collections.map((c) => (
+              <ContextMenu key={c.id}>
+                <ContextMenuTrigger asChild>
+                  <div>
+                    <NavRow
+                      active={activeView === "collection" && activeCollectionId === c.id}
+                      icon={c.kind === "smart" ? ListFilter : Folder}
+                      label={c.name}
+                      count={shelves.itemsOf(c.id).length}
+                      selectionId={selectionId}
+                      onClick={() => onOpenCollection?.(c.id)}
+                    />
+                  </div>
+                </ContextMenuTrigger>
+                <ContextMenuContent>
+                  <ContextMenuItem onClick={() => shelves.openEditor({ collection: c })}>
+                    <Pencil className="size-4" strokeWidth={1.75} />
+                    {c.kind === "smart" ? "Edit Rules…" : "Rename…"}
+                  </ContextMenuItem>
+                  <ContextMenuItem variant="destructive" onClick={() => shelves.askDelete(c)}>
+                    <Trash2 className="size-4" strokeWidth={1.75} />
+                    Delete Collection…
+                  </ContextMenuItem>
+                </ContextMenuContent>
+              </ContextMenu>
+            ))}
+          </nav>
+        )}
       </ScrollArea>
 
       {/* ── Footer ───────────────────────────────── */}
