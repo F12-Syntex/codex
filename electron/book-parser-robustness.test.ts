@@ -4,6 +4,7 @@ import AdmZip from "adm-zip";
 import fs from "fs";
 import os from "os";
 import path from "path";
+import { comicManifest } from "./book/comic-store";
 import { parseBookContent } from "./book-parser";
 import { extractMetadata } from "./metadata";
 
@@ -36,11 +37,10 @@ test("titles, authors and TOC labels are decoded once", () => {
   assert.ok(parseBookContent(file, "EPUB").toc.some((t) => t.label === "Don’t &lt; stop"));
 });
 
-test("CBZ pages without zero padding are read in order", () => {
+test("CBZ pages without zero padding are read in order", async () => {
   const zip = new AdmZip();
   for (const n of [10, 2, 1, 11]) zip.addFile(`page${n}.png`, Buffer.from([n]));
   const file = path.join(dir, "c.cbz");
   zip.writeZip(file);
-  const pages = parseBookContent(file, "CBZ").chapters[0].htmlParagraphs.map((u) => Buffer.from(u.split(",")[1], "base64")[0]);
-  assert.deepEqual(pages, [1, 2, 10, 11]);
+  assert.deepEqual((await comicManifest(file)).pages.map((p) => p.name), ["page1.png", "page2.png", "page10.png", "page11.png"]);
 });

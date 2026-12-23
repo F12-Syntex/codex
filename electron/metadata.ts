@@ -1,4 +1,6 @@
 import AdmZip from "adm-zip";
+import { zipPages } from "./book/comic-archive";
+import { readZipEntrySync, readZipIndex } from "./book/zip-reader";
 import fs from "fs";
 import path from "path";
 import { decodeEntities } from "./shared/pipeline/html";
@@ -13,11 +15,6 @@ const IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp", ".gif"];
 
 function isImageFile(name: string): boolean {
   return IMAGE_EXTENSIONS.includes(path.extname(name).toLowerCase());
-}
-
-/** Comic page order: "page2" before "page10". */
-export function comparePageNames(a: string, b: string): number {
-  return a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
 }
 
 function bufferToDataUri(buffer: Buffer, filePath: string): string {
@@ -140,16 +137,9 @@ function extractCbzMetadata(filePath: string): ExtractedMetadata {
   };
 
   try {
-    const zip = new AdmZip(filePath);
-    const entries = zip.getEntries()
-      .filter((e) => !e.isDirectory && isImageFile(e.entryName))
-      .sort((a, b) => comparePageNames(a.entryName, b.entryName));
-
-    if (entries.length === 0) return fallback;
-
-    // First image (alphabetically) is the cover
-    const firstImage = entries[0];
-    const cover = bufferToDataUri(firstImage.getData(), firstImage.entryName);
+    const [first] = zipPages(readZipIndex(filePath));
+    if (!first) return fallback;
+    const cover = bufferToDataUri(readZipEntrySync(filePath, first), first.name);
 
     return { ...fallback, cover };
   } catch {
@@ -196,11 +186,12 @@ export function extractMetadata(filePath: string): ExtractedMetadata {
     case ".epub":
       return extractEpubMetadata(filePath);
     case ".cbz":
+    case ".cbr": // often a renamed ZIP; real RARs get their cover from comicCover() (async)
       return extractCbzMetadata(filePath);
     case ".pdf":
       return extractPdfMetadata(filePath);
     default:
-      // CBR, MOBI — fallback to filename
+      // MOBI — fallback to filename
       return {
         title: path.basename(filePath, ext),
         author: "Unknown",

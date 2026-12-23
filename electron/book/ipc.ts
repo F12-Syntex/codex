@@ -28,6 +28,7 @@ import { addAnnotation, deleteAnchor, deleteAnnotation, listAnchors, listAnnotat
 import { collectNotes, copyCard, exportNotes, positionOf, saveCard } from "./notes";
 import { configureLegacyMigration, ensureBookMigrated } from "./legacy-migrate";
 import { revealInReader } from "./windows";
+import { comicManifest, comicSizes, getComicView, prepareComicPlaces, setComicView } from "./comic-store";
 import { peekAIRuntime } from "../ai/runtime";
 
 let lexiconStore: LexiconStore | null = null;
@@ -72,6 +73,13 @@ export function registerBook(ctx: AreaContext, opts?: { parse?: ContentCacheDeps
     if (!req || typeof req.query !== "string") throw new Error("book:find: query required");
     return finder.find(meta.senderId, filePath, req);
   });
+  ctx.handle("book:comic", async (_meta, filePath) => {
+    if (typeof filePath !== "string" || !filePath) throw new Error("book:comic: filePath required");
+    await prepareComicPlaces(ctx.db, filePath);
+    return { manifest: await comicManifest(filePath), ...(await getComicView(ctx.db, filePath)) };
+  });
+  ctx.handle("book:comic:sizes", (_meta, filePath) => comicSizes(filePath));
+  ctx.handle("book:comic:view", (_meta, filePath, view) => setComicView(ctx.db, filePath, view));
 
   configureLegacyMigration({
     db: ctx.db,

@@ -33,6 +33,7 @@ import type {
 } from "./assistant/types";
 
 import type { FindRequest, FindResult } from "./find/types";
+import type { ComicOpenResult, ComicPageSize, ComicView } from "./comic/types";
 
 export type { CancelSelector } from "./ai/types";
 import type { LibraryEvent, LibraryRpcMap } from "./library/types";
@@ -88,6 +89,12 @@ export interface RpcMap extends LibraryRpcMap, StatsRpcMap, SpeechRpcMap, Search
   // ── WS-C: book content, anchors, lexicon ──────────────────────────────────
   /** Parsed + sanitized + id-assigned content; the format is resolved in main. */
   "book:content": (filePath: string) => BookContentV2;
+  /** Comics: pages, sections and the series' saved view. Rejects with a readable message. */
+  "book:comic": (filePath: string) => ComicOpenResult;
+  /** Page sizes once a RAR is unpacked (see `ComicManifest.sizesPending`). */
+  "book:comic:sizes": (filePath: string) => ComicPageSize[];
+  /** Saves the view for every volume of the comic's series. */
+  "book:comic:view": (filePath: string, view: ComicView) => void;
   /** Focus (or open) the book's reader window and navigate to `ref`. */
   "book:reveal": (filePath: string, ref: ParaRef) => void;
   /** Additive: literal search of the whole book. A newer call from the same window cancels the last. */

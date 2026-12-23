@@ -131,7 +131,7 @@ test("CBZ: image paras with stable ids", async () => {
   assert.equal(v.isImageBook, true);
   const ch = v.chapters[0];
   assert.equal(ch.paras.length, 2);
-  assert.ok(ch.paras.every((p) => p.kind === "image" && p.text === "" && p.html.startsWith('<img src="data:image/png;base64,')));
+  assert.ok(ch.paras.every((p) => p.kind === "image" && p.text === "" && p.html.startsWith('<img src="codex-page://')));
   assert.notEqual(ch.paras[0].id, ch.paras[1].id);
   assert.equal(ch.id, chapterIdOf(undefined, 0));
 });

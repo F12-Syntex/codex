@@ -6,6 +6,7 @@
 import path from "path";
 import { Worker } from "worker_threads";
 import type { BookContentV2 } from "../shared/pipeline/types";
+import { IMAGE_FORMAT_RE } from "../shared/comic/types";
 import { cacheFileFor, readCachedBook } from "./parse-disk-cache";
 
 const WORKER = path.join(__dirname, "parse-worker.js");
@@ -23,6 +24,9 @@ function parseInWorker(filePath: string, format: string, cacheFile: string | nul
 /** `cacheDir: null` turns the disk cache off. `key` identifies this version of the file. */
 export function createBookParser(cacheDir: string | null) {
   return async (filePath: string, format: string, key: string): Promise<BookContentV2> => {
+    // Comics are only page links here, and the open archive is shared with the comic reader: in a
+    // worker a RAR would be unpacked a second time.
+    if (IMAGE_FORMAT_RE.test(format)) return (await import("../book-parser")).parseBookContentV2(filePath, format);
     const cacheFile = cacheDir ? cacheFileFor(cacheDir, `${key}|${format}`) : null;
     const cached = cacheFile ? await readCachedBook(cacheFile) : null;
     if (cached) return cached;

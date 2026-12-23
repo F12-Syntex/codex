@@ -29,7 +29,10 @@ import {
 } from "./database";
 import { extractMetadata } from "./metadata";
 import { addBookFiles, scanLibraryFolder } from "./library-scan";
-import { parseBookContent, parsePdfContent } from "./book-parser";
+import { parseAnyFormat } from "./book-parser";
+import { closeAllComics, comicCover, comicPageResponse } from "./book/comic-store";
+import { removeComicTemp, removeStaleComicTemp } from "./book/comic-archive";
+import { COMIC_PAGE_SCHEME } from "./shared/comic/types";
 import { searchNovels, getNovelInfo, getDownloadManager, fetchImageAsDataUrl, getAvailableSources, type NovelInfo } from "./installer";
 import { getDownloads, removeDownload, clearCompletedDownloads, getDownload } from "./database";
 import { COVER_WIDTH, COVERS_PREFIX, CoverStore } from "./covers";
@@ -93,6 +96,13 @@ function enrichFile(fp: string): EnrichedFile {
   };
 }
 
+/** RAR comics can only be read asynchronously, so their covers are filled in after `enrichFile`. */
+async function enrichBook(fp: string): Promise<EnrichedFile> {
+  const f = enrichFile(fp);
+  if (!f.coverBase64 && (f.format === "CBR" || f.format === "CBZ")) f.coverBase64 = await comicCover(fp);
+  return f;
+}
+
 let coverStore: CoverStore | null = null;
 function covers(): CoverStore {
   return (coverStore ??= new CoverStore(path.join(app.getPath("userData"), "covers"), (data) => {
@@ -134,6 +144,8 @@ protocol.registerSchemesAsPrivileged([
       stream: true,
     },
   },
+  // Comic pages, one image per request (electron/book/comic-store.ts).
+  { scheme: COMIC_PAGE_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
 ]);
 
 let mainWindow: BrowserWindow | null = null;
@@ -327,8 +339,7 @@ function createWindow() {
   // ── Reader: get book content ──────────────────────
   ipcMain.handle("reader:get-content", async (_event, filePath: string, format: string) => {
     try {
-      if (format.toUpperCase() === "PDF") return await parsePdfContent(filePath);
-      return parseBookContent(filePath, format);
+      return await parseAnyFormat(filePath, format);
     } catch (err) {
       console.error(`[main] reader:get-content — EXCEPTION:`, err);
       throw err;
@@ -421,7 +432,7 @@ function createWindow() {
     });
     if (result.canceled) return [];
 
-    return addBookFiles(result.filePaths, { read: (fp) => toItemRow(enrichFile(fp), section, view), add: addItems });
+    return addBookFiles(result.filePaths, { read: async (fp) => toItemRow(await enrichBook(fp), section, view), add: addItems });
   });
 
   // ── Shell: open external URL ─────────────────────
@@ -454,7 +465,7 @@ function createWindow() {
   ipcMain.handle("library:scan-folder", (_event, folderPath: string, section: string, view: string) => {
     return scanLibraryFolder(folderPath, {
       skip: () => new Set([...getItemPaths(), ...getExcludedPaths()]),
-      read: (fp) => toItemRow(enrichFile(fp), section, view),
+      read: async (fp) => toItemRow(await enrichBook(fp), section, view),
       add: addItems,
     });
   });
@@ -733,12 +744,23 @@ app.whenReady().then(() => {
     return net.fetch(pathToFileURL(fullPath).toString());
   });
 
+  protocol.handle(COMIC_PAGE_SCHEME, async (request) => {
+    const { status, body, headers } = await comicPageResponse(request.url);
+    return new Response(body ? new Uint8Array(body) : null, { status, headers });
+  });
+  removeStaleComicTemp();
+
   createWindow();
 
   // Restore reader window if one was open when the app last closed
   const last = lastReaderBook();
   if (last?.filePath && fs.existsSync(last.filePath)) openReaderWindow(last);
   else if (last) setSetting("lastReader", ""); // the file is gone
+});
+
+app.on("will-quit", () => {
+  closeAllComics();
+  removeComicTemp();
 });
 
 app.on("window-all-closed", () => {

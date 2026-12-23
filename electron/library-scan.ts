@@ -17,7 +17,7 @@ export interface ScanDeps<Row, Item> {
   /** Paths that must not be read again: already in the library (any section) or deleted by the user. */
   skip: () => ReadonlySet<string>;
   /** Read one file's metadata. A throw skips the file. */
-  read: (filePath: string) => Row;
+  read: (filePath: string) => Row | Promise<Row>;
   /** Persist a batch; returns the rows actually added. */
   add: (rows: Row[]) => Item[];
 }
@@ -45,7 +45,7 @@ export async function addBookFiles<Row, Item>(files: readonly string[], deps: Pi
   let batch: Row[] = [];
   for (const file of files) {
     try {
-      batch.push(deps.read(file));
+      batch.push(await deps.read(file));
     } catch (err) {
       console.warn(`[library] skipped "${file}":`, err);
     }
