@@ -33,9 +33,10 @@ import type {
 
 export type { CancelSelector } from "./ai/types";
 import type { LibraryRpcMap } from "./library/types";
+import type { StatsRpcMap } from "./stats/types";
 
 /** `library:*` (smart tagging + series, WS-E Phase 2d) is declared in `./library/types.ts`. */
-export interface RpcMap extends LibraryRpcMap {
+export interface RpcMap extends LibraryRpcMap, StatsRpcMap {
   // ── WS-A: AI core ─────────────────────────────────────────────────────────
   /** Queue a job. Dedupes onto an identical in-flight job (raising its priority if needed). */
   "ai:submit": (spec: JobSpec) => JobTicket;
@@ -164,7 +165,7 @@ export type EventChannel = keyof EventMap;
 //    require local modules — `electron/foundation.test.ts` checks the copies stay identical) ──
 
 /** RPC channels the preload forwards. Legacy `wiki:*` etc. are NOT reachable through `rpc`. */
-export const RPC_CHANNEL_RE = /^(ai|chapters|bulk|style|book|lexicon|knowledge|assistant|vocab|library):/;
+export const RPC_CHANNEL_RE = /^(ai|chapters|bulk|style|book|lexicon|knowledge|assistant|vocab|library|stats):/;
 
 /** Events the preload lets a renderer subscribe to through `on`. */
 export const EVENT_CHANNELS: readonly EventChannel[] = ["ai:event"];

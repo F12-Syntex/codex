@@ -10,6 +10,7 @@ import {
   Settings,
   Gift,
   Download,
+  ChartColumn,
 } from "lucide-react";
 import { useState, useEffect, useId } from "react";
 import { motion, useReducedMotion } from "motion/react";
@@ -31,6 +32,7 @@ export type NavView =
   | "series"
   | "completed"
   | "settings"
+  | "stats"
   | "changelog"
   | "installer";
 
@@ -66,6 +68,7 @@ const sectionNavItems: Record<Section, { id: NavView; label: string; icon: typeo
 };
 
 const bottomNavItems = [
+  { id: "stats" as const, label: "Stats", icon: ChartColumn },
   { id: "changelog" as const, label: "What's New", icon: Gift },
   { id: "settings" as const, label: "Settings", icon: Settings },
 ];
