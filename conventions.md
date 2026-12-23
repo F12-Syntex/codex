@@ -247,3 +247,18 @@ Apple's discipline, with a bookish identity on top:
     `useSyncExternalStore` with a `false` server snapshot.
 13. **Every window boots through one theme hook** (`useAppTheme` via `WindowShell`), so
     accent, appearance and tint apply in every window, not just the main one.
+
+## 14. Game elements in the text
+
+System messages, stat screens, level-ups, skills, quests and items in LitRPG novels are laid out by
+`electron/shared/pipeline/game.ts` (recognising and markup, pure and tested) and styled by
+`src/lib/game-elements-css.ts` (`ai-fmt-game-*`).
+
+- The book's characters all stay, in order. The card may only add tags; punctuation it stands in
+  for goes in `ai-fmt-game-mark`, hidden but still there for search, copying and read-aloud.
+- One hue per kind, replaced by the rarity's hue when there is one. Everything else is mixed from
+  the page's ink, so all five papers work. Only level-ups and epic or better items may glow, and only
+  inwards: an outer glow shows on the edge of the page beside it.
+- Bar widths are classes (`ai-fmt-game-fill-0` … `-100`): inline styles never pass the sanitizer.
+- New stat names, skill fields and rarity words go in `game-words.ts`. Bump `GAME_VERSION` when the
+  same text would come out differently.

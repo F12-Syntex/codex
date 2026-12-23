@@ -44,6 +44,7 @@ export const DEFAULT_SETTINGS: ReaderSettings = {
   textAlign: "left",
   hyphenate: false,
   paraIndent: "indent",
+  gameElements: true,
   rulerOn: false,
   rulerLines: 3,
   rulerDim: 65,

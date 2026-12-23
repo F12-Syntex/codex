@@ -1,7 +1,7 @@
 /**
  * `buildChapter`: the fixed layer order in one pure function (owner: WS-C). AI_AUDIT §4.5.
  *
- *   0 source → 1 rewrite → 2 format → 3 sanitize → 4 lexicon → 5 annotate → 6 decorate → 7 project
+ *   0 source → 1 rewrite → 2 format (+ game elements) → 3 sanitize → 4 lexicon → 5 annotate → 6 decorate → 7 project
  *
  * PURE: no `electron`, Node or DOM imports. Deterministic for equal inputs. The page, the speed
  * reader and TTS all consume the same `RenderedChapter`, so they can't disagree.
@@ -10,6 +10,7 @@
 import type {
   Annotation, BlockMarker, BuildChapterFn, ParaId, RenderedChapter, RenderedPara, ResolveAnchorFn, VariantKeyOfFn,
 } from "./types";
+import { applyGame, GAME_VERSION, type GameProfile } from "./game";
 import { applyLayers, isFormatFresh, isRewriteFresh, type LayerResult } from "./layers";
 import { applyLexicon, compileLexicon } from "./lexicon";
 import { compileEntities, locateQuote, locateQuoteFuzzy, matchEntities } from "./annotate";
@@ -22,14 +23,15 @@ import { injectLinks, placeLinks, unitsOfHtml, type PlacedLink } from "./links";
 
 const PRIORITY = { highlight: 0, entity: 1, search: 2 } as const;
 
-function variantKey(sourceHash: string, rewriteHash: string, formatHash: string, lexiconVersion: string): string {
-  return "v" + hashOf(sourceHash, rewriteHash, formatHash, lexiconVersion).slice(0, 12);
+function variantKey(sourceHash: string, rewriteHash: string, formatHash: string, lexiconVersion: string, game?: GameProfile | null): string {
+  const parts = [sourceHash, rewriteHash, formatHash, lexiconVersion, ...(game?.active ? [GAME_VERSION] : [])];
+  return "v" + hashOf(...parts).slice(0, 12);
 }
 
 export const variantKeyOf: VariantKeyOfFn = (src, opts) => {
   const rw = isRewriteFresh(src, opts.rewrite) ? opts.rewrite! : null;
   const fmt = isFormatFresh(src, rw, opts.format) ? opts.format! : null;
-  return variantKey(src.sourceHash, rw?.artifactHash ?? "", fmt?.artifactHash ?? "", opts.lexicon.version);
+  return variantKey(src.sourceHash, rw?.artifactHash ?? "", fmt?.artifactHash ?? "", opts.lexicon.version, opts.game);
 };
 
 function mergeMarker(into: BlockMarker | undefined, m: BlockMarker, hostId: ParaId): BlockMarker {
@@ -77,6 +79,14 @@ function withLinks(src: Parameters<BuildChapterFn>[0], covers: readonly ParaId[]
 export const buildChapter: BuildChapterFn = (src, opts) => {
   const lex = compileLexicon(opts.lexicon);
   const layers = applyLayers(src, opts.rewrite, opts.format);
+  if (opts.game?.active) {
+    const base = layers.appliedFormat ? applyLayers(src, opts.rewrite).paras : layers.paras;
+    const entries = layers.appliedFormat?.paras;
+    layers.paras = applyGame(layers.paras, base, src.paras, opts.game, (id) => {
+      const e = entries?.[id];
+      return !!e && "html" in e && !!e.pinned;
+    });
+  }
   const ids = src.paras.map((p) => p.id);
   const byIdMap = new Map<ParaId, number>();
   ids.forEach((id, i) => byIdMap.set(id, i));
@@ -176,6 +186,7 @@ export const buildChapter: BuildChapterFn = (src, opts) => {
       layers.appliedRewrite?.artifactHash ?? "",
       layers.appliedFormat?.artifactHash ?? "",
       opts.lexicon.version,
+      opts.game,
     ),
     paras,
     visible,

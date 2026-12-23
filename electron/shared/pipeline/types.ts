@@ -5,7 +5,7 @@
  * renderer through the `@shared/*` path alias.
  *
  * Fixed layer order (AI_AUDIT §4.5):
- *   0 source → 1 rewrite → 2 format → 3 sanitize → 4 lexicon → 5 annotate → 6 decorate → 7 project
+ *   0 source → 1 rewrite → 2 format (+ game elements) → 3 sanitize → 4 lexicon → 5 annotate → 6 decorate → 7 project
  *
  * Everything derived from book text is anchored by stable ids (`ChapterId`, `ParaId`), never by
  * array index. A layer may only replace a paragraph's html, drop it, or merge it into another
@@ -13,6 +13,7 @@
  */
 
 import type { HighlightColor } from "../notes/types";
+import type { GameProfile } from "./game";
 import type { SanitizeSink } from "./links";
 
 export type HighlightTone = "quote" | "vocab" | HighlightColor;
@@ -125,7 +126,10 @@ export interface RewriteLayer {
 // ── Layer 2: format (markup only) ───────────────────────────────────────────
 
 /** Markup-only. Text must be preserved (validated in main). Keys absent → paragraph unchanged. */
-export type FormatEntry = { html: string } | { mergedInto: ParaId };
+export type FormatEntry =
+  /** `pinned`: the reader asked for this look (style dictionary), so game cards don't replace it. */
+  | { html: string; pinned?: boolean }
+  | { mergedInto: ParaId };
 
 export interface FormatLayer {
   artifactHash: string;
@@ -225,7 +229,7 @@ export interface RenderedPara {
 
 export interface RenderedChapter {
   chapterId: ChapterId;
-  /** hash(sourceHash, rewrite/format artifactHash, lexicon.version). Changes ⇒ re-render; TTS
+  /** hash(sourceHash, rewrite/format artifactHash, lexicon.version, game elements on). Changes ⇒ re-render; TTS
    *  finishes the current paragraph and resumes at `resolveAnchor(new, currentParaId) + 1`. */
   variantKey: string;
   /** Same order and length as `SourceChapter.paras`. */
@@ -239,6 +243,8 @@ export interface BuildOptions {
   rewrite?: RewriteLayer | null;
   format?: FormatLayer | null;
   lexicon: Lexicon;
+  /** Lay out game elements (`game.ts`): the book's profile, or null when switched off. */
+  game?: GameProfile | null;
   entities?: EntityMatcher[];
   annotations?: Annotation[];
   blocks?: BlockMarker[];
@@ -262,7 +268,7 @@ export interface SpeechBoundary {
 export type BuildChapterFn = (src: SourceChapter, opts: BuildOptions) => RenderedChapter;
 
 /** `shared/pipeline/build.ts`. Equal to `buildChapter(src, opts).variantKey` without building. */
-export type VariantKeyOfFn = (src: SourceChapter, opts: Pick<BuildOptions, "rewrite" | "format" | "lexicon">) => string;
+export type VariantKeyOfFn = (src: SourceChapter, opts: Pick<BuildOptions, "rewrite" | "format" | "lexicon" | "game">) => string;
 
 /** `shared/pipeline/build.ts`. Index into `ch.paras` of the rendered para showing `paraId`:
  *  follows `mergedInto`; dropped → next visible (or last visible); unknown id → -1. */

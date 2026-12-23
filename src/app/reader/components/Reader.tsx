@@ -202,6 +202,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   const pipeline = useChapterPipeline(filePath, currentChapter, {
     showRewrite: !!prefs && prefs.rewrite !== "off",
     showFormat: !!prefs?.formatting,
+    showGame: settings.gameElements,
     entities: !!prefs?.knowledge,
     withOriginal: readAloudOriginal,
     annotations: pageAnnotations,

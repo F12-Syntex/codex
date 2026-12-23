@@ -97,17 +97,18 @@ export function useChapterPipeline(
   }, [pipeline, filePath, chapterIndex]);
 
   // Options are compared by identity inside the controller; pass memoised arrays.
-  const { showRewrite, showFormat, entities, withOriginal, annotations, blocks } = opts;
+  const { showRewrite, showFormat, showGame, entities, withOriginal, annotations, blocks } = opts;
   useEffect(() => {
     const patch: Partial<ChapterPipelineOptions> = {};
     if (showRewrite !== undefined) patch.showRewrite = showRewrite;
     if (showFormat !== undefined) patch.showFormat = showFormat;
+    if (showGame !== undefined) patch.showGame = showGame;
     if (entities !== undefined) patch.entities = entities;
     if (withOriginal !== undefined) patch.withOriginal = withOriginal;
     if (annotations !== undefined) patch.annotations = annotations;
     if (blocks !== undefined) patch.blocks = blocks;
     pipeline.setOptions(patch);
-  }, [pipeline, showRewrite, showFormat, entities, withOriginal, annotations, blocks]);
+  }, [pipeline, showRewrite, showFormat, showGame, entities, withOriginal, annotations, blocks]);
 
   const state = useSyncExternalStore(pipeline.subscribe, pipeline.getState, () => IDLE);
   return { ...state, refresh: pipeline.refresh };

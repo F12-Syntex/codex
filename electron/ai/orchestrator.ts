@@ -38,6 +38,7 @@ import { formatRenamedTitle, isStructuralTitle, needsTitle, TITLE_BATCH_MAX, TIT
 import { DEFAULT_COMMENT_PERSONA, COMMENTS_MAX_PER_CHAPTER } from "./prompts/comments";
 import { hashOf } from "./prompts/util";
 import { REWRITE_TASK_VERSION, type RewriteInput, type RewriteOutput } from "./tasks/condense";
+import { gameParaIds, gameProfile, type GameProfile } from "../shared/pipeline/game";
 import { FORMAT_TASK_VERSION, type FormatInput, type FormatOutput } from "./tasks/format";
 import { TITLE_TASK_VERSION, type TitleInput, type TitleOutput } from "./tasks/title";
 import { COMMENTS_TASK_VERSION, type CommentsInput, type CommentsOutput } from "./tasks/comments";
@@ -653,6 +654,14 @@ export class ChapterOrchestrator {
     return [...out.values()].slice(0, 40);
   }
 
+  private async gameProfile(filePath: string): Promise<GameProfile | null> {
+    try {
+      return gameProfile((await this.deps.books.getBook(filePath)).chapters);
+    } catch {
+      return null; // the whole chapter goes to the AI, as before
+    }
+  }
+
   private async runFormat(e: Entry, ch: SourceChapter): Promise<Outcome> {
     const prefs = this.deps.prefs.get(e.filePath);
     let base: FormatInput["base"] = "source";
@@ -685,16 +694,24 @@ export class ChapterOrchestrator {
       baseHash = rewrite.artifactHash;
     }
 
+    // Game elements the reader lays out by itself (`shared/pipeline/game.ts`) need no AI.
+    const onPage = ch.paras.map((p) => {
+      const r = rewrite?.paras[p.id];
+      const hidden = !!rewrite && (!r || "dropped" in r);
+      return { id: p.id, kind: p.kind, hidden, html: r && "html" in r ? r.html : p.html };
+    });
+    const cards = gameParaIds(onPage, await this.gameProfile(e.filePath));
+    if (e.aborted) return "cancelled";
     const paras: FormatInput["paras"] = [];
-    for (const p of ch.paras) {
-      if (p.kind === "image" || p.kind === "rule" || p.html.includes("data:image/")) continue;
-      if (rewrite) {
-        const r = rewrite.paras[p.id];
-        if (!r || "dropped" in r) continue;
-        paras.push({ id: p.id, html: r.html });
-      } else {
-        paras.push({ id: p.id, html: p.html });
+    let gap = false;
+    for (const p of onPage) {
+      if (p.hidden) continue;
+      if (p.kind === "image" || p.kind === "rule" || p.html.includes("data:image/") || cards.has(p.id)) {
+        gap = true;
+        continue;
       }
+      paras.push(gap ? { id: p.id, html: p.html, gap } : { id: p.id, html: p.html });
+      gap = false;
     }
     const dict = this.deps.style.get(e.filePath, this.bookTitle(e.filePath));
     const input: FormatInput = {
@@ -1087,7 +1104,7 @@ export class ChapterOrchestrator {
       const paras = { ...art.data.paras };
       for (const [id, html] of Object.entries(u.paras)) {
         if (!paras[id] || !("html" in paras[id])) continue;
-        paras[id] = { html };
+        paras[id] = { html, pinned: true };
         htmls.push(html);
         n++;
       }

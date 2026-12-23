@@ -50,6 +50,8 @@ export interface ReaderSettings {
   textAlign: TextAlign;
   hyphenate: boolean;
   paraIndent: ParaIndent;
+  /** Show system messages, stat screens, quests and items of game novels as cards. */
+  gameElements: boolean;
   /** Reading ruler: on/off, lines kept clear, how far the rest steps back (percent). */
   rulerOn: boolean;
   rulerLines: number;

@@ -26,7 +26,7 @@ export interface LayeredPara {
   /** Source paras shown by this para (itself first, then merged paras in source order). */
   covers: ParaId[];
   /** Which layer produced `html`. */
-  from: "source" | "rewrite" | "format";
+  from: "source" | "rewrite" | "format" | "game";
 }
 
 export interface LayerResult {
