@@ -3,7 +3,7 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   Maximize2, Minimize2, PanelLeft, ALargeSmall,
-  Bookmark, BookmarkCheck, AudioLines, Sparkles, Zap, Quote,
+  Bookmark, BookmarkCheck, AudioLines, Sparkles, Zap, Quote, NotebookPen, Search,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { WindowControls } from "@/components/window-controls";
@@ -27,6 +27,8 @@ interface ReaderHeaderProps {
   showTTS: boolean;
   showTextSettings: boolean;
   showAI: boolean;
+  showFind?: boolean;
+  onFindToggle?: () => void;
   speedReaderActive: boolean;
   /**
    * When true, Read Aloud and Speed Reader live in the footer pill instead of
@@ -44,6 +46,8 @@ interface ReaderHeaderProps {
   onAIToggle: () => void;
   onSpeedReaderToggle: () => void;
   onOpenQuotes?: () => void;
+  showNotebook?: boolean;
+  onNotebookToggle?: () => void;
 }
 
 const stop = (e: React.MouseEvent) => e.stopPropagation();
@@ -68,6 +72,8 @@ export function ReaderHeader({
   showTTS,
   showTextSettings,
   showAI,
+  showFind = false,
+  onFindToggle,
   speedReaderActive,
   playbackInFooter = true,
   onThemeChange,
@@ -79,6 +85,8 @@ export function ReaderHeader({
   onAIToggle,
   onSpeedReaderToggle,
   onOpenQuotes,
+  showNotebook = false,
+  onNotebookToggle,
 }: ReaderHeaderProps) {
   const reduceMotion = useReducedMotion();
   const showLeftPill = hasMultipleChapters || !isImageBook;
@@ -117,6 +125,11 @@ export function ReaderHeader({
                     )}
                   </motion.span>
                 </AnimatePresence>
+              </ChromeButton>
+            )}
+            {!isImageBook && onFindToggle && (
+              <ChromeButton onMouseDown={stop} onClick={onFindToggle} active={showFind} title="Find in book (Ctrl+F)" aria-label="Find in book">
+                <Search strokeWidth={1.75} />
               </ChromeButton>
             )}
           </div>
@@ -184,6 +197,11 @@ export function ReaderHeader({
                   aria-label={speedReaderActive ? "Exit speed reader" : "Speed reader"}
                 >
                   <Zap strokeWidth={1.75} />
+                </ChromeButton>
+              )}
+              {onNotebookToggle && (
+                <ChromeButton onMouseDown={stop} onClick={onNotebookToggle} active={showNotebook} title="Notebook" aria-label="Notebook">
+                  <NotebookPen strokeWidth={1.75} />
                 </ChromeButton>
               )}
               {onOpenQuotes && (

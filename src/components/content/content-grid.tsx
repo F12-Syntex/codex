@@ -43,6 +43,8 @@ import type { MockItem } from "@/lib/mock-data";
 import type { Section, NavView } from "@/components/sidebar/app-sidebar";
 import { cn } from "@/lib/utils";
 import { bookProgress } from "@/lib/reading-progress";
+import { gridItemProps } from "@/lib/library/useGridNavigation";
+import type { ReadingProgressMap } from "@/lib/library/useReadingProgress";
 
 interface ContentGridProps {
   items: MockItem[];
@@ -61,12 +63,16 @@ interface ContentGridProps {
   onClearSelection: () => void;
   onBatchDelete: (ids: Set<number>) => void;
   onBatchMove: (ids: Set<number>, targetView: NavView) => void;
-  readingProgress?: Record<string, { chapter: number; totalChapters: number }>;
+  readingProgress?: ReadingProgressMap;
+  /** Books in progress for the "Continue Reading" shelf, last read first. */
+  continueItems?: MockItem[];
+  /** Opens the bulk editor for the selection. */
+  onBatchEdit?: () => void;
   /** Optional — shows an Import action in the Bookshelf / Series empty state. */
   onImport?: () => void;
-  /** Active format filter (e.g. "PDF"); the empty state then talks about it. */
+  /** Active filters (e.g. "Unread, PDF"); the empty state then talks about them. */
   filterLabel?: string;
-  /** Clears the format filter (offered by the filtered empty state). */
+  /** Clears the filters (offered by the filtered empty state). */
   onClearFilter?: () => void;
   /**
    * Optional page header (pass `<ContentToolbar … />`). When given it renders
@@ -80,7 +86,7 @@ interface ContentGridProps {
   onDetectSeries?: () => void;
 }
 
-type ReadingProgress = Record<string, { chapter: number; totalChapters: number }>;
+type ReadingProgress = ReadingProgressMap;
 
 const bookMoveTargets: { view: NavView; label: string; icon: typeof Clock }[] = [
   { view: "bookshelf", label: "Bookshelf", icon: BookOpen },
@@ -133,7 +139,7 @@ const thumbRadius = (coverStyle: CoverStyle) => (coverStyle === "rounded" ? "rou
 function bookPct(progress: ReadingProgress, filePath: string, finished = false): number | null {
   const p = progress[filePath];
   if (!p || p.totalChapters <= 0) return null;
-  return bookProgress({ chapterIndex: p.chapter, totalChapters: p.totalChapters, finished });
+  return bookProgress({ chapterIndex: p.chapter, totalChapters: p.totalChapters, page: p.page, totalPages: p.totalPages, finished: finished || p.finished });
 }
 
 /** "Chapter 8 of 20 · 35%" — the one progress caption. */
@@ -198,6 +204,10 @@ function ProgressBarInline({ pct, className }: { pct: number; className?: string
     </div>
   );
 }
+
+/** Keyboard focus on a book (see `useGridNavigation`): ring, and room under the toolbar and dock. */
+const GRID_ITEM =
+  "focus-ring scroll-mt-28 scroll-mb-28 cursor-default rounded-lg select-none focus:[&_.text-headline]:text-brand";
 
 /** Serif section header — editorial rhythm between shelves. No counts. */
 function SectionHeader({ title }: { title: string }) {
@@ -526,7 +536,7 @@ function GroupCard({
   );
 }
 
-export function ContentGrid({ items, viewMode, coverStyle, showFormatBadge, onMoveItem, onDeleteItem, onTransferItem, onOpenItem, onViewDetails, activeView, section, selectedIds, onToggleSelect, onClearSelection, onBatchDelete, onBatchMove, readingProgress = {}, onImport, filterLabel, onClearFilter, header, seriesOf, onDetectSeries }: ContentGridProps) {
+export function ContentGrid({ items, viewMode, coverStyle, showFormatBadge, onMoveItem, onDeleteItem, onTransferItem, onOpenItem, onViewDetails, activeView, section, selectedIds, onToggleSelect, onClearSelection, onBatchDelete, onBatchMove, readingProgress = {}, onImport, filterLabel, onClearFilter, header, seriesOf, onDetectSeries, continueItems = [], onBatchEdit }: ContentGridProps) {
   const hasSelection = selectedIds.size > 0;
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -547,12 +557,12 @@ export function ContentGrid({ items, viewMode, coverStyle, showFormatBadge, onMo
     if (!hasSelection) onOpenItem?.(item);
   }, [hasSelection, onOpenItem]);
 
-  if (items.length === 0) {
+  if (items.length === 0 && (viewMode !== "grid" || continueItems.length === 0)) {
     const empty = filterLabel
       ? {
           icon: ListFilter,
-          title: `No ${filterLabel} files`,
-          description: `Nothing here matches the ${filterLabel} filter.`,
+          title: "No matches",
+          description: `Nothing on this shelf matches ${filterLabel}.`,
           canImport: false,
         }
       : emptyStateFor(activeView, section);
@@ -570,7 +580,7 @@ export function ContentGrid({ items, viewMode, coverStyle, showFormatBadge, onMo
             action={
               filterLabel && onClearFilter ? (
                 <Button variant="secondary" size="sm" onClick={onClearFilter}>
-                  Clear Filter
+                  Clear Filters
                 </Button>
               ) : empty.canImport && onImport ? (
                 <Button size="sm" onClick={onImport}>
@@ -601,6 +611,7 @@ export function ContentGrid({ items, viewMode, coverStyle, showFormatBadge, onMo
         moveTargets={moveTargets}
         onMove={(view) => onBatchMove(selectedIds, view)}
         onDelete={() => setConfirmDelete(true)}
+        onEdit={onBatchEdit}
         onClear={onClearSelection}
       />
 
@@ -657,9 +668,11 @@ export function ContentGrid({ items, viewMode, coverStyle, showFormatBadge, onMo
                     <BlurFade {...fade(i)} yOffset={4}>
                       <ItemContextMenu itemId={item.id} filePath={item.filePath} {...ctxProps} onViewDetails={onViewDetails ? () => onViewDetails(item) : undefined}>
                         <div
+                          {...gridItemProps(item, i)}
                           onClick={(e) => handleItemClick(e, item)}
                           onDoubleClick={() => handleItemDoubleClick(item)}
                           className={cn(
+                            "focus-ring scroll-mt-28 scroll-mb-28 focus:bg-fill-tertiary focus-visible:rounded-md focus-visible:-outline-offset-2",
                             "relative flex h-14 cursor-default items-center gap-3 px-3 transition-colors duration-150 select-none",
                             isSelected ? "bg-brand/15" : "hover:bg-fill-tertiary",
                           )}
@@ -713,9 +726,10 @@ export function ContentGrid({ items, viewMode, coverStyle, showFormatBadge, onMo
                   <BlurFade {...fade(i)}>
                     <ItemContextMenu itemId={item.id} filePath={item.filePath} {...ctxProps} onViewDetails={onViewDetails ? () => onViewDetails(item) : undefined}>
                       <div
+                        {...gridItemProps(item, i)}
                         onClick={(e) => handleItemClick(e, item)}
                         onDoubleClick={() => handleItemDoubleClick(item)}
-                        className="cursor-default select-none"
+                        className={GRID_ITEM}
                       >
                         <SpotlightCard
                           className={cn(
@@ -779,12 +793,7 @@ export function ContentGrid({ items, viewMode, coverStyle, showFormatBadge, onMo
     );
   } else {
     /* ── Grid view — "Continue Reading" shelf + covers on the canvas ── */
-    const inProgress = items
-      .filter((item) => {
-        const pct = getPct(item.filePath);
-        return pct != null && pct < 100;
-      })
-      .slice(0, 3);
+    const inProgress = continueItems;
     const showShelf = inProgress.length > 0;
 
     body = (
@@ -802,11 +811,12 @@ export function ContentGrid({ items, viewMode, coverStyle, showFormatBadge, onMo
               >
                 {inProgress.map((item, i) => (
                   <BlurFade key={item.id} {...fade(i)} className="h-full">
-                    <ItemContextMenu itemId={item.id} filePath={item.filePath} {...ctxProps} onViewDetails={onViewDetails ? () => onViewDetails(item) : undefined}>
+                    <ItemContextMenu itemId={item.id} filePath={item.filePath} {...ctxProps} activeView={item.view} onViewDetails={onViewDetails ? () => onViewDetails(item) : undefined}>
                       <div
+                        {...gridItemProps(item, i)}
                         onClick={(e) => handleItemClick(e, item)}
                         onDoubleClick={() => handleItemDoubleClick(item)}
-                        className="h-full cursor-default select-none"
+                        className={cn(GRID_ITEM, "h-full rounded-2xl focus:[&_.text-title]:text-brand")}
                       >
                         <ContinueCard
                           item={item}
@@ -824,6 +834,9 @@ export function ContentGrid({ items, viewMode, coverStyle, showFormatBadge, onMo
             </section>
           )}
 
+          {items.length === 0 && (
+            <p className="mt-10 text-sm text-label-secondary">Nothing else on this shelf. Your other books are on Read Later, Reading and Finished.</p>
+          )}
           <div className={cn(COVER_GRID, showShelf && "mt-10")}>
             {items.map((item, i) => {
               const pct = getPct(item.filePath);
@@ -833,9 +846,10 @@ export function ContentGrid({ items, viewMode, coverStyle, showFormatBadge, onMo
                     <BlurFade {...fade(i)}>
                       <ItemContextMenu itemId={item.id} filePath={item.filePath} {...ctxProps} onViewDetails={onViewDetails ? () => onViewDetails(item) : undefined}>
                         <div
+                          {...gridItemProps(item, showShelf ? i + 1 : i)}
                           onClick={(e) => handleItemClick(e, item)}
                           onDoubleClick={() => handleItemDoubleClick(item)}
-                          className="cursor-default select-none"
+                          className={GRID_ITEM}
                         >
                           <BookCard
                             {...item}
@@ -942,9 +956,10 @@ function GroupView({
         <BlurFade {...fade(i)}>
           <ItemContextMenu itemId={item.id} filePath={item.filePath} {...ctxProps} onViewDetails={onViewDetails ? () => onViewDetails(item) : undefined}>
             <div
+              {...gridItemProps(item, i)}
               onClick={(e) => onItemClick(e, item)}
               onDoubleClick={() => onItemDoubleClick(item)}
-              className="cursor-default select-none"
+              className={GRID_ITEM}
             >
               <BookCard
                 {...item}
@@ -1015,8 +1030,9 @@ function GroupView({
                   <BlurFade {...fade(i)}>
                     <button
                       type="button"
+                      data-grid-item=""
                       onClick={() => setExpandedGroup(name)}
-                      className="focus-ring block w-full cursor-default rounded-lg text-left"
+                      className="focus-ring block scroll-mt-28 scroll-mb-28 w-full cursor-default rounded-lg text-left"
                     >
                       <GroupCard
                         items={groupItems}

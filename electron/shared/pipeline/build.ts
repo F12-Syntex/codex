@@ -17,6 +17,8 @@ import { decorate, entityWrapper, highlightWrapper, searchWrapper, type DecorRan
 import { walkText } from "./html";
 import { buildSpeech } from "./speech";
 import { hashOf } from "../ai/hash";
+import { isHighlightColor } from "../notes/types";
+import { injectLinks, placeLinks, unitsOfHtml, type PlacedLink } from "./links";
 
 const PRIORITY = { highlight: 0, entity: 1, search: 2 } as const;
 
@@ -59,6 +61,19 @@ function resolveIn(layered: LayerResult["paras"], byId: Map<ParaId, number>, par
   return -1;
 }
 
+/** `html` with the links of every source paragraph it shows marked up (`data-link`). */
+function withLinks(src: Parameters<BuildChapterFn>[0], covers: readonly ParaId[], index: Map<ParaId, number>, html: string): string {
+  let placed: PlacedLink[] | null = null;
+  covers.forEach((id, k) => {
+    const i = index.get(id);
+    if (i === undefined || !src.paras[i].links) return;
+    // Merged paragraphs follow their host in order.
+    const base = covers.slice(0, k).reduce((n, c) => n + unitsOfHtml(src.paras[index.get(c)!].html), 0);
+    (placed ??= []).push(...placeLinks(src.paras[i].links, i, html, base));
+  });
+  return placed ? injectLinks(html, placed) : html;
+}
+
 export const buildChapter: BuildChapterFn = (src, opts) => {
   const lex = compileLexicon(opts.lexicon);
   const layers = applyLayers(src, opts.rewrite, opts.format);
@@ -93,7 +108,7 @@ export const buildChapter: BuildChapterFn = (src, opts) => {
     }
 
     // 4. lexicon (display)
-    const dispHtml = applyLexicon(lp.html, opts.lexicon, "display");
+    const dispHtml = applyLexicon(withLinks(src, lp.covers, byIdMap, lp.html), opts.lexicon, "display");
     const map = walkText(dispHtml);
 
     // 5. annotate
@@ -106,7 +121,15 @@ export const buildChapter: BuildChapterFn = (src, opts) => {
       }
     }
     for (const { a, direct } of annByPara.get(i) ?? []) {
-      if (a.kind === "highlight") {
+      if (a.kind === "highlight" && isHighlightColor(a.tone)) {
+        // The reader's own colour. It must never land on words they didn't pick: only look in the
+        // paragraph it was made on (or the one that paragraph was merged into). If a rewrite
+        // replaced the words, mark that paragraph as a whole, drawn as an outline.
+        if (!lp.covers.includes(a.paraId)) continue;
+        const loc = locateQuote(map.text, a.quote, direct ? a.near : undefined) ?? locateQuoteFuzzy(map.text, a.quote);
+        const range = loc ?? { start: 0, end: map.text.length };
+        ranges.push({ ...range, priority: PRIORITY.highlight, ...highlightWrapper(a.id, a.tone, { noted: a.noted, approx: !loc }) });
+      } else if (a.kind === "highlight") {
         // A quote saved from another variant (e.g. Concise) may not occur verbatim: fall back to
         // the best word-overlap span of its host paragraph (QA-P2-2).
         const loc = locateQuote(map.text, a.quote) ?? locateQuoteFuzzy(map.text, a.quote);

@@ -13,6 +13,21 @@ import { CommentInput } from "./CommentInput";
 import { CommentAvatar, ImageParagraph, Paragraph } from "./Paragraph";
 import type { ThemeClasses, ReadingTheme, TTSStatus, TTSHighlightMode } from "../lib/types";
 import { SelectionToolbar } from "./SelectionToolbar";
+import { flashPassage } from "../lib/highlight-selection";
+import { hyphenateHtml, type ParaIndent, type TextAlign } from "@shared/reader-comfort";
+import { isLightPaper, paperBase } from "../lib/theme";
+import { hasNativeHyphens } from "../lib/native-hyphens";
+import { usePageAnchor, type PositionControl } from "../hooks/usePageAnchor";
+import { ReadingRuler, type RulerSettings } from "./ReadingRuler";
+
+/** Fine typography (Text settings); lengths in em. */
+export interface Typography {
+  letterSpacing: number;
+  wordSpacing: number;
+  textAlign: TextAlign;
+  hyphenate: boolean;
+  paraIndent: ParaIndent;
+}
 
 /** A margin note on a paragraph: AI (artifact, read-only) or the user's (annotation). */
 export interface ReaderComment {
@@ -42,6 +57,10 @@ interface TextContentProps {
   paraSpacing: number;
   padding: number;
   maxTextWidth: number;
+  typography: Typography;
+  /** Keeps the page on the same words through layout changes (`useReadingPosition`). */
+  position: PositionControl;
+  ruler?: (RulerSettings & { onTurn: (dir: "next" | "prev") => void }) | null;
   animated: boolean;
   currentPage: number;
   totalPages: number;
@@ -51,6 +70,10 @@ interface TextContentProps {
   onPageRequest?: (page: number) => void;
   /** Turn to the page showing this paragraph index, then call `onRevealed`. */
   revealParaIndex?: number | null;
+  /** Mark (`data-hl-id`) inside that paragraph to land on, when it starts on a later page. */
+  revealMark?: string;
+  /** The spot inside that paragraph to show (a paragraph can span pages). Default: its start. */
+  revealLocate?: (paraEl: HTMLElement) => Range | null;
   onRevealed?: () => void;
   ttsStatus?: TTSStatus;
   /** Paragraph index being read aloud (-1 = none). */
@@ -105,6 +128,8 @@ const SELECTION_COLORS: Record<string, { bg: string; fg: string }> = {
   dark: { bg: "oklch(0.60 0.20 264 / 45%)", fg: "white" },
   light: { bg: "oklch(0.60 0.20 264 / 35%)", fg: "black" },
   sepia: { bg: "oklch(0.60 0.14 55 / 40%)", fg: "#3d2b1f" },
+  sage: { bg: "oklch(0.60 0.10 150 / 40%)", fg: "#1d2620" },
+  dusk: { bg: "oklch(0.62 0.12 60 / 45%)", fg: "white" },
 };
 
 // TTS word highlight colors — more prominent than selection
@@ -112,6 +137,8 @@ const TTS_HIGHLIGHT_COLORS: Record<string, { bg: string; fg: string }> = {
   dark: { bg: "oklch(0.65 0.18 264 / 40%)", fg: "white" },
   light: { bg: "oklch(0.55 0.18 264 / 30%)", fg: "black" },
   sepia: { bg: "oklch(0.65 0.14 55 / 35%)", fg: "#3d2b1f" },
+  sage: { bg: "oklch(0.58 0.11 150 / 32%)", fg: "#1d2620" },
+  dusk: { bg: "oklch(0.68 0.12 65 / 38%)", fg: "white" },
 };
 
 // TTS paragraph highlight colors — subtle background
@@ -119,6 +146,8 @@ const TTS_PARA_COLORS: Record<string, string> = {
   dark: "oklch(0.65 0.15 264 / 12%)",
   light: "oklch(0.55 0.15 264 / 10%)",
   sepia: "oklch(0.65 0.12 55 / 12%)",
+  sage: "oklch(0.55 0.10 150 / 12%)",
+  dusk: "oklch(0.70 0.11 65 / 12%)",
 };
 
 const EMPTY_COMMENTS = new Map<number, ReaderComment[]>();
@@ -177,6 +206,9 @@ export function TextContent({
   paraSpacing,
   padding,
   maxTextWidth,
+  typography,
+  position,
+  ruler = null,
   animated,
   currentPage,
   totalPages,
@@ -184,6 +216,8 @@ export function TextContent({
   onVisibleRangeChange,
   onPageRequest,
   revealParaIndex = null,
+  revealMark,
+  revealLocate,
   onRevealed,
   ttsStatus,
   ttsParagraphIndex = -1,
@@ -264,6 +298,15 @@ export function TextContent({
     ? Math.max(pageWidth, 800)
     : Math.max(1, Math.floor((pageWidth - columnGap) / 2));
   const stride = pageWidth + columnGap;
+  const { letterSpacing, wordSpacing, textAlign, hyphenate, paraIndent } = typography;
+  /** Everything that can move text without changing it. */
+  const layoutKey = [
+    fontFamily, fontSize, lineHeight, paraSpacing, letterSpacing, wordSpacing, textAlign, hyphenate, paraIndent,
+    pageWidth, contentHeight, colWidth, extraParagraphs.length, simulateMode, simulateInputVisible,
+  ].join("|");
+  const { relocate } = usePageAnchor({
+    control: position, sliderRef, chapterId, currentPage, stride: pageWidth > 0 && contentHeight > 0 ? stride : 0, layoutKey, content: shown,
+  });
   /** Distance between the left edges of adjacent layout columns. */
   const columnPitch = useSingleCol ? stride : stride / 2;
 
@@ -281,7 +324,7 @@ export function TextContent({
     const innerH = outer.clientHeight - padding * 2;
     // Measure: a column never exceeds maxTextWidth or 70ch. A single-column
     // page is one such column; a two-column spread is two plus the gap.
-    const colMax = Math.min(maxTextWidth, Math.round(70 * measureCh(fontFamily, fontSize)));
+    const colMax = Math.min(maxTextWidth, Math.round(70 * (measureCh(fontFamily, fontSize) + letterSpacing * fontSize)));
     const singleCol = outerW < 1200 || singleColFrozenRef.current;
     const pw = Math.max(1, Math.min(innerW, singleCol ? colMax : colMax * 2 + columnGap));
 
@@ -289,7 +332,7 @@ export function TextContent({
     setPageWidth(pw);
     setContentHeight(innerH);
 
-  }, [padding, maxTextWidth, columnGap, fontFamily, fontSize, commentsEnabled]);
+  }, [padding, maxTextWidth, columnGap, fontFamily, fontSize, letterSpacing, commentsEnabled]);
 
   // Count pages from the laid-out DOM. Runs after every commit that can change the layout, so the
   // count always matches the columns on screen (a count read before the new column width was
@@ -313,20 +356,20 @@ export function TextContent({
 
   useLayoutEffect(() => {
     countPages();
-  }, [countPages, colWidth, shown, extraParagraphs, streamText, fontFamily, fontSize, lineHeight, paraSpacing, simulateMode, simulateGenerating, simulateInputVisible]);
+  }, [countPages, layoutKey, colWidth, shown, extraParagraphs, streamText, fontFamily, fontSize, lineHeight, paraSpacing, simulateMode, simulateGenerating, simulateInputVisible]);
 
   // Late layout shifts: web fonts swapping in, images decoding.
   useEffect(() => {
     const slider = sliderRef.current;
     let alive = true;
-    void document.fonts?.ready.then(() => { if (alive) countPages(); });
-    const onLoad = () => countPages();
+    void document.fonts?.ready.then(() => { if (alive) { countPages(); relocate(); } });
+    const onLoad = () => { countPages(); relocate(); };
     slider?.addEventListener("load", onLoad, true);
     return () => {
       alive = false;
       slider?.removeEventListener("load", onLoad, true);
     };
-  }, [countPages]);
+  }, [countPages, relocate]);
 
 
   useEffect(() => {
@@ -366,20 +409,28 @@ export function TextContent({
       }
     }
     onVisibleRangeChange(Math.max(0, first), Math.max(0, last));
-  }, [currentPage, stride, pageWidth, onVisibleRangeChange, shown, totalPages]);
+  }, [currentPage, stride, pageWidth, onVisibleRangeChange, shown, totalPages, layoutKey]);
 
   // Reveal a paragraph (bookmark, citation, branch): turn to its page once laid out.
   useEffect(() => {
     if (revealParaIndex === null || revealParaIndex < 0 || stride <= 0) return;
     const slider = sliderRef.current;
-    const el = slider?.querySelector<HTMLElement>(`[data-para-idx="${revealParaIndex}"]`);
+    if (!slider) return;
+    // The chapter title repeated as a paragraph isn't rendered: show the one after it.
+    const el = slider.querySelector<HTMLElement>(`[data-para-idx="${revealParaIndex}"]`)
+      ?? Array.from(slider.querySelectorAll<HTMLElement>("[data-para-idx]")).find((x) => Number(x.dataset.paraIdx) > revealParaIndex);
     if (!el) return;
-    const page = Math.floor(el.offsetLeft / stride);
+    const mark = revealMark ? el.querySelector(`[data-hl-id="${CSS.escape(revealMark)}"]`) : null;
+    const spot = (mark ?? revealLocate?.(el))?.getClientRects()[0];
+    const left = spot ? spot.left - slider.getBoundingClientRect().left : el.offsetLeft;
+    const page = Math.floor((Math.max(0, left) + 1) / stride);
     if (page >= 0 && page < totalPages) {
       onPageRequest?.(page);
       onRevealed?.();
+      // A located spot (search match, link target) has its own marking.
+      if (mark || !revealLocate) flashPassage(mark ?? el);
     }
-  }, [revealParaIndex, stride, totalPages, onPageRequest, onRevealed]);
+  }, [revealParaIndex, revealMark, revealLocate, stride, totalPages, onPageRequest, onRevealed]);
 
   // Reset single-col detection on chapter change
   useEffect(() => {
@@ -432,6 +483,8 @@ export function TextContent({
   }, []);
 
   const paragraphsJSX = useMemo(() => {
+    const softHyphens = hyphenate && !hasNativeHyphens();
+    const indentOf = (k: number) => (k > 0 && paraIndent === "indent" ? fontSize * 1.5 : undefined);
     const isRead = (idx: number) => ttsShowReadMark && ttsHighWaterMark >= 0 && (
       ttsParagraphIndex >= 0
         ? (idx < ttsParagraphIndex && idx <= ttsHighWaterMark)
@@ -457,7 +510,8 @@ export function TextContent({
       }
 
       const isFirst = i === firstTextIndex;
-      const renderedHtml = isFirst ? buildFirstParagraph(html) : html;
+      const withBreaks = softHyphens ? hyphenateHtml(html) : html;
+      const renderedHtml = isFirst ? buildFirstParagraph(withBreaks) : withBreaks;
       const paraComments = commentsByPara.get(i);
       const hasComments = commentsEnabled && !!paraComments && paraComments.length > 0;
 
@@ -468,7 +522,7 @@ export function TextContent({
           paraId={p.id}
           html={renderedHtml}
           marginBottom={paraSpacing}
-          textIndent={!isFirst && k > 0 ? fontSize * 1.5 : undefined}
+          textIndent={isFirst ? undefined : indentOf(k)}
           opacity={opacityOf(i)}
           hasAiComment={hasComments && paraComments.some((c) => c.author === "ai")}
           hasUserComment={hasComments && paraComments.some((c) => c.author === "user")}
@@ -485,10 +539,10 @@ export function TextContent({
         <Paragraph
           key={`branch-${k}`}
           index={idx}
-          html={html}
+          html={softHyphens ? hyphenateHtml(html) : html}
           className="reader-branch-para"
           marginBottom={paraSpacing}
-          textIndent={fontSize * 1.5}
+          textIndent={indentOf(1)}
           opacity={opacityOf(idx)}
         />
       );
@@ -503,6 +557,8 @@ export function TextContent({
     firstTextIndex,
     fontSize,
     paraSpacing,
+    paraIndent,
+    hyphenate,
     ttsShowReadMark,
     ttsHighWaterMark,
     ttsParagraphIndex,
@@ -861,11 +917,7 @@ export function TextContent({
 
   const translateX = currentPage * stride;
 
-  const readingTheme: ReadingTheme = theme.bgRaw === "#f4ecd8"
-    ? "sepia"
-    : theme.bgRaw === "#fafafa"
-      ? "light"
-      : "dark";
+  const readingTheme: ReadingTheme = readingThemeProp ?? "dark";
   const sel = SELECTION_COLORS[readingTheme] ?? SELECTION_COLORS.dark;
   const ttsCol = TTS_HIGHLIGHT_COLORS[readingTheme] ?? TTS_HIGHLIGHT_COLORS.dark;
   const ttsParaCol = TTS_PARA_COLORS[readingTheme] ?? TTS_PARA_COLORS.dark;
@@ -884,7 +936,7 @@ export function TextContent({
       <div
         ref={clipperRef}
         className={`mx-auto${slideClass ? ` ${slideClass}` : ""}`}
-        data-reading-theme={readingThemeProp ?? readingTheme}
+        data-reading-theme={paperBase(readingTheme)}
         style={{
           width: `${pageWidth}px`,
           height: `${contentHeight}px`,
@@ -910,6 +962,10 @@ export function TextContent({
             fontFamily,
             fontSize: `${fontSize}px`,
             lineHeight,
+            letterSpacing: letterSpacing ? `${letterSpacing}em` : undefined,
+            wordSpacing: wordSpacing ? `${wordSpacing}em` : undefined,
+            textAlign,
+            hyphens: hyphenate ? "auto" : "manual",
             transform: `translateX(-${translateX}px)`,
             transition: animated
               ? "transform 0.3s cubic-bezier(0.22, 1, 0.36, 1)"
@@ -1106,7 +1162,7 @@ export function TextContent({
               width: `${r.width + 4}px`,
               height: "2px",
               borderRadius: "1px",
-              backgroundColor: ttsCol.fg === "white" ? "rgba(255,255,255,0.55)" : "rgba(0,0,0,0.35)",
+              backgroundColor: !isLightPaper(readingTheme) ? "rgba(255,255,255,0.55)" : "rgba(0,0,0,0.35)",
               pointerEvents: "none",
               transition: "left 0.05s ease, top 0.05s ease, width 0.05s ease",
               zIndex: 1,
@@ -1136,6 +1192,19 @@ export function TextContent({
             }}
           />
         ))}
+
+        {ruler && !speedReaderActive && (
+          <ReadingRuler
+            {...ruler}
+            sliderRef={sliderRef} pageRef={clipperRef}
+            currentPage={currentPage} stride={stride} pageWidth={pageWidth}
+            columnPitch={columnPitch} columnGap={columnGap}
+            linePx={fontSize * lineHeight} fontSize={fontSize}
+            layoutKey={layoutKey} content={shown}
+            // Night's paper is a see-through tint (--bg-inset) over the canvas; the ruler needs it solid.
+            paper={readingTheme === "dark" ? "color-mix(in srgb, black 28%, var(--canvas))" : theme.bgRaw}
+          />
+        )}
 
         {/* Text selection toolbar */}
         <SelectionToolbar
@@ -1262,6 +1331,8 @@ export function TextContent({
         .comment-badge:hover {
           opacity: 1 !important;
         }
+        /* Break marker of hyphenateHtml(): the soft hyphen is drawn, never part of the text. */
+        .hy::before { content: "\\00AD"; }
         .reader-image img {
           max-width: 100%;
           height: auto;

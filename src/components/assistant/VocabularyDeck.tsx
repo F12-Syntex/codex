@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { cn } from "@/lib/utils";
 import { useVocabDeck } from "@/lib/assistant/useVocab";
+import { DrillSession } from "@/components/companion/DrillSession";
 
 const GRADE_LABEL: Record<SrsGrade, string> = { again: "Again", hard: "Hard", good: "Good", easy: "Easy" };
 
@@ -105,6 +106,7 @@ export function VocabularyDeck({ open, onClose, filePath, scopeLabel }: Vocabula
   const deck = useVocabDeck(filePath, open);
   const [view, setView] = React.useState<"review" | "words">("review");
   const [queue, setQueue] = React.useState<Turn[] | null>(null);
+  const [drilling, setDrilling] = React.useState(false);
   const [revealed, setRevealed] = React.useState(false);
   const [done, setDone] = React.useState(0);
   const [now, setNow] = React.useState(0);
@@ -112,6 +114,7 @@ export function VocabularyDeck({ open, onClose, filePath, scopeLabel }: Vocabula
   React.useEffect(() => {
     if (!open) {
       setQueue(null);
+      setDrilling(false);
       setRevealed(false);
       setDone(0);
     } else setNow(Date.now());
@@ -178,7 +181,9 @@ export function VocabularyDeck({ open, onClose, filePath, scopeLabel }: Vocabula
         />
 
         {view === "review" ? (
-          card && queue ? (
+          drilling ? (
+            <DrillSession due={deck.due} onGrade={deck.review} onExit={() => setDrilling(false)} />
+          ) : card && queue ? (
             <div className="space-y-4">
               <div className="flex items-center gap-2 text-2xs tabular-nums text-label-tertiary">
                 <div className="h-1 flex-1 overflow-hidden rounded-xs bg-fill-tertiary">
@@ -260,7 +265,12 @@ export function VocabularyDeck({ open, onClose, filePath, scopeLabel }: Vocabula
                         : "Come back later; cards return when they’re due."}
                 </p>
               </div>
-              {deck.due.length > 0 && <Button onClick={startSession}>{queue ? "Review again" : "Start review"}</Button>}
+              {deck.due.length > 0 && (
+                <div className="flex gap-2">
+                  <Button onClick={startSession}>{queue ? "Review again" : "Start review"}</Button>
+                  <Button variant="secondary" onClick={() => setDrilling(true)}>Fill in the blanks</Button>
+                </div>
+              )}
             </div>
           )
         ) : deck.items.length === 0 ? (

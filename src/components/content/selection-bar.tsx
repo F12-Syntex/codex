@@ -17,7 +17,7 @@
 
 import * as React from "react";
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "motion/react";
-import { ArrowRightLeft, Trash2, X } from "lucide-react";
+import { ArrowRightLeft, PencilLine, Trash2, X } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -41,6 +41,7 @@ interface SelectionBarProps<V extends string> {
   moveTargets: SelectionBarTarget<V>[];
   onMove: (view: V) => void;
   onDelete: () => void;
+  onEdit?: () => void;
   onClear: () => void;
 }
 
@@ -49,6 +50,7 @@ export function SelectionBar<V extends string>({
   moveTargets,
   onMove,
   onDelete,
+  onEdit,
   onClear,
 }: SelectionBarProps<V>) {
   const reduce = useReducedMotion();
@@ -91,6 +93,18 @@ export function SelectionBar<V extends string>({
             <div aria-hidden className="mx-1 h-5 w-px bg-separator" />
 
             <LayoutGroup id={layoutId}>
+              {onEdit && (
+                <button
+                  type="button"
+                  onClick={onEdit}
+                  onPointerEnter={() => setHovered("edit")}
+                  className={cn(itemClass, "text-label-secondary hover:text-label")}
+                >
+                  {highlight("edit")}
+                  <PencilLine strokeWidth={1.75} />
+                  Edit
+                </button>
+              )}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <button

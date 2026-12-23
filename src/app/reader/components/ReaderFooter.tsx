@@ -18,6 +18,8 @@ import type { ThemeClasses, TTSStatus } from "../lib/types";
 import { fmtCh } from "@/lib/chapter-labels";
 import { visibleChapterNo } from "../lib/chapter-number";
 import { formatHms } from "../lib/format";
+import type { TimeLeft } from "../hooks/useReadingPace";
+import { TimeLeftLabel } from "./TimeLeftLabel";
 import { AudioWaveform } from "@/components/ui/audio-waveform";
 import { ChromeButton, PillDivider, PANEL_SPRING, riseIn } from "./chrome";
 
@@ -27,6 +29,10 @@ interface ReaderFooterProps {
   chapterIndex: number;
   chapterCount: number;
   chapterLabels?: Record<number, number>;
+  /** Time left in the chapter and book (`useReadingPace`). */
+  timeLeft?: TimeLeft | null;
+  /** Auto page turn's controls while it is on; they take the time's place. */
+  autoTurn?: React.ReactNode;
   chapterTitle: string;
   theme: ThemeClasses;
   immersiveMode: boolean;
@@ -220,6 +226,8 @@ export function ReaderFooter({
   onDeleteBranch,
   activeBranchId,
   chapterLabels = {},
+  timeLeft = null,
+  autoTurn,
 }: ReaderFooterProps) {
   const reduceMotion = useReducedMotion();
   const isVisible = !immersiveMode || immersiveVisible;
@@ -319,6 +327,7 @@ export function ReaderFooter({
                 {currentPage + 1}
                 <span className="font-normal"> of {totalPages}</span>
               </span>
+              {timeLeft && !autoTurn && !ttsActive && <TimeLeftLabel time={timeLeft} />}
             </div>
 
             <ChromeButton onClick={onNext} disabled={!canGoNext} title="Next page (→)" aria-label="Next page">
@@ -326,6 +335,8 @@ export function ReaderFooter({
             </ChromeButton>
           </>
         )}
+
+        {autoTurn && <><PillDivider />{autoTurn}</>}
 
         {/* ── Playback & branches ─────────────────────── */}
         {(showPlayback || savedBranches.length > 0 || ttsActive) && <PillDivider />}

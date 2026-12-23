@@ -18,7 +18,7 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { BookOpen, GitBranch, MessageCircle, Plus, X } from "lucide-react";
+import { BookOpen, GitBranch, MessageCircle, Milestone, Plus, X } from "lucide-react";
 import type { EntitySnapshot, Frontier, WikiEntryType } from "@shared/knowledge/types";
 import { applyLexiconText } from "@shared/pipeline/lexicon";
 import { Badge } from "@/components/ui/badge";
@@ -63,6 +63,8 @@ export interface EntityCardProps {
   chapterLabel?: (chapterIndex: number) => string;
   onAsk?: (entity: { id: string | null; name: string }) => void;
   onSimulate?: (entity: { id: string; name: string }) => void;
+  /** Characters only: a short timeline up to the reader's position. */
+  onStory?: (entity: { id: string; name: string }) => void;
   /** Default: opens the wiki window at this entry. */
   onOpenWiki?: (entityId: string) => void;
   /** Open another entity (relationship chips). */
@@ -99,7 +101,7 @@ function usePlacement(anchor: EntityCardProps["anchorRect"], ref: React.RefObjec
 }
 
 export function EntityCard({
-  filePath, entityId, name, frontier, anchorRect, bookTitle, chapterLabel, onAsk, onSimulate, onOpenWiki, onOpenEntity, onClose,
+  filePath, entityId, name, frontier, anchorRect, bookTitle, chapterLabel, onAsk, onSimulate, onStory, onOpenWiki, onOpenEntity, onClose,
 }: EntityCardProps) {
   const reduce = useReducedMotion();
   const ref = React.useRef<HTMLDivElement>(null);
@@ -178,6 +180,13 @@ export function EntityCard({
           )
         ) : (
           <UnknownEntity name={lookupName} state={lookup} t={t} label={label} added={added} />
+        )}
+
+        {entity && onStory && entity.type === "character" && (
+          <Button size="sm" variant="secondary" className="mt-3 w-full" onClick={() => onStory({ id: entity.id, name: entity.name })}>
+            <Milestone strokeWidth={1.75} />
+            Story so far
+          </Button>
         )}
 
         {/* One row of equal ghost actions: Ask · Wiki · Simulate (or Ask · Add to wiki). */}

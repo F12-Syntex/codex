@@ -100,12 +100,12 @@ export function revealInReader(filePath: string, ref: ParaRef): "focused" | "ope
       if (win.isMinimized?.()) win.restore?.();
       win.focus?.();
     } catch { /* focus is best effort */ }
-    const e: AIEvent = { type: "reveal", filePath, ref: { filePath, chapterId: ref.chapterId, paraId: ref.paraId } };
+    const e: AIEvent = { type: "reveal", filePath, ref: { filePath, chapterId: ref.chapterId, paraId: ref.paraId, ...(ref.mark ? { mark: ref.mark } : {}) } };
     win.webContents.send?.("ai:event", e);
     return "focused";
   }
   if (!readerOpener) return "unavailable";
-  readerOpener(filePath, { filePath, chapterId: ref.chapterId, paraId: ref.paraId });
+  readerOpener(filePath, { filePath, chapterId: ref.chapterId, paraId: ref.paraId, ...(ref.mark ? { mark: ref.mark } : {}) });
   return "opened";
 }
 

@@ -17,3 +17,4 @@ export { applyLayers, isRewriteFresh, isFormatFresh } from "./layers";
 export { PARSER_VERSION, assignParaIds, chapterIdOf, bookIdOf, normalizeForId, paraIdBase, parseParaId } from "./ids";
 export { toBookContentV2, buildSourceChapter, htmlToText, classifyPara, findChapterById, toSourceChapter } from "./source";
 export { createChapterPipeline, type ChapterPipeline, type ChapterPipelineSources, type ChapterPipelineState } from "./controller";
+export { linkByRef, noteHtml, safeExternalUrl } from "./links";

@@ -24,15 +24,19 @@ import type {
   ReadingPosition, RecapStatus, SceneRequest, SceneSnapshot, SearchHit, WikiEdit, WikiSnapshot,
 } from "./knowledge/types";
 import type {
-  AnchorKind, BookAnchor, BookAnnotation, BookContentV2, ChapterId, Lexicon, LexiconEntry, NewBookAnnotation, ParaId, ParaRef,
+  AnchorKind, AnnotationPatch, BookAnchor, BookAnnotation, BookContentV2, ChapterId, Lexicon, LexiconEntry, NewBookAnnotation, ParaId, ParaRef,
 } from "./pipeline/types";
 import type {
   AssistantMessage, AssistantMode, AssistantSeed, AssistantThread, CreateBranchRequest, NewVocabItem, SimBranch, SimSegment,
   VocabFilter, VocabGrade, VocabItem, VocabStats,
+  DigestSources, NewQuizCard, QuizCard, QuizOverview, QuizResultInput, SeriesPlan, SeriesPosition,
 } from "./assistant/types";
 
+import type { FindRequest, FindResult } from "./find/types";
+
 export type { CancelSelector } from "./ai/types";
-import type { LibraryRpcMap } from "./library/types";
+import type { LibraryEvent, LibraryRpcMap } from "./library/types";
+import type { NoteItem, NotesExportRequest, SaveResult } from "./notes/types";
 
 /** `library:*` (smart tagging + series, WS-E Phase 2d) is declared in `./library/types.ts`. */
 export interface RpcMap extends LibraryRpcMap {
@@ -81,6 +85,8 @@ export interface RpcMap extends LibraryRpcMap {
   "book:content": (filePath: string) => BookContentV2;
   /** Focus (or open) the book's reader window and navigate to `ref`. */
   "book:reveal": (filePath: string, ref: ParaRef) => void;
+  /** Additive: literal search of the whole book. A newer call from the same window cancels the last. */
+  "book:find": (filePath: string, req: FindRequest) => FindResult;
   "book:readMarks:get": (filePath: string) => Record<ChapterId, ParaId>;
   "book:readMarks:set": (filePath: string, chapterId: ChapterId, paraId: ParaId) => void;
   /** Additive (Phase 2c): user comments/highlights anchored by ParaRef (`annotations`). The first
@@ -88,6 +94,15 @@ export interface RpcMap extends LibraryRpcMap {
   "book:annotations:list": (filePath: string) => BookAnnotation[];
   "book:annotations:add": (a: NewBookAnnotation) => BookAnnotation;
   "book:annotations:delete": (id: number) => void;
+  /** Additive: recolour a highlight or edit its note (or a comment's text). Returns the new rows. */
+  "book:annotations:update": (ids: number[], patch: AnnotationPatch) => BookAnnotation[];
+  /** Additive: every highlight, note, quote and bookmark in reading order; one book or all. */
+  "book:notes:list": (filePath?: string) => NoteItem[];
+  /** Additive: write notes to a file the user picks in the save dialog (never a renderer path). */
+  "book:notes:export": (req: NotesExportRequest) => SaveResult;
+  /** Additive: save a share card (PNG bytes) through the save dialog, or copy it. */
+  "book:card:save": (png: Uint8Array, suggestedName: string) => SaveResult;
+  "book:card:copy": (png: Uint8Array) => void;
   /** Additive (Phase 2c): ParaRefs of rows kept in legacy tables (quotes, bookmarks). */
   "book:anchors:list": (filePath: string) => BookAnchor[];
   "book:anchors:set": (a: BookAnchor) => void;
@@ -151,6 +166,20 @@ export interface RpcMap extends LibraryRpcMap {
   "vocab:review": (id: number, grade: VocabGrade) => VocabItem;
   "vocab:delete": (id: number) => void;
   "vocab:stats": (filePath?: string) => VocabStats;
+  // Reading companions (additive): chapter check-in cards, digest sources, series catch-up ────
+  /** Scores per chapter, and how many missed questions are due or waiting. */
+  "assistant:quiz:overview": (filePath: string) => QuizOverview;
+  "assistant:quiz:due": (filePath: string) => QuizCard[];
+  /** "Review later": schedules missed questions with SM-2 (first due tomorrow). */
+  "assistant:quiz:save": (cards: NewQuizCard[]) => QuizOverview;
+  "assistant:quiz:result": (r: QuizResultInput) => QuizOverview;
+  "assistant:quiz:review": (cardId: number, correct: boolean) => QuizCard;
+  /** How many of the reader's quotes, highlights and comments a digest may use. */
+  "assistant:digest:sources": (filePath: string) => DigestSources;
+  /** The series this book belongs to and its earlier volumes (no parsing), or null. */
+  "assistant:series:find": (filePath: string) => SeriesPosition | null;
+  /** What a catch-up would read and how many requests it needs. Parses the earlier volumes. */
+  "assistant:series:plan": (filePath: string) => SeriesPlan | null;
 }
 
 export type RpcChannel = keyof RpcMap;
@@ -160,6 +189,8 @@ export type RpcResult<K extends RpcChannel> = Awaited<ReturnType<RpcMap[K]>>;
 /** Main → renderer broadcast channels and their payloads. */
 export interface EventMap {
   "ai:event": AIEvent;
+  /** Live reading progress and automatic shelf moves. */
+  "library:event": LibraryEvent;
 }
 
 export type EventChannel = keyof EventMap;
@@ -171,7 +202,7 @@ export type EventChannel = keyof EventMap;
 export const RPC_CHANNEL_RE = /^(ai|chapters|bulk|style|book|lexicon|knowledge|assistant|vocab|library):/;
 
 /** Events the preload lets a renderer subscribe to through `on`. */
-export const EVENT_CHANNELS: readonly EventChannel[] = ["ai:event"];
+export const EVENT_CHANNELS: readonly EventChannel[] = ["ai:event", "library:event"];
 
 export function isAllowedChannel(channel: unknown): channel is string {
   return typeof channel === "string" && channel.length <= 128 && RPC_CHANNEL_RE.test(channel);

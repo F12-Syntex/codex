@@ -6,6 +6,7 @@
 
 import type { ParaRef } from "@shared/pipeline/types";
 import type { QuoteClassifyResult } from "@shared/assistant/types";
+import type { HighlightColor } from "@shared/notes/types";
 import { openAssistant } from "./open";
 import { selection as selectionTasks, vocab } from "./bridge";
 
@@ -24,10 +25,13 @@ export interface SelectionPayload {
 export interface SelectionActions {
   onAsk?: (s: SelectionPayload) => void;
   onExplain?: (s: SelectionPayload) => void;
+  onSimplify?: (s: SelectionPayload) => void;
   onDefine?: (s: SelectionPayload) => void;
   onWhoIs?: (s: SelectionPayload) => void;
   onSaveQuote?: (s: SelectionPayload) => void;
   onSaveWord?: (s: SelectionPayload) => void;
+  /** Highlight the live selection (it may run over several paragraphs) in a colour. */
+  onHighlight?: (s: SelectionPayload, color: HighlightColor) => void;
 }
 
 export interface SelectionActionHost {
@@ -35,6 +39,8 @@ export interface SelectionActionHost {
   bookTitle?: string;
   /** Open the DefinePopover (host-owned state). */
   showDefine?: (s: SelectionPayload) => void;
+  /** Open Simplify (host-owned state). */
+  showSimplify?: (s: SelectionPayload) => void;
   /** Open WS-B's EntityCard / "Who's this?" for a name. */
   showWhoIs?: (s: SelectionPayload) => void;
   /** Persist the quote (legacy quotes store until WS-C moves quotes to ParaRef) and get its id. */
@@ -48,6 +54,7 @@ export function createSelectionActions(host: SelectionActionHost): SelectionActi
     onExplain: (s) =>
       openAssistant({ selection: { ref: s.ref, text: s.text } }, { mode: "explain", prompt: "Explain this passage.", autoSend: true, filePath: host.filePath }),
     ...(host.showDefine ? { onDefine: host.showDefine } : {}),
+    ...(host.showSimplify ? { onSimplify: host.showSimplify } : {}),
     ...(host.showWhoIs ? { onWhoIs: host.showWhoIs } : {}),
     onSaveQuote: async (s) => {
       await host.saveQuote?.(s);

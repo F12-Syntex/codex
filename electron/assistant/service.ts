@@ -26,6 +26,7 @@ import { createDefineTask } from "../ai/tasks/define";
 import { createTranslateTask } from "../ai/tasks/translate";
 import { createQuoteTask } from "../ai/tasks/quote";
 import { createSimulateTask } from "../ai/tasks/simulate";
+import { Companions, type CompanionDeps } from "./companions";
 
 export class AssistantUnavailableError extends Error {
   constructor(what: string) {
@@ -42,6 +43,8 @@ export interface AssistantRuntime {
   labeler?: ChapterLabeler;
   /** WS-C book content (anchors legacy Simulate branches to ParaIds on first listing). */
   books?: BookContentReader | null;
+  /** Reading progress, summaries and the library, for the reading companions. */
+  companions?: CompanionDeps;
 }
 
 const MAX_TEXT = 8_000;
@@ -64,6 +67,8 @@ export class AssistantService {
   readonly threads: ThreadStore;
   readonly branches: BranchStore;
   readonly vocab: VocabStore;
+  /** Chapter check-in, Simplify, Story so far, digest, series catch-up, drills. */
+  readonly companions: Companions;
   private runtime: AssistantRuntime = {};
   private readonly pendingAppends = new Map<string, Promise<unknown>>();
   /** Books whose legacy chats / branches were already checked this session. */
@@ -73,6 +78,7 @@ export class AssistantService {
     this.threads = new ThreadStore(db, clock);
     this.branches = new BranchStore(db, clock);
     this.vocab = new VocabStore(db, clock.now);
+    this.companions = new Companions(db, this.vocab, clock.now, () => ({ books: this.runtime.books, ...this.runtime.companions }));
   }
 
   configure(runtime: AssistantRuntime): void {
@@ -89,6 +95,7 @@ export class AssistantService {
       createTranslateTask(),
       createQuoteTask(),
       createSimulateTask({ labeler }),
+      ...this.companions.taskDefinitions(),
     ];
   }
 

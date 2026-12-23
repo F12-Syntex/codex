@@ -9,6 +9,7 @@
 
 import type { BookContentV2, ChapterId, SourceChapter, SourcePara, SourceParaKind, TocEntry } from "./types";
 import { walkText, tokenizeHtml, escapeAttr } from "./html";
+import { attachBookLinks, type RawMarks } from "./links";
 import { assignParaIds, bookIdOf, chapterIdOf, PARSER_VERSION, sourceHashOf } from "./ids";
 
 /** Visible text of html: entities decoded, block boundaries as "\n", runs of spaces collapsed. */
@@ -44,6 +45,8 @@ export interface LegacyChapterLike {
   htmlParagraphs: string[];
   /** Spine href (EPUB) used for the ChapterId; index otherwise. */
   sourceKey?: string;
+  /** Links and link targets the sanitizer saw (EPUB). */
+  marks?: RawMarks;
 }
 
 export interface LegacyBookLike {
@@ -99,6 +102,7 @@ export function toBookContentV2(filePath: string, legacy: LegacyBookLike): BookC
     const src = buildSourceChapter({ index, title: ch.title, key, paras });
     return src;
   });
+  attachBookLinks(chapters, legacy.chapters.map((c) => c.sourceKey), legacy.chapters.map((c) => c.marks));
   const toc: TocEntry[] = legacy.toc.map((e) => ({
     label: e.label,
     chapterIndex: e.chapterIndex,

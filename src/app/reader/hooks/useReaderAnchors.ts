@@ -53,8 +53,16 @@ export function useReaderAnchors(filePath: string): ReaderAnchors {
       })
       .catch(warn("loading annotations"))
       .finally(() => alive && setLoaded(true));
+    // A quote deleted in the Quotes window loses its mark when the reader is used again.
+    const onFocus = () => {
+      book.anchors(filePath)
+        .then((list) => alive && setAnchors((cur) => (cur.length === list.length ? cur : list)))
+        .catch(warn("refreshing anchors"));
+    };
+    window.addEventListener("focus", onFocus);
     return () => {
       alive = false;
+      window.removeEventListener("focus", onFocus);
     };
   }, [filePath]);
 
