@@ -236,11 +236,11 @@ export function mergeWikiEntries(db: SqlDb, filePath: string, sourceId: string, 
     const targetAliases = db.all<{ alias: string }>("SELECT alias FROM wiki_aliases WHERE file_path = ? AND entry_id = ?", [filePath, targetId]).map((r) => r.alias);
     const targetArcs = db.all<{ arc_id: string }>("SELECT arc_id FROM wiki_arc_entities WHERE file_path = ? AND entry_id = ?", [filePath, targetId]).map((r) => r.arc_id);
     const targetAppearances = db.all<{ chapter_index: number }>("SELECT chapter_index FROM wiki_appearances WHERE file_path = ? AND entry_id = ?", [filePath, targetId]).map((r) => r.chapter_index);
-    const snapshot = JSON.stringify({ entry: source, aliases, details, relationships, appearances, arcEntities: arcEntitiesSnap, versions, aliasRows, notes, targetBefore, targetAliases, targetArcs, targetAppearances });
+    const snapshot = { entry: source, aliases, details, relationships, appearances, arcEntities: arcEntitiesSnap, versions, aliasRows, notes, targetBefore, targetAliases, targetArcs, targetAppearances };
 
     const logId = db.run(
       "INSERT INTO wiki_merge_log (file_path, source_id, target_id, source_name, target_name, source_snapshot) VALUES (?, ?, ?, ?, ?, ?)",
-      [filePath, sourceId, targetId, source.name, target.name, snapshot],
+      [filePath, sourceId, targetId, source.name, target.name, JSON.stringify(snapshot)],
     ).lastInsertRowid;
 
     // Append source description to target
@@ -295,12 +295,19 @@ export function mergeWikiEntries(db: SqlDb, filePath: string, sourceId: string, 
 
     // Clean up duplicate relationships (same source, target, relation). The one shown earliest stays.
     const shown = (t: string) => (hasRevealColumns(db) ? `COALESCE(${t}.revealed_chapter, ${t}.since_chapter)` : "0");
-    db.run(`DELETE FROM wiki_relationships WHERE file_path = ? AND EXISTS (
+    const duplicates = `file_path = ? AND EXISTS (
       SELECT 1 FROM wiki_relationships k
       WHERE k.file_path = wiki_relationships.file_path AND k.source_id = wiki_relationships.source_id AND k.target_id = wiki_relationships.target_id
         AND k.relation = wiki_relationships.relation AND COALESCE(k.until_chapter, -1) = COALESCE(wiki_relationships.until_chapter, -1)
         AND (${shown("k")} < ${shown("wiki_relationships")} OR (${shown("k")} = ${shown("wiki_relationships")} AND k.id < wiki_relationships.id))
-    )`, [filePath]);
+    )`;
+    // The source's own are in the snapshot already; undo needs the target's back too.
+    const own = new Set(relationships.map((r) => r.id));
+    const lostRelationships = db.all<{ id: number }>(`SELECT * FROM wiki_relationships WHERE ${duplicates}`, [filePath]).filter((r) => !own.has(r.id));
+    if (lostRelationships.length) {
+      db.run("UPDATE wiki_merge_log SET source_snapshot = ? WHERE id = ?", [JSON.stringify({ ...snapshot, lostRelationships }), logId]);
+    }
+    db.run(`DELETE FROM wiki_relationships WHERE ${duplicates}`, [filePath]);
 
     // Move arc entity references
     const arcEntities = db.all<{ arc_id: string; role: string }>("SELECT arc_id, role FROM wiki_arc_entities WHERE file_path = ? AND entry_id = ?", [filePath, sourceId]);
@@ -354,6 +361,8 @@ export function unmergeWikiEntries(db: SqlDb, filePath: string, mergeLogId: numb
       aliases: string[];
       details: { chapter_index: number; category: string; content: string; entry_id: string; revealed_chapter?: number | null }[];
       relationships: { id?: number; source_id: string; target_id: string; relation: string; since_chapter: number; until_chapter: number | null; description: string; revealed_chapter?: number | null }[];
+      /** Relationships of other entries that the merge dropped as duplicates. */
+      lostRelationships?: typeof snapshot.relationships;
       appearances: number[];
       arcEntities?: { arc_id: string; role: string }[];
       versions?: { chapter_index: number; short_description: string; status: string; significance: number }[];
@@ -414,7 +423,7 @@ export function unmergeWikiEntries(db: SqlDb, filePath: string, mergeLogId: numb
 
     // Snapshots written since Phase 1 also restore relationships, arc roles, versions and the
     // target fields the merge changed.
-    for (const r of snapshot.relationships) {
+    for (const r of [...snapshot.relationships, ...(snapshot.lostRelationships ?? [])]) {
       if (r.id == null) continue;
       const exists = db.get("SELECT 1 FROM wiki_relationships WHERE id = ? AND file_path = ?", [r.id, filePath]);
       if (exists) {
@@ -428,6 +437,7 @@ export function unmergeWikiEntries(db: SqlDb, filePath: string, mergeLogId: numb
           "INSERT INTO wiki_relationships (id, file_path, source_id, target_id, relation, since_chapter, until_chapter, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
           [r.id, filePath, r.source_id, r.target_id, r.relation, r.since_chapter, r.until_chapter, r.description ?? ""],
         );
+        if (reveals) db.run("UPDATE wiki_relationships SET revealed_chapter = ? WHERE id = ? AND file_path = ?", [r.revealed_chapter ?? null, r.id, filePath]);
       }
     }
     for (const ae of snapshot.arcEntities ?? []) {

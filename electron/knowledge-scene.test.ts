@@ -230,6 +230,19 @@ test("merge: aliases keep their strength and chapter, notes follow, and undo res
   db.close();
 });
 
+test("merge: undo brings back a relationship of the target that the merge dropped as a duplicate", async () => {
+  const db = await openDb();
+  const { svc } = await build(db);
+  store.addWikiRelationship(db, FP, { sourceId: "joss", targetId: "mara-venn", relation: "owes", sinceChapter: 5 });
+  store.addWikiRelationship(db, FP, { sourceId: "teodor", targetId: "mara-venn", relation: "owes", sinceChapter: 1 });
+  const before = dump(db);
+  const r = svc.applyEdits(FP, [{ op: "merge", sourceId: "teodor", targetId: "joss" }]);
+  assert.deepEqual(db.all("SELECT source_id, since_chapter FROM wiki_relationships WHERE relation = 'owes'"), [{ source_id: "joss", since_chapter: 1 }]);
+  assert.equal(svc.undoEdit(FP, r.undoIds![0]), true);
+  assert.equal(dump(db), before);
+  db.close();
+});
+
 test("history: analysing an earlier chapter keeps a newer stat from before stats had a history", async () => {
   const db = await openDb();
   store.upsertWikiMeta(db, FP, "Old Book");
