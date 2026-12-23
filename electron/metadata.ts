@@ -1,6 +1,7 @@
 import AdmZip from "adm-zip";
 import fs from "fs";
 import path from "path";
+import { decodeEntities } from "./shared/pipeline/html";
 
 export interface ExtractedMetadata {
   title: string;
@@ -12,6 +13,11 @@ const IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp", ".gif"];
 
 function isImageFile(name: string): boolean {
   return IMAGE_EXTENSIONS.includes(path.extname(name).toLowerCase());
+}
+
+/** Comic page order: "page2" before "page10". */
+export function comparePageNames(a: string, b: string): number {
+  return a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
 }
 
 function bufferToDataUri(buffer: Buffer, filePath: string): string {
@@ -58,11 +64,11 @@ function extractEpubMetadata(filePath: string): ExtractedMetadata {
 
     // Extract title
     const titleMatch = opfXml.match(/<dc:title[^>]*>([^<]+)<\/dc:title>/i);
-    const title = titleMatch?.[1]?.trim() || fallback.title;
+    const title = decodeEntities(titleMatch?.[1] ?? "").trim() || fallback.title;
 
     // Extract author
     const authorMatch = opfXml.match(/<dc:creator[^>]*>([^<]+)<\/dc:creator>/i);
-    const author = authorMatch?.[1]?.trim() || "Unknown";
+    const author = decodeEntities(authorMatch?.[1] ?? "").trim() || "Unknown";
 
     // 3. Find cover image
     let cover = "";
@@ -137,7 +143,7 @@ function extractCbzMetadata(filePath: string): ExtractedMetadata {
     const zip = new AdmZip(filePath);
     const entries = zip.getEntries()
       .filter((e) => !e.isDirectory && isImageFile(e.entryName))
-      .sort((a, b) => a.entryName.localeCompare(b.entryName));
+      .sort((a, b) => comparePageNames(a.entryName, b.entryName));
 
     if (entries.length === 0) return fallback;
 

@@ -3,6 +3,8 @@ import path from "path";
 import fs from "fs";
 import pdfParse from "pdf-parse";
 import { sanitizeHtml as sanitizeAllowlist, plainTextToHtml } from "./shared/pipeline/sanitize";
+import { decodeEntities } from "./shared/pipeline/html";
+import { comparePageNames } from "./metadata";
 import { toBookContentV2 } from "./shared/pipeline/source";
 import type { BookContentV2 } from "./shared/pipeline/types";
 
@@ -76,19 +78,18 @@ function noticeChapter(title: string, message: string): BookChapter {
   return { title, paragraphs: [message], htmlParagraphs: [textPara(message)] };
 }
 
-/** Strip HTML tags and decode common entities */
+/** Strip HTML tags and decode entities */
 function stripHtml(html: string): string {
-  return html
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#039;|&apos;/g, "'")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(parseInt(n)))
-    .trim();
+  return decodeEntities(html.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "")).replace(/\u00a0/g, " ").trim();
+}
+
+/** `decodeURIComponent` that keeps the text when it has a stray "%" ("50% off.png"). */
+function safeDecode(s: string): string {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
 }
 
 /** Extract a chapter title from XHTML content */
@@ -144,10 +145,10 @@ function findEntryCaseInsensitive(zip: AdmZip, entryPath: string): AdmZip.IZipEn
 function getZipEntry(zip: AdmZip, entryPath: string): AdmZip.IZipEntry | null {
   return (
     zip.getEntry(entryPath) ||
-    zip.getEntry(decodeURIComponent(entryPath)) ||
+    zip.getEntry(safeDecode(entryPath)) ||
     zip.getEntry(encodeURIComponent(entryPath).replace(/%2F/g, "/")) ||
     findEntryCaseInsensitive(zip, entryPath) ||
-    findEntryCaseInsensitive(zip, decodeURIComponent(entryPath)) ||
+    findEntryCaseInsensitive(zip, safeDecode(entryPath)) ||
     null
   );
 }
@@ -163,7 +164,7 @@ function preprocessSvgImages(xhtml: string, zip: AdmZip, chapterDir: string): st
     let m: RegExpExecArray | null;
     while ((m = imageRegex.exec(svgBlock)) !== null) {
       const src = m[1];
-      const decoded = decodeURIComponent(src);
+      const decoded = safeDecode(src);
       const entryPath = resolveRelativePath(chapterDir, decoded);
       const entry =
         getZipEntry(zip, entryPath) ||
@@ -184,7 +185,7 @@ function resolveImages(html: string, zip: AdmZip, chapterDir: string): string {
   return html.replace(
     /<img\b([^>]*?)src=["'](?!data:)([^"']+)["']([^>]*?)\/?>/gi,
     (_match, pre, src, post) => {
-      const decoded = decodeURIComponent(src);
+      const decoded = safeDecode(src);
       // Resolve relative to the chapter file's directory
       const entryPath = resolveRelativePath(chapterDir, decoded);
       const entry =
@@ -416,7 +417,7 @@ function parseNcx(zip: AdmZip, opfXml: string, opfDir: string): Map<string, stri
   const hrefMatch = ncxMatch[0].match(/\bhref=["']([^"']+)["']/i);
   if (!hrefMatch) return map;
 
-  const ncxPath = resolveRelativePath(opfDir, decodeURIComponent(hrefMatch[1]));
+  const ncxPath = resolveRelativePath(opfDir, safeDecode(hrefMatch[1]));
   const entry = getZipEntry(zip, ncxPath);
   if (!entry) return map;
 
@@ -433,7 +434,7 @@ function parseNcx(zip: AdmZip, opfXml: string, opfDir: string): Map<string, stri
     if (textMatch && srcMatch) {
       const label = stripHtml(textMatch[1]).trim();
       // Normalize href: resolve relative to NCX dir, strip fragment
-      const rawHref = decodeURIComponent(srcMatch[1]).split("#")[0];
+      const rawHref = safeDecode(srcMatch[1]).split("#")[0];
       const resolved = resolveRelativePath(ncxDir, rawHref);
       if (label) map.set(resolved, label);
     }
@@ -452,7 +453,7 @@ function parseNav(zip: AdmZip, opfXml: string, opfDir: string): Map<string, stri
   const hrefMatch = navMatch[0].match(/\bhref=["']([^"']+)["']/i);
   if (!hrefMatch) return map;
 
-  const navPath = resolveRelativePath(opfDir, decodeURIComponent(hrefMatch[1]));
+  const navPath = resolveRelativePath(opfDir, safeDecode(hrefMatch[1]));
   const entry = getZipEntry(zip, navPath);
   if (!entry) return map;
 
@@ -467,7 +468,7 @@ function parseNav(zip: AdmZip, opfXml: string, opfDir: string): Map<string, stri
   const linkRegex = /<a\b[^>]*?href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
   let m: RegExpExecArray | null;
   while ((m = linkRegex.exec(tocNav[1])) !== null) {
-    const rawHref = decodeURIComponent(m[1]).split("#")[0];
+    const rawHref = safeDecode(m[1]).split("#")[0];
     const label = stripHtml(m[2]).trim();
     const resolved = resolveRelativePath(navDir, rawHref);
     if (label) map.set(resolved, label);
@@ -475,8 +476,7 @@ function parseNav(zip: AdmZip, opfXml: string, opfDir: string): Map<string, stri
   return map;
 }
 
-/** Patterns that indicate a spine item is a TOC/nav page (by href or title) */
-const TOC_HREF_PATTERNS = [/\btoc\b/i, /\bnav\b/i, /table.?of.?contents/i, /\bcontents\b/i];
+/** Titles that indicate a spine item is a TOC/nav page */
 const TOC_TITLE_PATTERNS = [/^(table\s+of\s+contents|contents|toc)$/i];
 
 function isTocItem(href: string, title: string): boolean {
@@ -563,7 +563,7 @@ function parseEpubChapters(filePath: string): BookContent {
     const href = manifest.get(id);
     if (!href) continue;
 
-    const decodedHref = decodeURIComponent(href);
+    const decodedHref = safeDecode(href);
     const entryPath = opfDir === "." ? decodedHref : `${opfDir}/${decodedHref}`;
     const entry =
       getZipEntry(zip, entryPath) ||
@@ -666,7 +666,7 @@ function parseCbzPages(filePath: string): BookContent {
   const zip = new AdmZip(filePath);
   const entries = zip.getEntries()
     .filter((e) => !e.isDirectory && isImageFile(e.entryName))
-    .sort((a, b) => a.entryName.localeCompare(b.entryName));
+    .sort((a, b) => comparePageNames(a.entryName, b.entryName));
 
   if (entries.length === 0) {
     return { chapters: [noticeChapter("Empty", "No images found in CBZ archive.")], isImageBook: false, toc: [] };
