@@ -4,21 +4,25 @@ import { useState, useRef } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useClickOutside } from "@/hooks/useClickOutside";
 import {
-  Play, Pause, Square, ChevronDown, Loader2, SkipBack, SkipForward, Search,
-  RotateCcw, Check,
+  Play, Pause, Square, Loader2, SkipBack, SkipForward, RotateCcw, Headphones,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { ShimmerText } from "@/components/ui/shimmer-text";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { AudioWaveform } from "@/components/ui/audio-waveform";
-import type { EdgeVoice, ThemeClasses, TTSState, TTSHighlightMode } from "../lib/types";
+import type { EdgeVoice, ThemeClasses, TTSHighlightMode } from "../lib/types";
+import type { TTSPlaybackState } from "../hooks/useTTS";
+import type { CastStatus, HeardMember } from "../hooks/useVoiceCast";
+import { VoiceRow, voiceName } from "./VoiceRow";
 import { PANEL_SPRING, PanelHeader, READER_PANEL, riseIn, stopNavKeys } from "./chrome";
 import { formatHms } from "../lib/format";
 
 interface TTSPanelProps {
   theme: ThemeClasses;
-  state: TTSState;
+  state: TTSPlaybackState;
   voices: EdgeVoice[];
   selectedVoice: string;
   rate: number;
@@ -43,9 +47,19 @@ interface TTSPanelProps {
   onHighlightModeChange: (mode: TTSHighlightMode) => void;
   onShowReadMarkChange: (enabled: boolean) => void;
   onClose: () => void;
+  /** Text on the page, for trying out narrators. */
+  sample: string;
+  fullCast: boolean;
+  onFullCastChange: (enabled: boolean) => void;
+  castStatus: CastStatus;
+  /** Characters heard so far in this chapter. */
+  cast: HeardMember[];
+  onCastVoiceChange: (key: string, voice: string) => void;
+  onCastVoiceReset: (key: string) => void;
+  onListenToRecap?: () => void;
 }
 
-const voiceName = (v: EdgeVoice) => v.shortName.split("-").pop()?.replace("Neural", "") ?? v.shortName;
+const NARRATOR_ROW = "\u0000narrator";
 
 /**
  * Read Aloud — a small media player that rises in the left gutter (the Reader
@@ -78,10 +92,17 @@ export function TTSPanel({
   onHighlightModeChange,
   onShowReadMarkChange,
   onClose,
+  sample,
+  fullCast,
+  onFullCastChange,
+  castStatus,
+  cast,
+  onCastVoiceChange,
+  onCastVoiceReset,
+  onListenToRecap,
 }: TTSPanelProps) {
   const reduceMotion = useReducedMotion();
-  const [showVoicePicker, setShowVoicePicker] = useState(false);
-  const [voiceSearch, setVoiceSearch] = useState("");
+  const [openPicker, setOpenPicker] = useState<string | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
 
   // Click outside to close (the toggles live in the header and footer)
@@ -101,11 +122,10 @@ export function TTSPanel({
   const mainAction = !isActive ? onPlayFromCurrent : isPlaying ? onPause : isPaused ? onResume : undefined;
   const mainLabel = !isActive ? "Play from here" : isPlaying ? "Pause" : isPaused ? "Resume" : "Preparing…";
 
-  const filteredVoices = voiceList.filter((v) => {
-    if (!voiceSearch) return true;
-    const q = voiceSearch.toLowerCase();
-    return v.shortName.toLowerCase().includes(q) || v.locale.toLowerCase().includes(q) || v.gender.toLowerCase().includes(q);
-  });
+  // A character can only be read well by a voice that speaks the book's language.
+  const lang = selectedVoice.split("-")[0];
+  const castVoices = voiceList.filter((v) => v.locale.split("-")[0] === lang);
+  const speaker = isActive && fullCast ? cast.find((m) => m.key === state.speaker)?.name : undefined;
 
   return (
     <div className="pointer-events-none absolute bottom-17 left-3 z-30 flex">
@@ -120,7 +140,7 @@ export function TTSPanel({
       >
         <PanelHeader
           title="Read Aloud"
-          subtitle={voice ? `${voiceLabel} · ${voice.locale}` : "Choose a voice"}
+          subtitle={speaker ? `${speaker} is speaking` : voice ? `${voiceLabel} · ${voice.locale}` : "Choose a voice"}
           onClose={onClose}
           closeLabel="Close read aloud"
         />
@@ -219,70 +239,53 @@ export function TTSPanel({
             <div aria-hidden />
           </div>
 
-          {/* ── Voice ───────────────────────────────── */}
+          {/* ── Voices ──────────────────────────────── */}
           <div className="mt-3">
-            <button
-              onClick={() => { setShowVoicePicker((v) => !v); setVoiceSearch(""); }}
-              aria-expanded={showVoicePicker}
-              className="focus-ring group/voice flex h-8 w-full items-center gap-2 rounded-md text-left"
-            >
-              <span className="flex-1 text-sm text-label">Voice</span>
-              <span className="min-w-0 truncate text-sm text-label-secondary transition-colors group-hover/voice:text-label">{voiceLabel}</span>
-              {voice && <span className="shrink-0 text-2xs text-label-secondary">{voice.gender}</span>}
-              <ChevronDown
-                className={cn("size-4 shrink-0 text-label-tertiary transition-transform duration-300 ease-apple", showVoicePicker && "rotate-180")}
-                strokeWidth={1.75}
-              />
-            </button>
-
-            <AnimatePresence initial={false}>
-              {showVoicePicker && (
-                <motion.div
-                  initial={{ height: 0, opacity: 0 }}
-                  animate={{ height: "auto", opacity: 1 }}
-                  exit={{ height: 0, opacity: 0 }}
-                  transition={{ type: "spring", bounce: 0, duration: 0.35 }}
-                  className="overflow-hidden"
-                >
-                  <div className="mt-1 rounded-lg bg-fill-quaternary p-1.5">
-                    <label className="flex h-8 items-center gap-2 rounded-full bg-fill-tertiary px-3">
-                      <Search className="size-3.5 shrink-0 text-label-tertiary" strokeWidth={1.75} />
-                      <input
-                        type="text"
-                        value={voiceSearch}
-                        onChange={(e) => setVoiceSearch(e.target.value)}
-                        placeholder="Search voices"
-                        autoFocus
-                        className="min-w-0 flex-1 bg-transparent text-xs text-label outline-none placeholder:text-label-tertiary"
-                      />
-                    </label>
-                    <div className="mt-1 max-h-52 overflow-y-auto">
-                      {filteredVoices.map((v) => {
-                        const selected = v.shortName === selectedVoice;
-                        return (
-                          <button
-                            key={v.shortName}
-                            onClick={() => { onVoiceChange(v.shortName); setShowVoicePicker(false); setVoiceSearch(""); }}
-                            className={cn(
-                              "focus-ring flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-xs transition-colors",
-                              selected ? "bg-brand text-brand-fg" : "text-label hover:bg-fill-tertiary",
-                            )}
-                          >
-                            <Check className={cn("size-3.5 shrink-0", !selected && "invisible")} strokeWidth={2} />
-                            <span className="min-w-0 flex-1 truncate">{voiceName(v)}</span>
-                            <span className={cn("shrink-0 text-2xs", selected ? "opacity-80" : "text-label-secondary")}>{v.gender}</span>
-                            <span className={cn("w-12 shrink-0 text-right text-2xs", selected ? "opacity-80" : "text-label-secondary")}>{v.locale}</span>
-                          </button>
-                        );
-                      })}
-                      {voiceList.length === 0 && (
-                        <p className="px-2 py-3 text-center text-xs text-label-secondary">Loading voices…</p>
-                      )}
-                    </div>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
+            <VoiceRow
+              label={fullCast ? "Narrator" : "Voice"}
+              detail={voice?.gender}
+              voices={voiceList}
+              selected={selectedVoice}
+              sample={sample}
+              open={openPicker === NARRATOR_ROW}
+              onOpenChange={(o) => setOpenPicker(o ? NARRATOR_ROW : null)}
+              onSelect={onVoiceChange}
+            />
+            <div className="flex h-8 items-center justify-between gap-3">
+              <span className="text-sm text-label">Full cast</span>
+              <Switch checked={fullCast} onCheckedChange={onFullCastChange} aria-label="Full cast: a voice for each character" />
+            </div>
+            {fullCast ? (
+              <div className="mt-1 mb-2 rounded-lg bg-fill-quaternary p-1.5">
+                {cast.map((m) => (
+                  <VoiceRow
+                    key={m.key}
+                    label={m.name}
+                    speaking={isActive && state.speaker === m.key}
+                    voices={castVoices}
+                    selected={m.voice}
+                    pitch={m.pitch}
+                    sample={m.sample}
+                    open={openPicker === m.key}
+                    onOpenChange={(o) => setOpenPicker(o ? m.key : null)}
+                    onSelect={(v) => onCastVoiceChange(m.key, v)}
+                    onAutomatic={m.pinned ? () => onCastVoiceReset(m.key) : undefined}
+                    inset
+                  />
+                ))}
+                {castStatus === "working" ? (
+                  <ShimmerText className="block px-2 py-1.5 text-xs">Working out who says what…</ShimmerText>
+                ) : castStatus === "basic" ? (
+                  <p className="px-2 py-1.5 text-xs text-label-secondary">
+                    AI isn’t available, so only lines that name their speaker get a voice of their own.
+                  </p>
+                ) : cast.length === 0 ? (
+                  <p className="px-2 py-1.5 text-xs text-label-secondary">Characters appear here once they speak.</p>
+                ) : null}
+              </div>
+            ) : (
+              <p className="text-xs text-label-secondary">Give each character a voice of their own.</p>
+            )}
           </div>
 
           {/* ── Speed & volume ──────────────────────── */}
@@ -325,6 +328,15 @@ export function TTSPanel({
               <span className="text-sm text-label">Dim read paragraphs</span>
               <Switch checked={showReadMark} onCheckedChange={onShowReadMarkChange} aria-label="Dim read paragraphs" />
             </div>
+            {onListenToRecap && (
+              <div className="flex h-8 items-center justify-between gap-3">
+                <span className="text-sm text-label">The story so far</span>
+                <Button variant="secondary" size="sm" onClick={onListenToRecap}>
+                  <Headphones strokeWidth={1.75} />
+                  Hear a recap
+                </Button>
+              </div>
+            )}
           </div>
         </div>
       </motion.div>

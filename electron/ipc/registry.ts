@@ -13,6 +13,7 @@ import { registerBook } from "../book/ipc";
 import { getKnowledgeService, registerKnowledge } from "../knowledge/ipc";
 import { configureAssistant, registerAssistant } from "../assistant/ipc";
 import { registerLibrary } from "../library/ipc";
+import { registerSpeech } from "../speech/ipc";
 
 export type { AreaContext, RegistryDeps } from "./context";
 
@@ -57,6 +58,7 @@ export function registerAll(deps: RegistryDeps): AreaContext {
   registerKnowledge(ctx);
   registerAssistant(ctx);
   registerLibrary(ctx);
+  registerSpeech(ctx);
   // Assistant wiki-edit proposals apply through the knowledge service (transactional, undoable).
   const knowledge = getKnowledgeService();
   if (knowledge) configureAssistant({ applyEdits: (filePath, edits) => knowledge.applyEdits(filePath, edits) });

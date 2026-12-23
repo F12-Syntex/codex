@@ -24,7 +24,7 @@ export type Priority = (typeof Priority)[keyof typeof Priority];
 
 export type TaskId =
   | "chapter.title" | "chapter.condense" | "chapter.format" | "chapter.comments"
-  | "chapter.knowledge" | "style.regenerate"
+  | "chapter.knowledge" | "chapter.speakers" | "style.regenerate"
   | "book.recap" | "entity.lookup"
   | "assistant.turn" | "selection.define" | "selection.translate"
   | "quote.classify" | "branch.continue"
