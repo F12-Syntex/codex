@@ -670,10 +670,10 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
     if (byHand) {
       navViaRef.current = "page";
       resumeSaving();
-      onPageTurn();
+      if (p !== currentPage) onPageTurn();
     }
     setCurrentPage(p);
-  }, [resumeSaving, onPageTurn]);
+  }, [currentPage, resumeSaving, onPageTurn]);
   const handlePastEdge = useCallback((dir: "next" | "prev") => {
     if (sim.active) return;
     if (dir === "next" ? currentChapter >= totalChapters - 1 : currentChapter <= 0) return;

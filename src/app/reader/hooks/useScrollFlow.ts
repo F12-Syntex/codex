@@ -73,11 +73,12 @@ export function useScrollFlow({
     if (el && slider) cb.current.onVisibleRange?.(...parasBetween(slider, el.scrollTop, el.scrollTop + viewHeight));
   }, [scrollerRef, sliderRef, viewHeight]);
 
-  const report = useCallback((byHand: boolean) => {
+  /** `always`: say so even when the page is the same, as the reader has taken over by hand. */
+  const report = useCallback((byHand: boolean, always = false) => {
     const el = scrollerRef.current;
     if (!el) return;
     const page = scrollPageAt(el.scrollTop, metrics());
-    if (page === shownPage.current && page === seenPage.current) return;
+    if (!always && page === shownPage.current && page === seenPage.current) return;
     shownPage.current = page;
     seenPage.current = page;
     cb.current.onScrolled?.(page, byHand);
@@ -196,10 +197,13 @@ export function useScrollFlow({
         }
         if (el.scrollTop === landed.current) return;
         landed.current = -1;
-        report(true);
+        report(true, rest === undefined);
         reportRange();
         clearTimeout(rest);
-        rest = setTimeout(() => settle(false), 140);
+        rest = setTimeout(() => {
+          rest = undefined;
+          settle(false);
+        }, 140);
       });
     };
     const gate = new OverscrollGate();
