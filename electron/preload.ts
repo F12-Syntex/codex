@@ -3,7 +3,7 @@ import { contextBridge, ipcRenderer } from "electron";
 // ── RPC / event allowlists ──────────────────────────────────────────────────
 // Sandboxed preloads cannot `require` local modules, so these are copies of `isAllowedChannel` /
 // `isAllowedEvent` from `electron/shared/rpc.ts`. `electron/foundation.test.ts` fails if they drift.
-const RPC_CHANNEL_RE = /^(ai|chapters|bulk|style|book|lexicon|knowledge|assistant|vocab|library):/;
+const RPC_CHANNEL_RE = /^(ai|chapters|bulk|style|book|lexicon|knowledge|assistant|vocab|library|stats):/;
 const EVENT_CHANNELS: readonly string[] = ["ai:event"];
 
 function isAllowedChannel(channel: unknown): channel is string {
