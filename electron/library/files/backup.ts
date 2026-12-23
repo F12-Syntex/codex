@@ -170,11 +170,17 @@ export class BackupService {
   private strip(copy: SqlDb): void {
     copy.exec("PRAGMA secure_delete = ON");
     for (const key of SECRET_SETTINGS) copy.run("DELETE FROM settings WHERE key = ?", [key]);
-    for (const t of copy.all<{ name: string; sql: string | null }>("SELECT name, sql FROM sqlite_master WHERE type = 'table'")) {
-      if (/^\s*CREATE\s+VIRTUAL/i.test(t.sql ?? "") || /_fts_state$/.test(t.name) || t.name === "book_text") {
-        try { copy.exec(`DELETE FROM "${t.name.replace(/"/g, '""')}"`); } catch { /* an index kind this build can't open */ }
-      }
+    const tables = copy.all<{ name: string; sql: string | null }>("SELECT name, sql FROM sqlite_master WHERE type = 'table'");
+    const virtual = tables.filter((t) => /^\s*CREATE\s+VIRTUAL/i.test(t.sql ?? "")).map((t) => t.name);
+    // Search text and bookkeeping go too, or a restored library would believe it is still indexed.
+    const plain = tables.map((t) => t.name).filter((n) => /_fts_state$/.test(n) || n === "book_text" || /^search_(?!fts)/.test(n));
+    const run = (sql: string): boolean => { try { copy.exec(sql); return true; } catch { return false; } };
+    for (const n of virtual) {
+      const t = `"${n.replace(/"/g, '""')}"`;
+      // An index over another table's text is emptied with a command; one with its own text with DELETE.
+      if (!run(`INSERT INTO ${t}(${t}) VALUES ('delete-all')`)) run(`DELETE FROM ${t}`);
     }
+    for (const n of plain) run(`DELETE FROM "${n}"`);
     copy.exec("VACUUM");
   }
 

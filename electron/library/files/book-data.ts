@@ -26,7 +26,7 @@ export interface TableInfo {
 
 /** Tables that are not per-reader data: bookkeeping, or search indexes rebuilt from the files. */
 const SKIP = new Set(["schema_migrations", "sqlite_sequence", "items", "settings", "excluded_paths", "library_files", "library_not_duplicates", "installer_downloads", "book_text"]);
-const INDEX_RE = /(^|_)fts\d*(_|$)/i;
+const INDEX_RE = /^search_|(^|_)fts\d*(_|$)/i;
 
 /** One feature's tables that only make sense together. A book gets all of them or none. */
 const WIKI_RE = /^(wiki|knowledge)_/;

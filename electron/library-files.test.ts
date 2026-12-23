@@ -253,12 +253,16 @@ test("backup leaves out API keys, and never leaves half a file", async () => {
   l.db.run("INSERT INTO settings VALUES ('ai:key:v1', ?), ('openrouterApiKey', ?), ('theme', 'dark')", [secret, secret]);
   await importerFor(l).importPaths([file(l.dir, "a.epub", "book")]);
   const s = backupFor(l);
+  l.db.exec("CREATE TABLE search_paras (id INTEGER PRIMARY KEY, file_path TEXT, text TEXT)");
+  l.db.run("INSERT INTO search_paras VALUES (1, '/a', 'words from the search index')");
+  assert.ok(!dataTables(l.db).some((t) => t.name === "search_paras"), "indexes are rebuilt, not merged");
   const r = await s.create(target(l), { includeBooks: false });
   assert.deepEqual([r.items, r.bookFiles], [1, 0]);
   await s.pick(target(l));
   const inside = fs.readdirSync(l.dir).filter((n) => n.endsWith(".tmp"));
   assert.equal(inside.length, 1);
   assert.ok(!fs.readFileSync(path.join(l.dir, inside[0])).includes(secret));
+  assert.ok(!fs.readFileSync(path.join(l.dir, inside[0])).includes("words from the search index"));
   s.forget();
   assert.deepEqual(fs.readdirSync(l.dir).filter((n) => /tmp|partial/.test(n)), []);
   assert.equal(setting(l.db, "ai:key:v1"), secret, "the live library is untouched");
