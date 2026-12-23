@@ -349,6 +349,24 @@ test("a web page is backed up with the pictures it shows", async () => {
   assert.equal(parseBookContent(item.filePath, "HTML").chapters.flatMap((c) => c.htmlParagraphs).join("").match(/data:image\/png/g)?.length, 1);
 });
 
+test("covers kept as files travel inside backups and safety copies", async () => {
+  const old = lib();
+  file(old.dir, "covers/abc.jpg", "picture");
+  put(old.db, "items", { title: "a", format: "EPUB", filePath: "/a.epub", section: "books", view: "bookshelf", cover: "app://./covers/abc.jpg" });
+  put(old.db, "items", { title: "b", format: "EPUB", filePath: "/b.epub", section: "books", view: "bookshelf", cover: "app://./covers/gone.jpg" });
+  const s = backupFor(old);
+  await s.create(target(old), { includeBooks: false });
+  const kept = openFile(s.keepCopy("test"));
+  const inline = `data:image/jpeg;base64,${Buffer.from("picture").toString("base64")}`;
+  const cover = (db: SqlDb) => db.get<{ cover: string }>("SELECT cover FROM items WHERE filePath = '/a.epub'")!.cover;
+  assert.equal(cover(kept), inline);
+  assert.equal(cover(old.db), "app://./covers/abc.jpg", "the live library is untouched");
+  const now = lib(), n = backupFor(now);
+  await n.pick(target(old));
+  assert.equal((await n.restore("merge")).items, 2);
+  assert.equal(cover(now.db), inline);
+});
+
 test("merge never changes what is already here, and is safe to repeat", async () => {
   const l = lib();
   const a = file(l.dir, "a.epub", "book a"), b = file(l.dir, "b.epub", "book b");

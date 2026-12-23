@@ -27,6 +27,7 @@ const FORMAT_VERSION = 1;
 const PENDING = "codex.restore.db";
 const COPIES_DIR = "backups";
 const KEEP_COPIES = 5;
+const COVER_TYPES: Record<string, string> = { ".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif" };
 
 /** A problem to show as it is. */
 export class BackupError extends Error {}
@@ -117,6 +118,7 @@ export class BackupService {
         let items: { filePath: string }[];
         try {
           copy.exec("PRAGMA journal_mode = DELETE");
+          this.inlineCovers(copy);
           this.strip(copy);
           items = copy.all<{ filePath: string }>("SELECT filePath FROM items ORDER BY id");
         } finally {
@@ -184,6 +186,23 @@ export class BackupService {
   }
   private counter(total: number) {
     return (source: AsyncIterable<Buffer | string>) => this.count(source, total);
+  }
+
+  /**
+   * Covers may be files in the data folder (`app://./covers/<name>`), which another computer
+   * doesn't have and this one may delete later. Put the pictures themselves into the copy.
+   */
+  private inlineCovers(copy: SqlDb): void {
+    copy.transaction(() => {
+      for (const { id, cover } of copy.all<{ id: number; cover: string }>("SELECT id, cover FROM items WHERE cover LIKE 'app://./covers/%'")) {
+        const name = path.basename(cover);
+        const type = COVER_TYPES[path.extname(name).toLowerCase()];
+        try {
+          const data = fs.readFileSync(path.join(this.deps.dataDir, "covers", name));
+          if (type) copy.run("UPDATE items SET cover = ? WHERE id = ?", [`data:${type};base64,${data.toString("base64")}`, id]);
+        } catch { /* the picture is gone; the book still counts */ }
+      }
+    });
   }
 
   /** Take out API keys and everything Codex can rebuild. VACUUM leaves no trace in free pages. */
@@ -393,6 +412,13 @@ export class BackupService {
     fs.mkdirSync(this.copiesDir, { recursive: true });
     const file = freeName(this.copiesDir, `Library ${stamp()} ${why}.db`, new Set());
     this.deps.snapshot(file);
+    const copy = this.deps.openFile(file);
+    try {
+      copy.exec("PRAGMA journal_mode = DELETE");
+      this.inlineCovers(copy);
+    } finally {
+      copy.close();
+    }
     pruneCopies(this.copiesDir);
     return file;
   }
