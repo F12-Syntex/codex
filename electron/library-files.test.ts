@@ -16,7 +16,7 @@ import { applyPendingRestore, BackupError, BackupService, type BackupDeps } from
 import { dismissDuplicates, findDuplicates, mergeDuplicates, normalizeAuthor, normalizeTitle } from "./library/files/duplicates";
 import { Importer, moveMisfiledComics } from "./library/files/importer";
 import { FolderWatcher } from "./library/files/watcher";
-import { dataTables } from "./library/files/book-data";
+import { dataTables, mergeDatabase, moveBookData } from "./library/files/book-data";
 
 let SQL: Awaited<ReturnType<typeof initSqlJs>>;
 before(async () => { SQL = await initSqlJs(); });
@@ -366,6 +366,47 @@ test("collections keep their own books when their numbers clash", async () => {
     y.db.all("SELECT c.name, i.file_path FROM collection_items i JOIN collections c ON c.id = i.collection_id ORDER BY c.name"),
     [{ name: "Summer", file_path: "/Summer.epub" }, { name: "Winter", file_path: "/Winter.epub" }],
   );
+});
+
+test("comic places with old and new page numbers are never mixed", async () => {
+  type Side = { page?: number; marked?: boolean };
+  const mark = "1";
+  const fill = (db: SqlDb, p: string, s: Side) => {
+    if (s.page !== undefined) {
+      put(db, "bookmarks", { filePath: p, chapterIndex: s.page, label: `page ${s.page}` });
+      db.run("INSERT INTO settings VALUES (?, ?)", [`readProgress:${p}`, JSON.stringify({ chapter: s.page })]);
+    }
+    if (s.marked) db.run("INSERT INTO settings VALUES (?, ?)", [`comicPlaces:${p}`, mark]);
+  };
+  const seen = (db: SqlDb, p: string) => ({
+    marks: db.all<{ n: number }>("SELECT chapterIndex AS n FROM bookmarks WHERE filePath = ? ORDER BY n", [p]).map((r) => r.n),
+    marked: setting(db, `comicPlaces:${p}`) === mark,
+  });
+  // incoming, already here, expected here
+  const cases: [Side, Side, { marks: number[]; marked: boolean }][] = [
+    [{ page: 1 }, { page: 5, marked: true }, { marks: [5], marked: true }],
+    [{ page: 1, marked: true }, { page: 5 }, { marks: [5], marked: false }],
+    [{ page: 1, marked: true }, { page: 5, marked: true }, { marks: [1, 5], marked: true }],
+    [{ page: 1 }, { marked: true }, { marks: [1], marked: false }],
+    [{ page: 1, marked: true }, {}, { marks: [1], marked: true }],
+    [{ marked: true }, { page: 5 }, { marks: [5], marked: false }],
+    [{ page: 1 }, { page: 5 }, { marks: [1, 5], marked: false }],
+  ];
+  for (const [i, [incoming, here, want]] of cases.entries()) {
+    const l = lib(), other = lib();
+    fill(other.db, "/c.cbz", incoming);
+    fill(l.db, "/c.cbz", here);
+    mergeDatabase(other.db, l.db, (p) => p);
+    assert.deepEqual(seen(l.db, "/c.cbz"), want, `restore, case ${i}`);
+
+    const m = lib();
+    fill(m.db, "/a.cbz", incoming);
+    fill(m.db, "/b.cbz", here);
+    moveBookData(m.db, "/a.cbz", "/b.cbz");
+    assert.deepEqual(seen(m.db, "/b.cbz"), want, `duplicate, case ${i}`);
+    const all = m.db.all("SELECT 1 FROM bookmarks").length;
+    assert.equal(all, [incoming, here].filter((s) => s.page !== undefined).length, "no bookmark is lost");
+  }
 });
 
 test("replace swaps the library at the next start and keeps the old one", async () => {

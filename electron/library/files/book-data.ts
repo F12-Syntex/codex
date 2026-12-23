@@ -83,6 +83,8 @@ export function hasWiki(db: SqlDb, tables: readonly TableInfo[], filePath: strin
   return tables.some((t) => isWikiTable(t.name) && t.pathCol && db.get(`SELECT 1 AS x FROM ${q(t.name)} WHERE ${q(t.pathCol)} = ? LIMIT 1`, [filePath]));
 }
 
+const PROGRESS = "readProgress";
+
 // ── Settings kept per book (`readProgress:<path>`, `bookMeta:<path>`, …) ─────
 
 export function bookSettings(db: SqlDb, filePath: string): { prefix: string; key: string; value: string }[] {
@@ -91,8 +93,6 @@ export function bookSettings(db: SqlDb, filePath: string): { prefix: string; key
     .all<{ key: string; value: string }>("SELECT key, value FROM settings WHERE substr(key, -length(?)) = ?", [suffix, suffix])
     .map((r) => ({ ...r, prefix: r.key.slice(0, -suffix.length) }));
 }
-
-const PROGRESS = "readProgress";
 
 function chapterOf(value: string | undefined): number {
   try {
@@ -103,7 +103,37 @@ function chapterOf(value: string | undefined): number {
   }
 }
 
+// ── Comic pages ─────────────────────────────────────────────────────────────
+
+const COMIC_MARKER = "comicPlaces";
+
+/**
+ * Comics from version 1.2 and earlier numbered pages differently. The comic reader converts a
+ * book's position and bookmarks once, then sets `comicPlaces:<path>`. Old and new numbers must not
+ * be mixed under one marker:
+ * - `skip`: both copies have places, numbered differently, so the incoming ones stay where they are;
+ * - `marker`: what the destination's marker should be afterwards, or null to leave it alone.
+ */
+function comicPlaces(src: SqlDb, from: string, dst: SqlDb, to: string): { skip: boolean; marker: { value: string | null } | null } {
+  const look = (db: SqlDb, p: string) => {
+    const value = (k: string) => db.get<{ value: string }>("SELECT value FROM settings WHERE key = ?", [`${k}:${p}`])?.value ?? null;
+    return { marker: value(COMIC_MARKER), places: value(PROGRESS) !== null || !!db.get("SELECT 1 AS x FROM bookmarks WHERE filePath = ? LIMIT 1", [p]) };
+  };
+  const a = look(src, from), b = look(dst, to);
+  if (!a.places) return { skip: false, marker: null };
+  if (!b.places) return { skip: false, marker: { value: a.marker } };
+  return { skip: (a.marker === null) !== (b.marker === null), marker: null };
+}
+
+function setComicMarker(db: SqlDb, p: string, value: string | null): void {
+  db.run("DELETE FROM settings WHERE key = ?", [`${COMIC_MARKER}:${p}`]);
+  if (value !== null) db.run("INSERT INTO settings (key, value) VALUES (?, ?)", [`${COMIC_MARKER}:${p}`, value]);
+}
+
 // ── Moving a book's data to another path ────────────────────────────────────
+
+/** Where the reader is in a book, by chapter and paragraph number (page number in comics). */
+const PLACE_TABLES = new Set(["bookmarks"]);
 
 /** What makes two rows "the same thing" for the reader, for tables with meaningless row numbers. */
 const SAME_THING: Record<string, string[]> = {
@@ -125,12 +155,13 @@ export function moveBookData(db: SqlDb, from: string, to: string): void {
     db.exec("PRAGMA defer_foreign_keys = ON");
     const tables = dataTables(db);
     const keepWiki = hasWiki(db, tables, to);
+    const comic = comicPlaces(db, from, db, to);
     const threads = tables.some((t) => t.name === "assistant_threads")
       ? db.all<{ id: string }>("SELECT id FROM assistant_threads WHERE file_path = ?", [from]).map((r) => r.id)
       : [];
 
     for (const t of tables) {
-      if (!t.pathCol || (keepWiki && isWikiTable(t.name))) continue;
+      if (!t.pathCol || (keepWiki && isWikiTable(t.name)) || (comic.skip && PLACE_TABLES.has(t.name))) continue;
       const col = q(t.pathCol), name = q(t.name);
       const same = SAME_THING[t.name]?.filter((c) => t.columns.includes(c));
       const unlessSame = same?.length
@@ -146,7 +177,13 @@ export function moveBookData(db: SqlDb, from: string, to: string): void {
     }
 
     const theirs = new Map(bookSettings(db, to).map((s) => [s.prefix, s.value]));
+    if (comic.marker) setComicMarker(db, to, comic.marker.value);
     for (const s of bookSettings(db, from)) {
+      if (s.prefix === COMIC_MARKER) {
+        if (!comic.skip) db.run("DELETE FROM settings WHERE key = ?", [s.key]);
+        continue;
+      }
+      if (comic.skip && s.prefix === PROGRESS) continue;
       const mine = theirs.get(s.prefix);
       if (mine === undefined) {
         db.run("UPDATE settings SET key = ? WHERE key = ?", [`${s.prefix}:${to}`, s.key]);
@@ -256,6 +293,12 @@ export function mergeDatabase(src: SqlDb, dst: SqlDb, mapPath: (p: string) => st
       return v;
     };
 
+    // Decided before any place is copied, because copying changes the answer.
+    const comics = new Map<string, ReturnType<typeof comicPlaces>>();
+    for (const { p } of src.all<{ p: string }>(
+      `SELECT filePath AS p FROM bookmarks UNION SELECT substr(key, ${PROGRESS.length + 2}) FROM settings WHERE substr(key, 1, ${PROGRESS.length + 1}) = '${PROGRESS}:'`,
+    )) comics.set(p, comicPlaces(src, p, dst, mapPath(p)));
+
     /** table → old row number → new row number. */
     const ids = new Map<string, Map<number, number>>();
     const renumbered = new Set<string>(); // books whose wiki rows got new numbers
@@ -280,6 +323,7 @@ export function mergeDatabase(src: SqlDb, dst: SqlDb, mapPath: (p: string) => st
         const filePath = oldPath === null ? null : mapPath(oldPath);
         if (filePath !== null && t.pathCol) row[t.pathCol] = filePath;
         if (isWikiTable(t.name) && filePath !== null && keepsWiki(filePath)) continue;
+        if (oldPath !== null && PLACE_TABLES.has(t.name) && comics.get(oldPath)?.skip) continue;
 
         for (const p of t.parents) {
           const moved = ids.get(p.table);
@@ -316,14 +360,19 @@ export function mergeDatabase(src: SqlDb, dst: SqlDb, mapPath: (p: string) => st
 
     // Settings: per-book ones follow their book, the rest only fill gaps.
     const paths = new Set<string>(src.all<{ filePath: string }>("SELECT filePath FROM items").map((r) => r.filePath));
+    for (const p of comics.keys()) paths.add(p);
     for (const t of srcTables) if (t.pathCol) for (const r of src.all<{ p: string | null }>(`SELECT DISTINCT ${q(t.pathCol)} AS p FROM ${q(t.name)}`)) if (r.p) paths.add(r.p);
     for (const s of src.all<{ key: string; value: string }>("SELECT key, value FROM settings")) {
       if (MACHINE_SETTINGS.includes(s.key) || s.key === "comicsMoved:v1") continue;
+      if (s.key.startsWith(`${COMIC_MARKER}:`)) continue; // decided per book, above and below
       let at = s.key.indexOf(":");
       while (at >= 0 && !paths.has(s.key.slice(at + 1))) at = s.key.indexOf(":", at + 1);
+      const prefix = at < 0 ? "" : s.key.slice(0, at);
+      if (prefix === PROGRESS && comics.get(s.key.slice(at + 1))?.skip) continue;
       const key = at < 0 ? s.key : `${s.key.slice(0, at)}:${mapPath(s.key.slice(at + 1))}`;
       dst.run("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", [key, s.value]);
     }
+    for (const [p, c] of comics) if (c.marker) setComicMarker(dst, mapPath(p), c.marker.value);
   });
   return report;
 }
