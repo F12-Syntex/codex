@@ -54,6 +54,12 @@ export interface ReaderSettings {
   rulerDim: number;
   /** Auto page turn speed (words a minute). Whether it runs is never saved. */
   autoTurnWpm: number;
+  /** Cards beside the page about who and what is on it. */
+  sceneCompanion: boolean;
+  /** Keep the Scene panel open beside the page (the text column makes room for it). */
+  scenePinned: boolean;
+  /** Tint the page edges to match the mood of the text. */
+  sceneAmbience: boolean;
 }
 
 export interface CustomFont {

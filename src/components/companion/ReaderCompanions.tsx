@@ -47,12 +47,22 @@ export interface ReaderCompanionsProps {
   justStarted: boolean;
   /** No panel is open, so the bottom row is free for an offer. */
   roomForOffer: boolean;
+  /** A pill holds the bottom-left slot. Pass a stable function. */
+  onPillChange?: (shown: boolean) => void;
 }
+
+/** Counts the pills on screen, for `onPillChange`. */
+const PillContext = React.createContext<(delta: 1 | -1) => void>(() => {});
 
 const EXIT_MS = 260;
 
 export function ReaderCompanions(props: ReaderCompanionsProps) {
-  const { filePath, view, onViewChange, frontier, endOfChapter, justStarted, roomForOffer } = props;
+  const { filePath, view, onViewChange, frontier, endOfChapter, justStarted, roomForOffer, onPillChange } = props;
+  const pills = React.useRef(0);
+  const countPill = React.useCallback((delta: 1 | -1) => {
+    pills.current += delta;
+    onPillChange?.(pills.current > 0);
+  }, [onPillChange]);
   const [overview, setOverview] = React.useState<QuizOverview | null>(null);
   const refresh = React.useCallback(() => {
     if (hasRpc()) companion.quizOverview(filePath).then(setOverview, () => undefined);
@@ -60,12 +70,12 @@ export function ReaderCompanions(props: ReaderCompanionsProps) {
   React.useEffect(() => refresh(), [refresh]);
 
   return (
-    <>
+    <PillContext.Provider value={countPill}>
       {view && <Companion key={viewKey(view)} {...props} view={view} onDone={() => onViewChange(null)} onChanged={refresh} />}
       {!view && roomForOffer && (
         <Offers filePath={filePath} frontier={frontier} endOfChapter={endOfChapter} justStarted={justStarted} overview={overview} chapterLabel={props.chapterLabel} onOpen={onViewChange} />
       )}
-    </>
+    </PillContext.Provider>
   );
 }
 
@@ -183,6 +193,12 @@ function CornerPill({ filePath, show, label, closeLabel, onClick, onClose }: {
 }) {
   const reduce = useReducedMotion();
   const bulk = useBulkRun(filePath);
+  const count = React.useContext(PillContext);
+  React.useEffect(() => {
+    if (!show) return;
+    count(1);
+    return () => count(-1);
+  }, [show, count]);
   return (
     <AnimatePresence>
       {show && (

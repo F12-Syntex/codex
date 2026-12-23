@@ -40,6 +40,10 @@ interface TextSettingsPanelProps {
   onImmersiveModeChange: (im: boolean) => void;
   /** Presets, fine typography and reading aids (`ComfortSettings`). */
   comfort: ComfortSettingsProps & { autoTurnOn: boolean; onAutoTurnChange: (on: boolean) => void };
+  sceneCompanion: boolean;
+  onSceneCompanionChange: (on: boolean) => void;
+  sceneAmbience: boolean;
+  onSceneAmbienceChange: (on: boolean) => void;
   onClose: () => void;
 }
 
@@ -70,6 +74,10 @@ export function TextSettingsPanel({
   onAnimatedPageTurnChange,
   onImmersiveModeChange,
   comfort,
+  sceneCompanion,
+  onSceneCompanionChange,
+  sceneAmbience,
+  onSceneAmbienceChange,
   onClose,
 }: TextSettingsPanelProps) {
   const reduceMotion = useReducedMotion();
@@ -227,6 +235,20 @@ export function TextSettingsPanel({
               <div className="text-2xs text-label-secondary">Hide the footer until the pointer nears it</div>
             </div>
             <Switch checked={immersiveMode} onCheckedChange={onImmersiveModeChange} aria-label="Focus mode" />
+          </div>
+          <div className="flex min-h-8 items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-sm text-label">Scene companion</div>
+              <div className="text-2xs text-label-secondary">Show who and what is on the page beside it</div>
+            </div>
+            <Switch checked={sceneCompanion} onCheckedChange={onSceneCompanionChange} aria-label="Scene companion" />
+          </div>
+          <div className="flex min-h-8 items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-sm text-label">Mood lighting</div>
+              <div className="text-2xs text-label-secondary">Tint the page edges to match the text</div>
+            </div>
+            <Switch checked={sceneAmbience} onCheckedChange={onSceneAmbienceChange} aria-label="Mood lighting" />
           </div>
         </section>
       </div>

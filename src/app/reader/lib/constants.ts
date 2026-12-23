@@ -47,6 +47,9 @@ export const DEFAULT_SETTINGS: ReaderSettings = {
   rulerLines: 3,
   rulerDim: 65,
   autoTurnWpm: DEFAULT_WPM,
+  sceneCompanion: true,
+  scenePinned: false,
+  sceneAmbience: true,
 };
 
 // Theme classes following conventions.md
