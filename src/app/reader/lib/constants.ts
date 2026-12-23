@@ -28,6 +28,7 @@ export const DEFAULT_SETTINGS: ReaderSettings = {
   ttsAutoAdvance: false,
   ttsHighlightMode: "both",
   ttsShowReadMark: true,
+  ttsFullCast: false,
   fontFamily: DEFAULT_READER_FONT.stack,
   fontSize: 18,
   lineHeight: 1.8,

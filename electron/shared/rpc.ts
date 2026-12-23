@@ -33,9 +33,11 @@ import type {
 
 export type { CancelSelector } from "./ai/types";
 import type { LibraryRpcMap } from "./library/types";
+import type { SpeechRpcMap } from "./speech/types";
 
-/** `library:*` (smart tagging + series, WS-E Phase 2d) is declared in `./library/types.ts`. */
-export interface RpcMap extends LibraryRpcMap {
+/** `library:*` (smart tagging + series, WS-E Phase 2d) is declared in `./library/types.ts`,
+ *  `book:cast:*` (read-aloud voices) in `./speech/types.ts`. */
+export interface RpcMap extends LibraryRpcMap, SpeechRpcMap {
   // ── WS-A: AI core ─────────────────────────────────────────────────────────
   /** Queue a job. Dedupes onto an identical in-flight job (raising its priority if needed). */
   "ai:submit": (spec: JobSpec) => JobTicket;

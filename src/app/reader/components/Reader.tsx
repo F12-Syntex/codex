@@ -20,6 +20,7 @@ import { AnimatePresence } from "motion/react";
 import { AlertCircle, Loader2, Quote } from "lucide-react";
 import type { Annotation, ParaId, ParaRef, RenderedChapter } from "@shared/pipeline/types";
 import type { EntityIndexItem, WikiEntryType } from "@shared/knowledge/types";
+import type { SpeechClip } from "@shared/speech/types";
 import { resolveAnchor } from "@shared/pipeline/build";
 import { applyLexicon, applyLexiconText } from "@shared/pipeline/lexicon";
 import { buildSpeech } from "@shared/pipeline/speech";
@@ -30,6 +31,7 @@ import { useAppAppearance } from "@/lib/use-app-theme";
 import type { ReadingTheme } from "../lib/types";
 import { useBookmarks } from "../hooks/useBookmarks";
 import { useTTS, isSpeakable, type TTSItem } from "../hooks/useTTS";
+import { useVoiceCast } from "../hooks/useVoiceCast";
 import { useTTSMetrics } from "../hooks/useTTSMetrics";
 import { useChapterPipeline } from "../hooks/useChapterPipeline";
 import { useReaderAnchors } from "../hooks/useReaderAnchors";
@@ -86,6 +88,7 @@ interface ReaderProps {
 }
 
 const NO_ANNOTATIONS: Annotation[] = [];
+const NO_ENTITIES: EntityIndexItem[] = [];
 
 export function Reader({ filePath, title, author, initialReveal = null }: ReaderProps) {
   const [chapterLabels, setChapterLabels] = useState<ChapterLabels>({});
@@ -125,6 +128,8 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   const immersiveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [autoPlayChapter, setAutoPlayChapter] = useState<number | null>(null);
   const [showBranchList, setShowBranchList] = useState(false);
+  /** Recap asked for from Read Aloud. Each opening is a new sheet, up to the latest page. */
+  const [spokenRecap, setSpokenRecap] = useState({ id: 0, open: false });
 
   const { settings, updateSetting, updateSettings, isLoaded } = useReaderSettings();
   // The paper on screen: the library's appearance while "Match app" is on, else the chosen paper.
@@ -199,7 +204,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   const frontierLabel = frontier && frontier.chapterIndex >= 0
     ? `Chapter ${fmtCh(frontier.chapterIndex, chapterLabels) ?? frontier.chapterIndex + 1}`
     : undefined;
-  const { data: entityIndex } = useEntityIndex(prefs?.knowledge ? filePath : null);
+  const { data: entityIndex, error: entityError } = useEntityIndex(prefs?.knowledge ? filePath : null);
   const entityById = useMemo(() => new Map((entityIndex ?? []).map((e) => [e.id, e])), [entityIndex]);
 
   // ── "What if" branches (anchored by ParaRef, stored in main) ─────────────────────
@@ -264,8 +269,10 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
     anchorsState.markRead(chapterId, paraId, (prev) => (ch.byId[prev] ?? -1) < idx);
   }, [chapter, chapterId, anchorsState]);
 
+  const voicePlanRef = useRef<((item: TTSItem) => SpeechClip[] | null) | null>(null);
   const tts = useTTS({
     items: ttsItems,
+    planRef: voicePlanRef,
     resolveIndex: resolveTTSIndex,
     voice: settings.ttsVoice,
     rate: settings.ttsRate,
@@ -290,14 +297,30 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
 
   const isTTSActive = tts.state.status !== "idle";
 
+  // Full cast: each character's lines in their own voice.
+  const voiceCast = useVoiceCast({
+    enabled: settings.ttsFullCast && !isImageBook,
+    listening: showTTS || isTTSActive || autoPlayChapter !== null,
+    filePath,
+    bookTitle: title,
+    chapterIndex: currentChapter,
+    chapter: ttsChapter,
+    fromParagraph: autoPlayChapter !== null ? 0 : visibleRange[0],
+    entities: entityIndex ?? (!prefs || (prefs.knowledge && !entityError) ? null : NO_ENTITIES),
+    lexicon,
+    voices: tts.voices,
+    narrator: settings.ttsVoice,
+  });
+  voicePlanRef.current = voiceCast.plan;
+
   // Auto-play after chapter change from auto-advance (once the new chapter is built)
   useEffect(() => {
-    if (autoPlayChapter !== null && autoPlayChapter === currentChapter && ttsItems.length > 0) {
+    if (autoPlayChapter !== null && autoPlayChapter === currentChapter && ttsItems.length > 0 && voiceCast.settled) {
       setAutoPlayChapter(null);
       tts.actions.playFrom(0);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoPlayChapter, currentChapter, ttsItems.length]);
+  }, [autoPlayChapter, currentChapter, ttsItems.length, voiceCast.settled]);
 
   /** Page index of the paragraph TTS is reading (merged/dropped → the paragraph showing it). */
   const ttsParagraphIndex = useMemo(() => {
@@ -817,6 +840,8 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
 
   const anyPanelOpen = (showTOC && totalChapters > 1) || (showTTS && !isImageBook) || showAI || assistantOpen;
 
+  const recapSpeech = { voice: settings.ttsVoice, rate: settings.ttsRate, pitch: settings.ttsPitch, volume: settings.ttsVolume };
+
   const simulateMode = branchHere;
   const branchEntityName = sim.active?.entityName;
 
@@ -1131,6 +1156,18 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
           onHighlightModeChange={(m) => updateSetting("ttsHighlightMode", m)}
           onShowReadMarkChange={(s) => updateSetting("ttsShowReadMark", s)}
           onClose={() => setShowTTS(false)}
+          sample={ttsChapter?.paras[visibleRange[0]]?.speech?.text ?? ""}
+          fullCast={settings.ttsFullCast}
+          onFullCastChange={(on) => updateSetting("ttsFullCast", on)}
+          castStatus={voiceCast.status}
+          cast={voiceCast.heardUpTo(Math.max(visibleRange[1], isTTSActive ? ttsParagraphIndex : -1))}
+          onCastVoiceChange={voiceCast.setVoice}
+          onCastVoiceReset={voiceCast.resetVoice}
+          onListenToRecap={frontier && frontier.chapterIndex >= 0 ? () => {
+            tts.actions.pause();
+            setShowTTS(false);
+            setSpokenRecap((r) => ({ id: r.id + 1, open: true }));
+          } : undefined}
         />
       )}
       </AnimatePresence>
@@ -1197,6 +1234,20 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
           filePath={filePath}
           bookTitle={title}
           onEntityClick={(id, rect) => setEntityCard({ entityId: id, rect })}
+          speech={recapSpeech}
+          onListen={tts.actions.pause}
+        />
+      )}
+      {spokenRecap.id > 0 && (
+        <RecapSheet
+          key={spokenRecap.id}
+          filePath={filePath}
+          bookTitle={title}
+          open={spokenRecap.open}
+          onClose={() => setSpokenRecap((r) => ({ ...r, open: false }))}
+          onEntityClick={(id, rect) => setEntityCard({ entityId: id, rect })}
+          speech={recapSpeech}
+          listen
         />
       )}
     </div>

@@ -34,6 +34,7 @@ export const TASK_LABELS: Record<TaskId, string> = {
   "chapter.format": "Formatting",
   "chapter.comments": "Comments",
   "chapter.knowledge": "Wiki knowledge",
+  "chapter.speakers": "Read-aloud cast",
   "style.regenerate": "Style regeneration",
   "book.recap": "Recaps",
   "entity.lookup": "Who's this?",
