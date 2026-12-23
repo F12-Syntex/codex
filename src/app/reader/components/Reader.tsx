@@ -15,7 +15,7 @@
  * which moves the spoiler frontier the wiki, entity cards and assistant are gated by.
  */
 
-import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo } from "react";
+import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, useSyncExternalStore } from "react";
 import { AnimatePresence } from "motion/react";
 import { AlertCircle, Loader2, Quote } from "lucide-react";
 import type { Annotation, ParaId, ParaRef, RenderedChapter } from "@shared/pipeline/types";
@@ -34,6 +34,7 @@ import { useTTSMetrics } from "../hooks/useTTSMetrics";
 import { useChapterPipeline } from "../hooks/useChapterPipeline";
 import { useReaderAnchors } from "../hooks/useReaderAnchors";
 import { useSimulateBranch } from "../hooks/useSimulateBranch";
+import { useSceneCompanion } from "../hooks/useSceneCompanion";
 import { ReaderHeader } from "./ReaderHeader";
 import { FOOTER_HEIGHT, ReaderFooter } from "./ReaderFooter";
 import { TOCSidebar } from "./TOCSidebar";
@@ -46,6 +47,7 @@ import { EntityCard } from "./EntityCard";
 import { EntityContextMenu } from "./EntityContextMenu";
 import { RecapSheet } from "./RecapSheet";
 import { AIToolsPanel, BulkDock } from "./ai-tools";
+import { SceneAmbience, SceneCards, SceneFocus, ScenePanel, SceneStrip, sceneCardWidth, type SceneActions } from "./scene";
 import { AssistantLauncher, DefinePopover } from "@/components/assistant";
 import { openAssistant } from "@/lib/assistant/open";
 import { createSelectionActions, type SelectionPayload } from "@/lib/assistant/selection";
@@ -87,6 +89,14 @@ interface ReaderProps {
 
 const NO_ANNOTATIONS: Annotation[] = [];
 
+/** Below this the pinned Scene panel would squeeze the text: it goes back to floating. */
+const PIN_QUERY = "(min-width: 1000px)";
+const subscribePin = (cb: () => void) => {
+  const mq = window.matchMedia(PIN_QUERY);
+  mq.addEventListener("change", cb);
+  return () => mq.removeEventListener("change", cb);
+};
+
 export function Reader({ filePath, title, author, initialReveal = null }: ReaderProps) {
   const [chapterLabels, setChapterLabels] = useState<ChapterLabels>({});
   const [currentChapter, setCurrentChapter] = useState(0);
@@ -101,6 +111,10 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   const [showTTS, setShowTTS] = useState(false);
   const [showTextSettings, setShowTextSettings] = useState(false);
   const [showAI, setShowAI] = useState(false);
+  const [showScene, setShowScene] = useState(false);
+  const [sceneFocus, setSceneFocus] = useState<string | null>(null);
+  /** Free space beside the text block (TextContent reports it). */
+  const [gutter, setGutter] = useState(0);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [maximized, setMaximized] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -536,10 +550,12 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
     setCurrentPage(p);
   }, []);
 
-  const toggleTOC = useCallback(() => { setShowTTS(false); setShowTextSettings(false); setShowAI(false); setShowTOC(v => !v); }, []);
-  const toggleTTS = useCallback(() => { setShowTOC(false); setShowTextSettings(false); setShowAI(false); setShowTTS(v => !v); }, []);
-  const toggleTextSettings = useCallback(() => { setShowTOC(false); setShowTTS(false); setShowAI(false); setShowTextSettings(v => !v); }, []);
-  const toggleAI = useCallback(() => { setShowTOC(false); setShowTTS(false); setShowTextSettings(false); setShowAI(v => !v); }, []);
+  const toggleTOC = useCallback(() => { setShowScene(false); setShowTTS(false); setShowTextSettings(false); setShowAI(false); setShowTOC(v => !v); }, []);
+  const toggleTTS = useCallback(() => { setShowTOC(false); setShowScene(false); setShowTextSettings(false); setShowAI(false); setShowTTS(v => !v); }, []);
+  const toggleTextSettings = useCallback(() => { setShowTOC(false); setShowScene(false); setShowTTS(false); setShowAI(false); setShowTextSettings(v => !v); }, []);
+  const toggleAI = useCallback(() => { setShowTOC(false); setShowScene(false); setShowTTS(false); setShowTextSettings(false); setShowAI(v => !v); }, []);
+
+  const toggleScene = useCallback(() => { setShowTOC(false); setShowTTS(false); setShowTextSettings(false); setShowAI(false); setShowScene(v => !v); }, []);
 
   const handleAssistantOpenChange = useCallback((open: boolean) => {
     setAssistantOpen(open);
@@ -703,8 +719,44 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
     setEntityMenu({ entity, x, y, paraIndex });
   }, [entityById]);
 
+  // ── Scene companion: what's on the visible page, and what the wiki knows about it ─────
+  const sceneAvailable = settings.sceneCompanion && !isImageBook && !speedReaderActive && !branchHere && !isTOCChapter(rawChapterTitle);
+  const scene = useSceneCompanion({
+    enabled: (sceneAvailable || settings.sceneAmbience) && !isImageBook,
+    useWiki: sceneAvailable && !!prefs?.knowledge,
+    filePath,
+    chapter,
+    chapterIndex: currentChapter,
+    visibleRange,
+    chapterStart: currentPage === 0,
+    activeIndex: ttsParagraphIndex,
+    frontier,
+    lexicon,
+  });
+  const canPinScene = useSyncExternalStore(subscribePin, () => window.matchMedia(PIN_QUERY).matches, () => false);
+  /** Room is kept for the panel whatever covers it (Contents, speed reader), so the text stays put. */
+  const sceneDocked = canPinScene && settings.sceneCompanion && settings.scenePinned && !isImageBook;
+  /** Pinning changes the page width: turn back to the paragraph that was at the top. */
+  const setScenePinned = useCallback((pinned: boolean) => {
+    const top = pageRef;
+    updateSetting("scenePinned", pinned);
+    setShowScene(!pinned);
+    if (top) setTimeout(() => setReveal({ chapterIndex: currentChapter, paraId: top.paraId }), 250);
+  }, [pageRef, updateSetting, currentChapter]);
+  const closeScene = useCallback(() => {
+    if (sceneDocked) setScenePinned(false);
+    setShowScene(false);
+  }, [sceneDocked, setScenePinned]);
+  const sceneActions = useMemo<SceneActions>(() => ({
+    chapterLabel,
+    onOpenEntity: (id, rect) => setEntityCard({ entityId: id, rect }),
+    onLookupName: (name, rect) => setEntityCard({ entityId: null, name, rect }),
+    onFocusEntity: setSceneFocus,
+  }), [chapterLabel]);
+
   // Popovers anchored to the page close when the page or chapter changes.
   useEffect(() => {
+    setSceneFocus(null);
     setEntityMenu(null);
     setEntityCard(null);
     setDefine(null);
@@ -739,6 +791,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
         else if (showAI) setShowAI(false);
         else if (showTextSettings) setShowTextSettings(false);
         else if (showTOC) setShowTOC(false);
+        else if (showScene) setShowScene(false);
         else if (showTTS) setShowTTS(false);
         else if (isTTSActive) tts.actions.stop();
         else if (isFullscreen) { document.exitFullscreen?.(); setIsFullscreen(false); }
@@ -754,7 +807,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [speedReaderActive, exitSpeedReader, showTextSettings, showTOC, showTTS, showAI, sim, isFullscreen, isTTSActive, isImageBook, tts.state.status, tts.actions]);
+  }, [speedReaderActive, exitSpeedReader, showTextSettings, showTOC, showTTS, showAI, showScene, sim, isFullscreen, isTTSActive, isImageBook, tts.state.status, tts.actions]);
 
   // Arrow key page navigation
   useEffect(() => {
@@ -768,11 +821,15 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
       } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
         e.preventDefault();
         goPrevPage();
+      } else if (e.key.toLowerCase() === "s" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && sceneAvailable) {
+        e.preventDefault();
+        if (sceneDocked) closeScene();
+        else toggleScene();
       }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [goNextPage, goPrevPage]);
+  }, [goNextPage, goPrevPage, sceneAvailable, sceneDocked, closeScene, toggleScene]);
 
   // Scroll wheel / trackpad page navigation
   const scrollAccum = useRef(0);
@@ -815,7 +872,11 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
 
   if (!isLoaded) return null;
 
-  const anyPanelOpen = (showTOC && totalChapters > 1) || (showTTS && !isImageBook) || showAI || assistantOpen;
+  const scenePanelOpen = (showScene || sceneDocked) && sceneAvailable && !showTOC;
+  const sceneWidth = sceneCardWidth(gutter);
+  const sceneCardsVisible = sceneAvailable && !!chapter && sceneWidth > 0 && !scenePanelOpen && !(showTOC && totalChapters > 1);
+  // Docked, the panel is part of the page rather than something open over it.
+  const anyPanelOpen = (scenePanelOpen && !sceneDocked) || (showTOC && totalChapters > 1) || (showTTS && !isImageBook) || showAI || assistantOpen;
 
   const simulateMode = branchHere;
   const branchEntityName = sim.active?.entityName;
@@ -830,6 +891,8 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
         "--reader-paper": paper === "dark" ? "var(--canvas)" : theme.bgRaw,
       } as React.CSSProperties}
     >
+      {settings.sceneAmbience && !isImageBook && !branchHere && !speedReaderActive && <SceneAmbience mood={scene?.mood ?? null} />}
+
       {/* Header — floating pills on the paper, no bar */}
       <header className="relative shrink-0">
         <ReaderHeader
@@ -838,10 +901,11 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
           readingTheme={paper} maximized={maximized}
           isFullscreen={isFullscreen} hasMultipleChapters={totalChapters > 1}
           isImageBook={isImageBook} isBookmarked={!!bookmarkState.currentBookmark}
-          isTTSActive={isTTSActive} showTOC={showTOC} showTTS={showTTS}
+          isTTSActive={isTTSActive} showTOC={showTOC} showScene={scenePanelOpen} showTTS={showTTS}
           showTextSettings={showTextSettings} showAI={showAI}
           onThemeChange={(t) => updateSettings({ readingTheme: t, paperFollowsApp: false })}
           onTOCToggle={toggleTOC} onTTSToggle={toggleTTS}
+          onSceneToggle={sceneAvailable ? (sceneDocked ? closeScene : toggleScene) : undefined}
           onTextSettingsToggle={toggleTextSettings}
           onBookmarkToggle={() => void bookmarkState.toggleBookmark()}
           onFullscreenToggle={toggleFullscreen}
@@ -873,6 +937,10 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
             onMaxTextWidthChange={(mw) => updateSetting("maxTextWidth", mw)}
             onAnimatedPageTurnChange={(a) => updateSetting("animatedPageTurn", a)}
             onImmersiveModeChange={(im) => updateSetting("immersiveMode", im)}
+            sceneCompanion={settings.sceneCompanion}
+            onSceneCompanionChange={(on) => updateSetting("sceneCompanion", on)}
+            sceneAmbience={settings.sceneAmbience}
+            onSceneAmbienceChange={(on) => updateSetting("sceneAmbience", on)}
             onClose={() => setShowTextSettings(false)}
           />
         )}
@@ -905,6 +973,13 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
       </AnimatePresence>
 
       <AnimatePresence>
+      {scenePanelOpen && (
+        <ScenePanel key="scene" scene={scene} actions={sceneActions} wikiEnabled={!!prefs?.knowledge} onOpenAITools={toggleAI} pinned={sceneDocked} onPinnedChange={canPinScene ? setScenePinned : undefined} onClose={closeScene} />
+      )}
+      </AnimatePresence>
+      <SceneFocus entityId={sceneFocus} />
+
+      <AnimatePresence>
       {showAI && (
         <AIToolsPanel
           key="ai-tools"
@@ -921,7 +996,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
 
       <div className="relative flex flex-1 flex-col overflow-hidden">
         <div ref={readerContentRef} className="relative flex-1 overflow-hidden">
-          <div className="h-full">
+          <div className={`h-full ${sceneDocked ? "pl-83" : ""}`}>
           {isLoading || (!chapter && pipeline.status !== "error") ? (
             <div className="flex h-full items-center justify-center">
               <Loader2 className={`size-5 animate-spin ${theme.muted}`} strokeWidth={1.5} />
@@ -961,6 +1036,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
               currentPage={currentPage}
               totalPages={totalPages}
               onMeasure={handleMeasure}
+              onGutterChange={setGutter}
               onVisibleRangeChange={handleVisibleRange}
               onPageRequest={setCurrentPage}
               revealParaIndex={revealParaIndex}
@@ -1006,6 +1082,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
             className="pointer-events-none absolute bottom-0 left-0 right-0"
             style={{ height: `${settings.textPadding}px`, background: `linear-gradient(to top, ${theme.bgRaw}, transparent)` }}
           />
+          {sceneCardsVisible && scene && <SceneCards scene={scene} width={sceneWidth} actions={sceneActions} />}
         </div>
 
         {/* Bulk progress (orchestrator status). One bottom row on the footer's centre line:
@@ -1017,6 +1094,16 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
             chapterLabel={chapterLabel}
             // Never reaches the centred footer pill (~526px): half of it + this inset + a 12px gap.
             className="absolute bottom-2.5 left-4 z-40 max-w-[min(26rem,calc(50vw-292px))]"
+          />
+        )}
+
+        {/* No room for cards beside the text: the scene in one line, on the same row. */}
+        {sceneAvailable && !anyPanelOpen && !scenePanelOpen && !sceneCardsVisible && (!settings.immersiveMode || immersiveVisible) && (
+          <SceneStrip
+            scene={scene}
+            filePath={filePath}
+            onOpen={toggleScene}
+            className="absolute bottom-2.5 left-4 z-30 max-w-[min(18rem,calc(50vw-292px))]"
           />
         )}
 

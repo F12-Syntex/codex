@@ -37,6 +37,9 @@ export const DEFAULT_SETTINGS: ReaderSettings = {
   maxTextWidth: 680,
   animatedPageTurn: true,
   immersiveMode: false,
+  sceneCompanion: true,
+  scenePinned: false,
+  sceneAmbience: true,
 };
 
 // Theme classes following conventions.md

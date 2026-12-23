@@ -45,6 +45,8 @@ interface TextContentProps {
   currentPage: number;
   totalPages: number;
   onMeasure: (totalPages: number) => void;
+  /** Free space on each side of the text block, in px (from the window edge to the text). */
+  onGutterChange?: (px: number) => void;
   /** First and last paragraph index visible on the current page. */
   onVisibleRangeChange?: (first: number, last: number) => void;
   onPageRequest?: (page: number) => void;
@@ -180,6 +182,7 @@ export function TextContent({
   currentPage,
   totalPages,
   onMeasure,
+  onGutterChange,
   onVisibleRangeChange,
   onPageRequest,
   revealParaIndex = null,
@@ -379,6 +382,10 @@ export function TextContent({
       onRevealed?.();
     }
   }, [revealParaIndex, stride, totalPages, onPageRequest, onRevealed]);
+
+  useEffect(() => {
+    if (containerWidth > 0 && pageWidth > 0) onGutterChange?.(Math.floor((containerWidth - pageWidth) / 2));
+  }, [containerWidth, pageWidth, onGutterChange]);
 
   // Reset single-col detection on chapter change
   useEffect(() => {
