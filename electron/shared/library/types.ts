@@ -8,6 +8,8 @@
  * legacy `items` table change when a book is re-imported).
  */
 
+import type { Collection, CollectionInput, ShelfInfo, ShelfOverview, ShelfPatch } from "./collections";
+
 // ── Taxonomy ────────────────────────────────────────────────────────────────
 
 /** Fixed genre taxonomy the model must choose from (output is validated against it). */
@@ -221,6 +223,15 @@ export interface LibraryRpcMap {
   /** Reading progress of every book (`readProgress:*` settings), without loading every setting
    *  over IPC at start-up (AI_AUDIT §7 #5). */
   "library:progress": () => Record<string, LibraryProgress>;
+  /** Rating, finish date and last page turn of every book that has any. */
+  "library:shelf:overview": () => ShelfOverview;
+  "library:shelf:set": (filePath: string, patch: ShelfPatch) => ShelfInfo;
+  "library:collections:list": () => Collection[];
+  /** Creates (no id) or updates. Rejects without a name, or for a smart one without a usable rule. */
+  "library:collections:save": (input: CollectionInput) => Collection;
+  "library:collections:delete": (id: number) => void;
+  /** Add or remove books of a hand-picked collection. */
+  "library:collections:members": (id: number, filePaths: string[], member: boolean) => Collection;
 }
 
 export interface LibraryProgress {

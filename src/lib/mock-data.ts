@@ -10,6 +10,7 @@ export type MockItem = {
   cover: string;
   format: BookFormat;
   filePath: string;
+  addedAt?: string;
 };
 
 export type LibraryData = Partial<Record<NavView, MockItem[]>>;
@@ -23,6 +24,7 @@ export function libraryItemToMockItem(item: LibraryItem): MockItem {
     cover: item.cover,
     format: item.format as BookFormat,
     filePath: item.filePath,
+    addedAt: item.addedAt,
   };
 }
 
