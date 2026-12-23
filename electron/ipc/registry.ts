@@ -53,7 +53,7 @@ export function registerAll(deps: RegistryDeps): AreaContext {
   const ctx = createAreaContext(deps);
   registerAI(ctx);
   registerChapters(ctx);
-  registerBook(ctx);
+  registerBook(ctx, { cacheDir: deps.bookCacheDir });
   registerKnowledge(ctx);
   registerAssistant(ctx);
   registerLibrary(ctx);

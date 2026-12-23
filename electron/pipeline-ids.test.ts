@@ -80,12 +80,7 @@ test("EPUB: ids are stable across re-parse, legacy mirrors stay index-aligned", 
   assert.equal(v1.toc[0].chapterId, v1.chapters[v1.toc[0].chapterIndex].id);
 
   const ch = v1.chapters[1];
-  assert.equal(ch.paras.length, ch.paragraphs.length);
-  assert.equal(ch.paras.length, ch.htmlParagraphs.length);
-  ch.paras.forEach((p, i) => {
-    assert.equal(p.index, i);
-    assert.equal(p.html, ch.htmlParagraphs[i]);
-  });
+  ch.paras.forEach((p, i) => assert.equal(p.index, i));
   assert.equal(ch.paras[0].kind, "heading");
   assert.equal(ch.paras[1].text, "It was a dark night.");
   // identical paragraphs: same base, .0 / .1
@@ -93,10 +88,9 @@ test("EPUB: ids are stable across re-parse, legacy mirrors stay index-aligned", 
   assert.deepEqual([ch.paras[2].id.slice(-2), ch.paras[3].id.slice(-2)], [".0", ".1"]);
   assert.equal(v1.chapters[2].paras[1].text, "More & more.");
 
-  // the legacy API returns exactly the mirrors
+  // the legacy API returns the same paragraphs at the same indices
   const legacy = parseBookContent(file, "EPUB");
-  assert.deepEqual(legacy.chapters.map((c) => c.htmlParagraphs), v1.chapters.map((c) => c.htmlParagraphs));
-  assert.deepEqual(legacy.chapters.map((c) => c.paragraphs), v1.chapters.map((c) => c.paragraphs));
+  assert.deepEqual(legacy.chapters.map((c) => c.htmlParagraphs), v1.chapters.map((c) => c.paras.map((p) => p.html)));
 });
 
 test("EPUB: editing one paragraph keeps every other ParaId in the book", async () => {
@@ -117,17 +111,17 @@ test("plain-text paths are escaped (TOC labels, wall-of-text splits)", async () 
   const file = makeEpub(tmpFile("esc.epub"), [`<p>${wall}</p>`], ["A &lt;i&gt;title&lt;/i&gt; &amp; co"]);
   const v = await parseBookContentV2(file, "EPUB");
   for (const ch of v.chapters) {
-    for (const h of ch.htmlParagraphs) {
-      assert.doesNotMatch(h, /<b>|<i>/, h.slice(0, 80));
+    for (const { html } of ch.paras) {
+      assert.doesNotMatch(html, /<b>|<i>/, html.slice(0, 80));
     }
   }
   const body = v.chapters[1];
   assert.ok(body.paras.length > 1, "wall of text was split");
-  assert.match(body.htmlParagraphs[0], /&lt;b&gt;not a tag&lt;\/b&gt; &amp; stuff\./);
+  assert.match(body.paras[0].html, /&lt;b&gt;not a tag&lt;\/b&gt; &amp; stuff\./);
   assert.match(body.paras[0].text, /<b>not a tag<\/b> & stuff\./);
 });
 
-test("CBZ: image paras with stable ids; legacy mirrors keep bare data URIs", async () => {
+test("CBZ: image paras with stable ids", async () => {
   const zip = new AdmZip();
   zip.addFile("001.png", Buffer.from([137, 80, 78, 71, 1]));
   zip.addFile("002.png", Buffer.from([137, 80, 78, 71, 2]));
@@ -139,7 +133,6 @@ test("CBZ: image paras with stable ids; legacy mirrors keep bare data URIs", asy
   assert.equal(ch.paras.length, 2);
   assert.ok(ch.paras.every((p) => p.kind === "image" && p.text === "" && p.html.startsWith('<img src="data:image/png;base64,')));
   assert.notEqual(ch.paras[0].id, ch.paras[1].id);
-  assert.ok(ch.htmlParagraphs[0].startsWith("data:image/png;base64,"));
   assert.equal(ch.id, chapterIdOf(undefined, 0));
 });
 

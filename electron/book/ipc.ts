@@ -17,6 +17,7 @@
 import type { AreaContext } from "../ipc/context";
 import { provideKnowledgeBooks } from "../knowledge/ipc";
 import { configureBookContentCache, type ContentCacheDeps } from "./content-cache";
+import { createBookParser } from "./parse-async";
 import { LexiconStore, settingsKV } from "./lexicon-store";
 import { getReadMarks, setReadMark } from "./read-marks";
 import { addAnnotation, deleteAnchor, deleteAnnotation, listAnchors, listAnnotations, setAnchor } from "./anchors";
@@ -31,8 +32,8 @@ export function getLexiconStore(): LexiconStore | null {
   return lexiconStore;
 }
 
-/** `opts.parse` is injectable for tests (default: `parseBookContentV2`). */
-export function registerBook(ctx: AreaContext, opts?: { parse?: ContentCacheDeps["parse"] }): void {
+/** `opts.parse` is injectable for tests (default: disk cache in `cacheDir`, then a worker). */
+export function registerBook(ctx: AreaContext, opts?: { parse?: ContentCacheDeps["parse"]; cacheDir?: string }): void {
   const lookupFormat = (filePath: string): string | null => {
     try {
       return ctx.db.get<{ format: string }>("SELECT format FROM items WHERE filePath = ?", [filePath])?.format ?? null;
@@ -40,10 +41,7 @@ export function registerBook(ctx: AreaContext, opts?: { parse?: ContentCacheDeps
       return null; // items table missing (tests)
     }
   };
-  const parse = opts?.parse ?? (
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    (require("../book-parser") as typeof import("../book-parser")).parseBookContentV2
-  );
+  const parse = opts?.parse ?? createBookParser(opts?.cacheDir ?? null);
   const cache = configureBookContentCache({ parse, lookupFormat });
   // TaskContext.books for every AI task (registerAI runs first in registerAll; null in unit tests).
   peekAIRuntime()?.provideServices({ books: cache });

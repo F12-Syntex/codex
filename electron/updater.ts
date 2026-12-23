@@ -1,12 +1,28 @@
-import { autoUpdater } from "electron-updater";
+import type { AppUpdater } from "electron-updater";
 import { BrowserWindow, ipcMain } from "electron";
 
+/** electron-updater takes ~100 ms to load, so it loads on the first check, not before the window. */
 export function initUpdater(mainWindow: BrowserWindow) {
+  let updater: Promise<AppUpdater> | null = null;
+  const getUpdater = () => (updater ??= import("electron-updater").then(({ autoUpdater }) => configure(autoUpdater, mainWindow)));
+
+  ipcMain.handle("update:check", async () => (await getUpdater()).checkForUpdates());
+  ipcMain.on("update:install", () => void getUpdater().then((u) => u.quitAndInstall()));
+
+  // Check for updates shortly after launch
+  setTimeout(() => {
+    getUpdater().then((u) => u.checkForUpdates()).catch(() => {
+      // Silently fail if offline or no releases exist yet
+    });
+  }, 3000);
+}
+
+function configure(autoUpdater: AppUpdater, mainWindow: BrowserWindow): AppUpdater {
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
 
   function sendStatus(status: string, data?: unknown) {
-    mainWindow.webContents.send("update:status", { status, data });
+    if (!mainWindow.isDestroyed()) mainWindow.webContents.send("update:status", { status, data });
   }
 
   autoUpdater.on("checking-for-update", () => {
@@ -39,18 +55,5 @@ export function initUpdater(mainWindow: BrowserWindow) {
     sendStatus("error", { message: error.message });
   });
 
-  ipcMain.handle("update:check", () => {
-    return autoUpdater.checkForUpdates();
-  });
-
-  ipcMain.on("update:install", () => {
-    autoUpdater.quitAndInstall();
-  });
-
-  // Check for updates shortly after launch
-  setTimeout(() => {
-    autoUpdater.checkForUpdates().catch(() => {
-      // Silently fail if offline or no releases exist yet
-    });
-  }, 3000);
+  return autoUpdater;
 }

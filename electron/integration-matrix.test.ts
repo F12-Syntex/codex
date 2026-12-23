@@ -1303,7 +1303,6 @@ test("#10 malicious EPUB: parse, format, rewrite, assistant and Simulate outputs
   const book = await app.callAs(8, "book:content", fp);
   for (const c of book.chapters) {
     for (const p of c.paras) assert.doesNotMatch(p.html, XSS, `source para: ${p.html}`);
-    for (const h of c.htmlParagraphs) assert.doesNotMatch(h, XSS, `legacy mirror: ${h}`);
   }
 
   // The parser adds a "Table of Contents" chapter first: the story is chapter 1.

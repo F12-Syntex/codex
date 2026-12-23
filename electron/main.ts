@@ -7,7 +7,7 @@ import {
   initDatabase, getDb, getAllItems, addItems, deleteItem, moveItem, transferItem, updateItemMeta,
   getSetting, setSetting, getAllSettings, getBookmarks, addBookmark, deleteBookmark,
   getQuotes, getAllQuotes, addQuote, updateQuote, deleteQuote,
-  getExcludedPaths, recordPageView, getReadingActivity, getReadingStats,
+  getExcludedPaths, getItemPaths, recordPageView, getReadingActivity, getReadingStats,
   // Wiki
   upsertWikiEntry, getWikiEntries, getWikiEntry, deleteWikiEntry, purgeNullWikiEntries,
   addWikiAliases, getWikiAliases,
@@ -28,16 +28,14 @@ import {
   upsertBranch, getBranches, getBranchSegments, addSegment, deleteBranch,
 } from "./database";
 import { extractMetadata } from "./metadata";
+import { addBookFiles, scanLibraryFolder } from "./library-scan";
 import { parseBookContent, parsePdfContent } from "./book-parser";
-import { EdgeTTS } from "@andresaya/edge-tts";
 import { searchNovels, getNovelInfo, getDownloadManager, fetchImageAsDataUrl, getAvailableSources, type NovelInfo } from "./installer";
 import { getDownloads, removeDownload, clearCompletedDownloads, getDownload } from "./database";
 import { registerAll } from "./ipc/registry";
 import { getAIRuntime, peekAIRuntime } from "./ai/runtime";
 import { PROTECTED_SETTINGS, readLegacySetting, writeLegacySetting } from "./ai/legacy";
 import { configureReaderOpener, trackReaderWindow } from "./book/windows";
-
-const SUPPORTED_EXTENSIONS = [".epub", ".pdf", ".cbz", ".cbr", ".mobi"];
 
 function getFormat(ext: string): string {
   return ext.slice(1).toUpperCase(); // ".epub" -> "EPUB"
@@ -90,25 +88,18 @@ function enrichFile(fp: string): EnrichedFile {
   };
 }
 
-function scanDirectory(dirPath: string): EnrichedFile[] {
-  const results: EnrichedFile[] = [];
-  try {
-    const entries = fs.readdirSync(dirPath, { withFileTypes: true });
-    for (const entry of entries) {
-      const fullPath = path.join(dirPath, entry.name);
-      if (entry.isDirectory()) {
-        results.push(...scanDirectory(fullPath));
-      } else {
-        const ext = path.extname(entry.name).toLowerCase();
-        if (SUPPORTED_EXTENSIONS.includes(ext)) {
-          results.push(enrichFile(fullPath));
-        }
-      }
-    }
-  } catch {
-    // permission error or inaccessible directory — skip
-  }
-  return results;
+function toItemRow(f: EnrichedFile, section: string, view: string) {
+  return {
+    title: f.title,
+    author: f.author,
+    cover: f.coverBase64,
+    gradient: f.gradient,
+    format: f.format,
+    filePath: f.filePath,
+    size: f.size,
+    section,
+    view,
+  };
 }
 
 const isDev = process.env.NODE_ENV === "development";
@@ -161,7 +152,7 @@ function createWindow() {
   // Initialize database before setting up IPC
   initDatabase();
   // New RPC areas (ai:*, chapters:*, knowledge:*, book:*, assistant:*). Idempotent.
-  registerAll({ db: getDb(), getWindows: () => BrowserWindow.getAllWindows(), ipcMain });
+  registerAll({ db: getDb(), getWindows: () => BrowserWindow.getAllWindows(), ipcMain, bookCacheDir: path.join(app.getPath("userData"), "book-cache") });
   // Phase 2a: the new AI settings become the single source; the legacy key moves into safeStorage.
   try {
     const migrated = getAIRuntime().settings.activateMigration();
@@ -318,6 +309,7 @@ function createWindow() {
   // ── TTS: Edge TTS via @andresaya/edge-tts ─────────
 
   ipcMain.handle("tts:get-voices", async () => {
+    const { EdgeTTS } = await import("@andresaya/edge-tts");
     const tts = new EdgeTTS();
     const voices = await tts.getVoices();
     // Return a serializable subset
@@ -339,6 +331,7 @@ function createWindow() {
     const maxRetries = 5;
     for (let attempt = 0; attempt < maxRetries; attempt++) {
       try {
+        const { EdgeTTS } = await import("@andresaya/edge-tts");
         const tts = new EdgeTTS();
         await tts.synthesize(text, voice, options);
         const buffer = tts.toBuffer();
@@ -368,22 +361,7 @@ function createWindow() {
     });
     if (result.canceled) return [];
 
-    const enriched = result.filePaths.map((fp) => enrichFile(fp));
-
-    // Save to database
-    const dbItems = enriched.map((f) => ({
-      title: f.title,
-      author: f.author,
-      cover: f.coverBase64,
-      gradient: f.gradient,
-      format: f.format,
-      filePath: f.filePath,
-      size: f.size,
-      section,
-      view,
-    }));
-
-    return addItems(dbItems);
+    return addBookFiles(result.filePaths, { read: (fp) => toItemRow(enrichFile(fp), section, view), add: addItems });
   });
 
   // ── Shell: open external URL ─────────────────────
@@ -411,24 +389,11 @@ function createWindow() {
   // ── Library: scan folder recursively ──────────────
 
   ipcMain.handle("library:scan-folder", (_event, folderPath: string, section: string, view: string) => {
-    const enriched = scanDirectory(folderPath);
-    const excluded = getExcludedPaths();
-
-    const dbItems = enriched
-      .filter((f) => !excluded.has(f.filePath))
-      .map((f) => ({
-        title: f.title,
-        author: f.author,
-        cover: f.coverBase64,
-        gradient: f.gradient,
-        format: f.format,
-        filePath: f.filePath,
-        size: f.size,
-        section,
-        view,
-      }));
-
-    return addItems(dbItems);
+    return scanLibraryFolder(folderPath, {
+      skip: () => new Set([...getItemPaths(), ...getExcludedPaths()]),
+      read: (fp) => toItemRow(enrichFile(fp), section, view),
+      add: addItems,
+    });
   });
 
   // ── Library: get items from database ──────────────
@@ -614,18 +579,7 @@ function createWindow() {
     const row = getDownload(id);
     if (!row?.epub_path) return null;
     const enriched = enrichFile(row.epub_path);
-    const dbItems = [{
-      title: enriched.title,
-      author: enriched.author,
-      cover: enriched.coverBase64,
-      gradient: enriched.gradient,
-      format: enriched.format,
-      filePath: enriched.filePath,
-      size: enriched.size,
-      section: "books",
-      view: "bookshelf",
-    }];
-    const imported = addItems(dbItems);
+    const imported = addItems([toItemRow(enriched, "books", "bookshelf")]);
     // Notify all windows so the bookshelf refreshes
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed()) {

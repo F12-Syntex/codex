@@ -81,7 +81,7 @@ export function buildSourceChapter(input: {
 
 /**
  * Legacy parser output → `BookContentV2`. Image books (CBZ) carry bare data URIs in the legacy
- * arrays; their paras get `<img>` html and kind "image", and the legacy mirrors stay as they were.
+ * arrays; their paras get `<img>` html and kind "image".
  */
 export function toBookContentV2(filePath: string, legacy: LegacyBookLike): BookContentV2 {
   const keys = new Map<string, number>();
@@ -97,7 +97,7 @@ export function toBookContentV2(filePath: string, legacy: LegacyBookLike): BookC
       if (n > 0) key = `${key}#${n}`;
     }
     const src = buildSourceChapter({ index, title: ch.title, key, paras });
-    return { ...src, paragraphs: ch.paragraphs, htmlParagraphs: ch.htmlParagraphs };
+    return src;
   });
   const toc: TocEntry[] = legacy.toc.map((e) => ({
     label: e.label,
@@ -121,7 +121,7 @@ export function findChapterById(book: BookContentV2, id: ChapterId): BookContent
   return book.chapters.find((c) => c.id === id) ?? null;
 }
 
-/** Strip the legacy mirrors (e.g. before handing a chapter to an AI task). */
-export function toSourceChapter(ch: SourceChapter & Partial<{ paragraphs: string[]; htmlParagraphs: string[] }>): SourceChapter {
+/** Just the `SourceChapter` fields (e.g. before handing a chapter to an AI task). */
+export function toSourceChapter(ch: SourceChapter): SourceChapter {
   return { id: ch.id, index: ch.index, title: ch.title, sourceHash: ch.sourceHash, paras: ch.paras };
 }

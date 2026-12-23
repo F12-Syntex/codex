@@ -106,9 +106,9 @@ test("excerptOf skips short front matter and copyright pages", () => {
   const long = "Lorem ipsum dolor sit amet. ".repeat(40);
   const book = makeBook(1, 1);
   book.chapters = [
-    { ...makeSourceChapter(0, ["Title page"]), paragraphs: [], htmlParagraphs: [] },
-    { ...makeSourceChapter(1, [`Copyright 2020. All rights reserved. ${long}`]), paragraphs: [], htmlParagraphs: [] },
-    { ...makeSourceChapter(2, [long, long]), paragraphs: [], htmlParagraphs: [] },
+    makeSourceChapter(0, ["Title page"]),
+    makeSourceChapter(1, [`Copyright 2020. All rights reserved. ${long}`]),
+    makeSourceChapter(2, [long, long]),
   ];
   const ex = excerptOf(book, 2000);
   assert.equal(ex.length, 2000);

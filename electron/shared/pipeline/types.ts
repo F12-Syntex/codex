@@ -72,11 +72,7 @@ export interface BookContentV2 {
   parserVersion: number;
   isImageBook: boolean;
   toc: TocEntry[];
-  chapters: (SourceChapter & {
-    /** Legacy mirrors of `paras[].text` / `paras[].html`, kept until Phase 3. */
-    paragraphs: string[];
-    htmlParagraphs: string[];
-  })[];
+  chapters: SourceChapter[];
   /** Pass-through of the legacy `BookContent` presentation hints. */
   fontFamily?: string;
   fontSizePx?: number;

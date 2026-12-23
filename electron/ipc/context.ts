@@ -49,6 +49,8 @@ export interface AreaContext {
 
 export interface RegistryDeps {
   db: SqlDb;
+  /** Folder for parsed books (see `book/parse-disk-cache.ts`); omitted → not cached on disk. */
+  bookCacheDir?: string;
   getWindows: () => WindowLike[];
   ipcMain: IpcMainLike;
 }

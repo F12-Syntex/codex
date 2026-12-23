@@ -1,5 +1,4 @@
 import { net, BrowserWindow } from "electron";
-import * as cheerio from "cheerio";
 import AdmZip from "adm-zip";
 import path from "path";
 import fs from "fs";
@@ -8,6 +7,12 @@ import {
   addDownload, updateDownloadProgress, updateDownloadStatus,
   getDownload, getDownloads, type InstallerDownloadRow,
 } from "./database";
+
+/** cheerio takes ~180 ms to load and only installer searches need it, so load it on first use. */
+function loadHtml(html: string) {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  return (require("cheerio") as typeof import("cheerio")).load(html);
+}
 
 // ── Types ────────────────────────────────────────────────
 
@@ -100,7 +105,7 @@ const novelfullSource: NovelSource = {
   async search(keyword, page = 1) {
     const url = `${NOVELFULL_BASE}/search?keyword=${encodeURIComponent(keyword)}&page=${page}`;
     const html = await fetchHtml(url);
-    const $ = cheerio.load(html);
+    const $ = loadHtml(html);
 
     const results: NovelSearchResult[] = [];
     $(".list-truyen .row").each((_i, el) => {
@@ -136,7 +141,7 @@ const novelfullSource: NovelSource = {
 
   async getInfo(novelUrl) {
     const html = await fetchHtml(novelUrl);
-    const $ = cheerio.load(html);
+    const $ = loadHtml(html);
 
     const title = $("h3.title").text().trim();
     const thumbnail = $(".book img").attr("src") || "";
@@ -177,7 +182,7 @@ const novelfullSource: NovelSource = {
       const sep = novelUrl.includes("?") ? "&" : "?";
       try {
         const pageHtml = await fetchHtml(`${novelUrl}${sep}page=${p}`);
-        const $p = cheerio.load(pageHtml);
+        const $p = loadHtml(pageHtml);
         $p("#list-chapter .row a").each((_i, el) => {
           const chTitle = $p(el).text().trim();
           const chHref = $p(el).attr("href") || "";
@@ -196,7 +201,7 @@ const novelfullSource: NovelSource = {
 
   async getChapterContent(chapterUrl, signal) {
     const html = await fetchHtml(chapterUrl, signal);
-    const $ = cheerio.load(html);
+    const $ = loadHtml(html);
     const contentEl = $("#chapter-content") || $(".chapter-c");
     contentEl.find("script, .ads, .adsbygoogle, ins, [id*='ads'], [class*='ads']").remove();
     return contentEl.html()?.trim() || "<p>Content unavailable</p>";
@@ -215,7 +220,7 @@ const novelhallSource: NovelSource = {
   async search(keyword, page = 1) {
     const url = `${NOVELHALL_BASE}/index.php?s=so&module=book&keyword=${encodeURIComponent(keyword)}&page=${page}`;
     const html = await fetchHtml(url);
-    const $ = cheerio.load(html);
+    const $ = loadHtml(html);
 
     const results: NovelSearchResult[] = [];
     $(".section3 table tbody tr").each((_i, el) => {
@@ -247,7 +252,7 @@ const novelhallSource: NovelSource = {
 
   async getInfo(novelUrl) {
     const html = await fetchHtml(novelUrl);
-    const $ = cheerio.load(html);
+    const $ = loadHtml(html);
 
     const title = $(".book-info h1").text().trim();
     const thumbnail = $(".book-img img").attr("src") || $(".img-thumbnail").attr("src") || "";
@@ -297,7 +302,7 @@ const novelhallSource: NovelSource = {
 
   async getChapterContent(chapterUrl, signal) {
     const html = await fetchHtml(chapterUrl, signal);
-    const $ = cheerio.load(html);
+    const $ = loadHtml(html);
     const contentEl = $("#htmlContent");
     contentEl.find("script, .ads, .adsbygoogle, ins, iframe, [id*='ads'], [class*='ads']").remove();
     return contentEl.html()?.trim() || "<p>Content unavailable</p>";

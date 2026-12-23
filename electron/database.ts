@@ -368,6 +368,11 @@ export function getExcludedPaths(): Set<string> {
   return new Set(rows.map((r) => r.filePath));
 }
 
+/** Every path in the library, in any section. */
+export function getItemPaths(): string[] {
+  return (db.prepare("SELECT filePath FROM items").all() as { filePath: string }[]).map((r) => r.filePath);
+}
+
 export function removeExcludedPath(filePath: string): void {
   db.prepare("DELETE FROM excluded_paths WHERE filePath = ?").run(filePath);
 }

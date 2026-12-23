@@ -122,13 +122,22 @@ function resolveRelativePath(base: string, relative: string): string {
   return resolved.join("/");
 }
 
+/** Lowercased name → first entry with it. Built once per archive: a book with broken image links
+ *  would otherwise scan every entry several times per link. */
+const lowerCaseEntries = new WeakMap<AdmZip, Map<string, AdmZip.IZipEntry>>();
+
 /** Case-insensitive fallback for zip entry lookup */
 function findEntryCaseInsensitive(zip: AdmZip, entryPath: string): AdmZip.IZipEntry | null {
-  const lower = entryPath.toLowerCase();
-  for (const entry of zip.getEntries()) {
-    if (entry.entryName.toLowerCase() === lower) return entry;
+  let index = lowerCaseEntries.get(zip);
+  if (!index) {
+    index = new Map();
+    for (const entry of zip.getEntries()) {
+      const lower = entry.entryName.toLowerCase();
+      if (!index.has(lower)) index.set(lower, entry);
+    }
+    lowerCaseEntries.set(zip, index);
   }
-  return null;
+  return index.get(entryPath.toLowerCase()) ?? null;
 }
 
 /** Look up a ZIP entry trying several path variants */
@@ -778,7 +787,7 @@ export function parseBookContent(filePath: string, format: string): BookContent 
 
 /**
  * Parse any supported format into `BookContentV2`: the same chapters and paragraphs as the
- * legacy `BookContent` (kept as `paragraphs` / `htmlParagraphs` mirrors, same indices), plus
+ * legacy `BookContent` (same indices), plus
  * stable ChapterIds/ParaIds, paragraph kinds, visible text and `sourceHash`. Used by the main-side
  * content cache (`electron/book/content-cache.ts`) behind `book:content`.
  */
