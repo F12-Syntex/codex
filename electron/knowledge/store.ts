@@ -210,7 +210,7 @@ export function deleteWikiEntry(db: SqlDb, filePath: string, entryId: string): v
 
 /** Merge sourceId into targetId — moves all data, logs for undo. Returns the merge-log id, or
  *  null when either entry is missing (nothing changed). `revealedAt` is the chapter that shows
- *  they are the same: the source's names are not shown on the target before it. */
+ *  they are the same: nothing that came from the source shows on the target before it. */
 export function mergeWikiEntries(db: SqlDb, filePath: string, sourceId: string, targetId: string, revealedAt = 0): number | null {
   return db.transaction(() => {
     const source = db.get<WikiEntryRow>("SELECT * FROM wiki_entries WHERE file_path = ? AND id = ?", [filePath, sourceId]);
@@ -271,6 +271,13 @@ export function mergeWikiEntries(db: SqlDb, filePath: string, sourceId: string, 
       db.run("UPDATE wiki_entry_notes SET entry_id = ? WHERE file_path = ? AND entry_id = ?", [targetId, filePath, sourceId]);
     }
 
+    // What came from the source stays hidden until the merge is revealed.
+    const hides = revealedAt > 0 && hasRevealColumns(db);
+    if (hides) {
+      db.run("UPDATE wiki_details SET revealed_chapter = ? WHERE file_path = ? AND entry_id = ? AND COALESCE(revealed_chapter, chapter_index) < ?", [revealedAt, filePath, sourceId, revealedAt]);
+      db.run("UPDATE wiki_relationships SET revealed_chapter = ? WHERE file_path = ? AND (source_id = ? OR target_id = ?) AND COALESCE(revealed_chapter, since_chapter) < ?", [revealedAt, filePath, sourceId, sourceId, revealedAt]);
+    }
+
     // Move details
     db.run("UPDATE wiki_details SET entry_id = ? WHERE file_path = ? AND entry_id = ?", [targetId, filePath, sourceId]);
 
@@ -286,10 +293,14 @@ export function mergeWikiEntries(db: SqlDb, filePath: string, sourceId: string, 
     // Clean up self-referencing relationships (both sides now point to targetId)
     db.run("DELETE FROM wiki_relationships WHERE file_path = ? AND source_id = target_id", [filePath]);
 
-    // Clean up duplicate relationships (same source, target, relation)
-    db.run(`DELETE FROM wiki_relationships WHERE file_path = ? AND id NOT IN (
-      SELECT MIN(id) FROM wiki_relationships WHERE file_path = ? GROUP BY source_id, target_id, relation, COALESCE(until_chapter, -1)
-    )`, [filePath, filePath]);
+    // Clean up duplicate relationships (same source, target, relation). The one shown earliest stays.
+    const shown = (t: string) => (hasRevealColumns(db) ? `COALESCE(${t}.revealed_chapter, ${t}.since_chapter)` : "0");
+    db.run(`DELETE FROM wiki_relationships WHERE file_path = ? AND EXISTS (
+      SELECT 1 FROM wiki_relationships k
+      WHERE k.file_path = wiki_relationships.file_path AND k.source_id = wiki_relationships.source_id AND k.target_id = wiki_relationships.target_id
+        AND k.relation = wiki_relationships.relation AND COALESCE(k.until_chapter, -1) = COALESCE(wiki_relationships.until_chapter, -1)
+        AND (${shown("k")} < ${shown("wiki_relationships")} OR (${shown("k")} = ${shown("wiki_relationships")} AND k.id < wiki_relationships.id))
+    )`, [filePath]);
 
     // Move arc entity references
     const arcEntities = db.all<{ arc_id: string; role: string }>("SELECT arc_id, role FROM wiki_arc_entities WHERE file_path = ? AND entry_id = ?", [filePath, sourceId]);
@@ -308,6 +319,11 @@ export function mergeWikiEntries(db: SqlDb, filePath: string, sourceId: string, 
     db.run("DELETE FROM wiki_entries WHERE file_path = ? AND id = ?", [filePath, sourceId]);
     return logId;
   });
+}
+
+/** Knowledge v6. */
+function hasRevealColumns(db: SqlDb): boolean {
+  return db.all<{ name: string }>("PRAGMA table_info(wiki_relationships)").some((c) => c.name === "revealed_chapter");
 }
 
 interface MergeAliasRow {
@@ -336,8 +352,8 @@ export function unmergeWikiEntries(db: SqlDb, filePath: string, mergeLogId: numb
     const snapshot = JSON.parse(log.source_snapshot) as {
       entry: WikiEntryRow;
       aliases: string[];
-      details: { chapter_index: number; category: string; content: string; entry_id: string }[];
-      relationships: { id?: number; source_id: string; target_id: string; relation: string; since_chapter: number; until_chapter: number | null; description: string }[];
+      details: { chapter_index: number; category: string; content: string; entry_id: string; revealed_chapter?: number | null }[];
+      relationships: { id?: number; source_id: string; target_id: string; relation: string; since_chapter: number; until_chapter: number | null; description: string; revealed_chapter?: number | null }[];
       appearances: number[];
       arcEntities?: { arc_id: string; role: string }[];
       versions?: { chapter_index: number; short_description: string; status: string; significance: number }[];
@@ -366,12 +382,19 @@ export function unmergeWikiEntries(db: SqlDb, filePath: string, mergeLogId: numb
       db.run("UPDATE wiki_entry_notes SET entry_id = ?, revealed_chapter = ? WHERE id = ? AND file_path = ?", [e.id, note.revealed_chapter, note.id, filePath]);
     }
 
+    const reveals = hasRevealColumns(db);
     // Re-add details (they were moved, so move them back)
     for (const d of snapshot.details) {
       db.run(
         "UPDATE wiki_details SET entry_id = ? WHERE file_path = ? AND entry_id = ? AND chapter_index = ? AND category = ? AND content = ?",
         [e.id, filePath, log.target_id, d.chapter_index, d.category, d.content],
       );
+      if (reveals) {
+        db.run(
+          "UPDATE wiki_details SET revealed_chapter = ? WHERE file_path = ? AND entry_id = ? AND chapter_index = ? AND category = ? AND content = ?",
+          [d.revealed_chapter ?? null, filePath, e.id, d.chapter_index, d.category, d.content],
+        );
+      }
     }
 
     // Re-add appearances (and drop the ones the merge copied onto the target, when known)
@@ -396,6 +419,7 @@ export function unmergeWikiEntries(db: SqlDb, filePath: string, mergeLogId: numb
       const exists = db.get("SELECT 1 FROM wiki_relationships WHERE id = ? AND file_path = ?", [r.id, filePath]);
       if (exists) {
         db.run("UPDATE wiki_relationships SET source_id = ?, target_id = ? WHERE id = ? AND file_path = ?", [r.source_id, r.target_id, r.id, filePath]);
+        if (reveals) db.run("UPDATE wiki_relationships SET revealed_chapter = ? WHERE id = ? AND file_path = ?", [r.revealed_chapter ?? null, r.id, filePath]);
       } else if (
         db.get("SELECT 1 FROM wiki_entries WHERE file_path = ? AND id = ?", [filePath, r.source_id]) &&
         db.get("SELECT 1 FROM wiki_entries WHERE file_path = ? AND id = ?", [filePath, r.target_id])

@@ -39,6 +39,7 @@ import { useReadingProgress } from "@/lib/library/useReadingProgress";
 import { useBrowseContext, useShelfBrowse } from "@/lib/library/useShelfBrowse";
 import { useGridNavigation, type GridDirection } from "@/lib/library/useGridNavigation";
 import { usePaletteActions } from "@/lib/library/usePaletteActions";
+import { placeLabel } from "@/lib/reading-progress";
 import { FilterChips, filterSummary } from "@/components/library/browse-controls";
 import { BulkEditModal } from "@/components/library/bulk-edit-modal";
 import { QuickLook } from "@/components/library/quick-look";
@@ -628,6 +629,7 @@ export default function Home() {
                       readingProgress={readingProgress}
                       seriesOf={seriesOf}
                       onImport={handleImport}
+                      onOpenStats={() => setActiveView("stats")}
                       onOpenItem={handleOpenItem}
                       onViewDetails={handleViewDetails}
                       onMoveItem={handleMoveItem}
@@ -720,7 +722,7 @@ export default function Home() {
           item={quickLookItem}
           open={quickLookOpen}
           ctx={browseCtx}
-          chapterLabel={quickLookProgress ? `Chapter ${Math.min(quickLookProgress.chapter + 1, quickLookProgress.totalChapters)} of ${quickLookProgress.totalChapters}` : null}
+          chapterLabel={quickLookProgress ? placeLabel(quickLookProgress) : null}
           onClose={closeQuickLook}
           onStep={(dir: GridDirection) => {
             const next = quickLookId === null ? null : nav.step(dir, quickLookId);

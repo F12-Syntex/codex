@@ -264,3 +264,57 @@ export function hyphenateHtml(html: string): string {
     return out;
   });
 }
+
+// ── Scrolling pages ───────────────────────────────────────────────────────────
+//
+// A scrolled chapter still has page numbers (progress, "3 of 9", auto turn), so everything that
+// thinks in pages keeps working. A page is one screenful minus the overlap a page key keeps.
+
+export interface ScrollMetrics {
+  /** Furthest the chapter scrolls, in px. */
+  max: number;
+  /** Distance a page key scrolls. */
+  stride: number;
+}
+
+export function scrollPages({ max, stride }: ScrollMetrics): number {
+  return max <= 2 || stride <= 0 ? 1 : 1 + Math.ceil((max - 2) / stride);
+}
+
+/** The page a scroll offset is on. The very bottom is always the last page. */
+export function scrollPageAt(top: number, m: ScrollMetrics): number {
+  const last = scrollPages(m) - 1;
+  return m.max - top <= 2 ? last : Math.max(0, Math.min(last - 1, Math.floor((top + 1) / m.stride)));
+}
+
+/**
+ * Scrolling on past the end of a chapter opens the next one, but the tail of the flick that got
+ * there must not: it takes a pause, then a deliberate pull.
+ */
+export class OverscrollGate {
+  private last = -Infinity;
+  private armed = false;
+  private pulled = 0;
+
+  constructor(private pauseMs = 180, private pull = 160) {}
+
+  /** `atEdge`: there is nothing left to scroll in the direction of `delta`. True = turn. */
+  push(delta: number, atEdge: boolean, now: number): boolean {
+    const paused = now - this.last > this.pauseMs;
+    this.last = now;
+    if (!atEdge) {
+      this.armed = false;
+      return false;
+    }
+    if (paused && !this.armed) {
+      this.armed = true;
+      this.pulled = 0;
+    }
+    if (!this.armed) return false;
+    this.pulled = Math.sign(delta) === Math.sign(this.pulled) ? this.pulled + delta : delta;
+    if (Math.abs(this.pulled) < this.pull) return false;
+    this.armed = false;
+    this.pulled = 0;
+    return true;
+  }
+}

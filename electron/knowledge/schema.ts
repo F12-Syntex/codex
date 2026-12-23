@@ -200,4 +200,9 @@ export const knowledgeMigrations: Migration[] = [
   // A description part that came from a merged entry stays hidden until the merge is revealed. Its
   // own chapter is kept, so clearing or re-running that chapter still finds it.
   { version: 5, name: "description parts hidden until a merge is revealed", up: "ALTER TABLE wiki_entry_notes ADD COLUMN revealed_chapter INTEGER;" },
+  // The same for the merged entry's details and relationships.
+  {
+    version: 6, name: "details and relationships hidden until a merge is revealed",
+    up: "ALTER TABLE wiki_details ADD COLUMN revealed_chapter INTEGER; ALTER TABLE wiki_relationships ADD COLUMN revealed_chapter INTEGER;",
+  },
 ];

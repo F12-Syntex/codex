@@ -8,7 +8,7 @@
 import type { Frontier } from "../knowledge/types";
 import { decodeEntities } from "../pipeline/html";
 import type { SceneCastMember, SceneEntityInfo, SceneInput, SceneKnowledge, SceneModel, ScenePara, ScenePlace, SceneStat, SceneTie } from "./types";
-import { findMood, findStats, findTimeCue, findUnknownNames, hasGameWindow, speaksIn } from "./text";
+import { findMood, findStats, findTimeCue, findNames, hasGameWindow, speaksIn } from "./text";
 
 /** Someone gone for this many chapters gets a "last seen" reminder. */
 export const AWAY_CHAPTERS = 3;
@@ -168,18 +168,24 @@ export function buildScene(input: SceneInput): SceneModel {
 
   const onPageNames = [...seen.keys()].map((id) => byId.get(id)!.name);
   const named = findPlace(paras, first, last, byId);
+  const foundPlace = named?.onPage ? named : settingPlace(k, byId) ?? named;
+  const names = findNames(paras, first, last, [
+    ...k.entities.map((e) => e.name), ...(k.newcomers ?? []).map((n) => n.name), ...page.flatMap((p) => mentionsIn(p.html).map((m) => m.text)),
+  ]);
+  const placeName = foundPlace ? null : names.find((n) => n.kind === "place")?.name ?? null;
   const newcomers = (k.newcomers ?? []).filter((n) => !byId.has(n.id)).slice(0, LIMITS.newcomers);
   return {
     previously: input.chapterStart ? k.previousSummary?.trim() || null : null,
     time: findTimeCue(page) ?? (k.setting?.time ? { kind: "when", text: k.setting.time } : null),
-    place: named?.onPage ? named : settingPlace(k, byId) ?? named,
+    place: foundPlace ?? (placeName ? { id: null, name: placeName, color: "blue", description: "", onPage: true } : null),
     cast: cast.slice(0, LIMITS.cast),
     newcomers,
     ties: ties.slice(0, LIMITS.ties),
     stats: findStatRows(page, k),
     things: things.slice(0, LIMITS.things),
     threads: findThreads(k, onPageNames),
-    unknownNames: findUnknownNames(page, [...k.entities.map((e) => e.name), ...(k.newcomers ?? []).map((n) => n.name), ...page.flatMap((p) => mentionsIn(p.html).map((m) => m.text))]),
+    unknownNames: names.filter((n) => n.name !== placeName).map((n) => n.name),
+    hasWiki: input.knowledge !== null,
     mood: findMood(page),
   };
 }

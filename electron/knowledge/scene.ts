@@ -131,8 +131,8 @@ export class SceneReader {
     if (ch > known) {
       for (const d of db.all<{ entry_id: string; category: string; content: string; source_text: string; relevance: number; para_id: string }>(
         `SELECT entry_id, category, content, source_text, relevance, para_id FROM wiki_details
-         WHERE file_path = ? AND chapter_index = ? AND para_ord <= ? AND entry_id IN (${marks})`,
-        [filePath, ch, end, ...ids],
+         WHERE file_path = ? AND chapter_index = ? AND para_ord <= ? AND COALESCE(revealed_chapter, 0) <= ? AND entry_id IN (${marks})`,
+        [filePath, ch, end, ch, ...ids],
       )) {
         const item: EntityDetail = { chapter: ch, category: d.category, content: d.content, superseded: false, relevance: d.relevance, paraId: d.para_id };
         if (d.source_text) item.source = d.source_text;

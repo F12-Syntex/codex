@@ -65,3 +65,31 @@ export interface ComicOpenResult {
 }
 
 export type ComicPageSize = Pick<ComicPageInfo, "width" | "height">;
+
+// ── Translation (`comic.translate`) ─────────────────────────────────────────
+
+export type ComicLineKind = "speech" | "thought" | "narration" | "sound" | "sign";
+
+export interface ComicTranslateInput {
+  filePath: string;
+  /** `ComicPage.url`: it carries the file's stamp, so a replaced file is never answered from the cache. */
+  url: string;
+  /** 0-based page of the archive. */
+  page: number;
+  direction: ComicDirection;
+  bookTitle?: string;
+}
+
+export interface ComicLine {
+  kind: ComicLineKind;
+  original: string;
+  text: string;
+  speaker?: string;
+}
+
+export interface ComicTranslateOutput {
+  lang: string;
+  sourceLang?: string;
+  /** In reading order; empty for a page without text. */
+  lines: ComicLine[];
+}

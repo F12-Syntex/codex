@@ -36,6 +36,8 @@ import { searchNovels, getNovelInfo, getDownloadManager, fetchImageAsDataUrl, ge
 import { getDownloads, removeDownload, clearCompletedDownloads, getDownload } from "./database";
 import { COVER_WIDTH, COVERS_PREFIX, CoverStore } from "./covers";
 import { isSameApp, isWebUrl, resolveInside } from "./url-guard";
+import { comicPageImages } from "./book/comic-vision";
+import { createComicTranslateTask } from "./ai/tasks/comic-translate";
 import { registerAll } from "./ipc/registry";
 import { registerLibraryFiles, type FileFilter, type LibraryFiles } from "./library/files/ipc";
 import { getAIRuntime, peekAIRuntime } from "./ai/runtime";
@@ -43,7 +45,7 @@ import { PROTECTED_SETTINGS, readLegacySetting, writeLegacySetting } from "./ai/
 import { formatOf, isComicFormat } from "./shared/library/formats";
 import { safeExternalUrl } from "./shared/pipeline/links";
 import { getLibraryReading } from "./library/ipc";
-import { configureReaderOpener, onBookLastWindowClosed, trackReaderWindow } from "./book/windows";
+import { configureReaderOpener, getReaderWindows, onBookLastWindowClosed, trackReaderWindow } from "./book/windows";
 import { configureNotesIO } from "./book/notes";
 
 let coverStore: CoverStore | null = null;
@@ -182,6 +184,13 @@ function lastReaderBook(): ReaderBookInfo | null {
 }
 
 function openReaderWindow(bookInfo: ReaderBookInfo, reveal?: { chapterId: string; paraId: string; mark?: string }): void {
+  // Two windows of one book would overwrite each other's saved place.
+  const open = reveal ? undefined : getReaderWindows(bookInfo.filePath).at(-1);
+  if (open) {
+    if (open.isMinimized?.()) open.restore?.();
+    open.focus?.();
+    return;
+  }
   const params = new URLSearchParams({
     title: bookInfo.title,
     author: bookInfo.author,
@@ -210,6 +219,9 @@ function createWindow() {
   initDatabase();
   // New RPC areas (ai:*, chapters:*, knowledge:*, book:*, assistant:*). Idempotent.
   const areas = registerAll({ db: getDb(), getWindows: () => BrowserWindow.getAllWindows(), ipcMain, bookCacheDir: path.join(app.getPath("userData"), "book-cache") });
+  // Here and not in the book area: preparing the picture needs Electron's image decoder.
+  const { registry } = getAIRuntime();
+  if (!registry.has("comic.translate")) registry.register(createComicTranslateTask({ page: comicPageImages }));
   if (!libraryFiles) {
     libraryFiles = startLibraryFiles(areas);
     // After the first paint: look for new files, then fingerprint books from earlier versions.

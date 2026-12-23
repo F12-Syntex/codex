@@ -6,18 +6,21 @@ import type { RenderedPara } from "@shared/pipeline/types";
 import type { BranchChoice } from "@shared/assistant/types";
 import { BLOCK_ELEMENTS } from "@shared/pipeline/html";
 import { wordRangesInNodes } from "@shared/pipeline/speech";
+import { Button } from "@/components/ui/button";
 import { TypingDots } from "@/components/ui/typing-dots";
 import type { SelectionActions } from "@/lib/assistant/selection";
 import { AI_FORMATTING_STYLES } from "@/lib/ai-formatting-css";
 import { CommentInput } from "./CommentInput";
 import { CommentAvatar, ImageParagraph, Paragraph } from "./Paragraph";
-import type { ThemeClasses, ReadingTheme, TTSStatus, TTSHighlightMode } from "../lib/types";
+import type { PageFlow, ThemeClasses, ReadingTheme, TTSStatus, TTSHighlightMode } from "../lib/types";
 import { SelectionToolbar } from "./SelectionToolbar";
 import { flashPassage } from "../lib/highlight-selection";
 import { hyphenateHtml, type ParaIndent, type TextAlign } from "@shared/reader-comfort";
 import { isLightPaper, paperBase } from "../lib/theme";
 import { hasNativeHyphens } from "../lib/native-hyphens";
 import { usePageAnchor, type PositionControl } from "../hooks/usePageAnchor";
+import { useScrollFlow } from "../hooks/useScrollFlow";
+import { scrollPages } from "@shared/reader-comfort";
 import { ReadingRuler, type RulerSettings } from "./ReadingRuler";
 
 /** Fine typography (Text settings); lengths in em. */
@@ -62,6 +65,14 @@ interface TextContentProps {
   position: PositionControl;
   ruler?: (RulerSettings & { onTurn: (dir: "next" | "prev") => void }) | null;
   animated: boolean;
+  /** Turn pages, or scroll the chapter as one column. */
+  flow: PageFlow;
+  /** Scroll flow: the page scrolled to. `byHand`: not a jump or a page key. */
+  onScrolled?: (page: number, byHand: boolean) => void;
+  /** Scroll flow: scrolled on past the end or the start of the chapter. */
+  onPastEdge?: (dir: "next" | "prev") => void;
+  /** Scroll flow: what comes after this chapter (null = the end of the book). */
+  nextChapterTitle?: string | null;
   currentPage: number;
   totalPages: number;
   onMeasure: (totalPages: number) => void;
@@ -114,12 +125,15 @@ interface TextContentProps {
 }
 
 /*
- * Paginated two-column text renderer.
+ * Paginated two-column text renderer (or, with `flow="scroll"`, one scrolling column).
  *
  * Layout:
  *   outerRef   — full-height container with padding, overflow:hidden
  *   └─ clipper — clipped to exactly pageWidth × contentHeight (plus the badge gutter on the right), mx-auto
  *      └─ slider — position:absolute, column-width layout, translateX with CSS transition
+ *
+ * Scrolling, outerRef is the scroller and the clipper and slider take the height of the text, so
+ * the overlays (drawn relative to the clipper) travel with it. See useScrollFlow.
  */
 
 /** Comment badges sit this far into the column gap / page margin (badge 10px off the column + up to 34px). */
@@ -212,6 +226,10 @@ export function TextContent({
   position,
   ruler = null,
   animated,
+  flow,
+  onScrolled,
+  onPastEdge,
+  nextChapterTitle,
   currentPage,
   totalPages,
   onMeasure,
@@ -293,23 +311,49 @@ export function TextContent({
   const singleColFrozenRef = useRef(false);
   const [slideClass] = useState<string | null>(null);
 
+  const scrolling = flow === "scroll";
   const columnGap = 48;
   const forceSingleCol = containerWidth > 0 && containerWidth < 1200;
-  const useSingleCol = forceSingleCol || contentFitsSingleCol;
+  const useSingleCol = scrolling || forceSingleCol || contentFitsSingleCol;
   // In single-col mode clamp column to at least 800px so CSS columns won't split
   const colWidth = useSingleCol
     ? Math.max(pageWidth, 800)
     : Math.max(1, Math.floor((pageWidth - columnGap) / 2));
   const stride = pageWidth + columnGap;
+  /** A page key keeps two lines of the screen before, so the eye finds its place. */
+  const scrollStride = Math.max(1, contentHeight - Math.round(fontSize * lineHeight * 2));
   const { letterSpacing, wordSpacing, textAlign, hyphenate, paraIndent } = typography;
   /** Everything that can move text without changing it. */
   const layoutKey = [
     fontFamily, fontSize, lineHeight, paraSpacing, letterSpacing, wordSpacing, textAlign, hyphenate, paraIndent,
-    pageWidth, contentHeight, colWidth, extraParagraphs.length, simulateMode, simulateInputVisible,
+    pageWidth, contentHeight, colWidth, extraParagraphs.length, simulateMode, simulateInputVisible, flow,
   ].join("|");
-  const { relocate } = usePageAnchor({
-    control: position, sliderRef, chapterId, currentPage, stride: pageWidth > 0 && contentHeight > 0 ? stride : 0, layoutKey, content: shown,
+  const laidOut = pageWidth > 0 && contentHeight > 0;
+  const pages = usePageAnchor({
+    control: position, sliderRef, chapterId, currentPage, stride: laidOut && !scrolling ? stride : 0, layoutKey, content: shown,
   });
+  const scroll = useScrollFlow({
+    enabled: scrolling, control: position, scrollerRef: outerRef, sliderRef, chapterId, currentPage,
+    viewHeight: laidOut ? contentHeight : 0, stride: scrollStride, layoutKey, content: shown, animated,
+    onScrolled, onVisibleRange: onVisibleRangeChange, onPastEdge, arrowKeys: !ruler,
+  });
+  const { scrollToY } = scroll;
+  const relocate = scrolling ? scroll.relocate : pages.relocate;
+  /** Scrolling: bring a paragraph into view, unless enough of it already is. */
+  const followPara = useCallback((el: HTMLElement) => {
+    const view = outerRef.current;
+    if (!view) return;
+    const top = el.offsetTop - view.scrollTop;
+    if (top < 0 || top > contentHeight * 0.7) scrollToY(el.offsetTop - contentHeight * 0.2);
+  }, [contentHeight, scrollToY]);
+  /** Same for a line further down a long paragraph (`y` in slider space). */
+  const followLine = useCallback((y: number) => {
+    const view = outerRef.current;
+    if (!view) return;
+    const top = y - view.scrollTop;
+    const line = fontSize * lineHeight;
+    if (top > contentHeight - line * 2 && top < contentHeight + line * 3) scrollToY(y - contentHeight * 0.2);
+  }, [contentHeight, fontSize, lineHeight, scrollToY]);
   /** Distance between the left edges of adjacent layout columns. */
   const columnPitch = useSingleCol ? stride : stride / 2;
 
@@ -328,14 +372,14 @@ export function TextContent({
     // Measure: a column never exceeds maxTextWidth or 70ch. A single-column
     // page is one such column; a two-column spread is two plus the gap.
     const colMax = Math.min(maxTextWidth, Math.round(70 * (measureCh(fontFamily, fontSize) + letterSpacing * fontSize)));
-    const singleCol = outerW < 1200 || singleColFrozenRef.current;
+    const singleCol = scrolling || outerW < 1200 || singleColFrozenRef.current;
     const pw = Math.max(1, Math.min(innerW, singleCol ? colMax : colMax * 2 + columnGap));
 
     setContainerWidth(outerW);
     setPageWidth(pw);
     setContentHeight(innerH);
 
-  }, [padding, maxTextWidth, columnGap, fontFamily, fontSize, letterSpacing, commentsEnabled]);
+  }, [padding, maxTextWidth, columnGap, fontFamily, fontSize, letterSpacing, commentsEnabled, scrolling]);
 
   // Count pages from the laid-out DOM. Runs after every commit that can change the layout, so the
   // count always matches the columns on screen (a count read before the new column width was
@@ -343,6 +387,11 @@ export function TextContent({
   const countPages = useCallback(() => {
     const slider = sliderRef.current;
     if (!slider || pageWidth <= 0 || contentHeight <= 0) return;
+    if (scrolling) {
+      const view = outerRef.current;
+      if (view) onMeasure(scrollPages({ max: view.scrollHeight - view.clientHeight, stride: scrollStride }));
+      return;
+    }
     const scrollW = slider.scrollWidth;
     const pages = Math.max(1, Math.ceil(scrollW / (pageWidth + columnGap)));
     onMeasure(pages);
@@ -355,7 +404,7 @@ export function TextContent({
         setContentFitsSingleCol(true);
       }
     }
-  }, [pageWidth, contentHeight, columnGap, onMeasure, shown.length]);
+  }, [pageWidth, contentHeight, columnGap, onMeasure, shown.length, scrolling, scrollStride]);
 
   useLayoutEffect(() => {
     countPages();
@@ -395,7 +444,7 @@ export function TextContent({
   // Report the paragraphs visible on the current page (bookmarks, frontier, "read from here").
   useEffect(() => {
     const slider = sliderRef.current;
-    if (!slider || stride <= 0 || !onVisibleRangeChange) return;
+    if (scrolling || !slider || stride <= 0 || !onVisibleRangeChange) return;
     const pageStart = currentPage * stride;
     const pageEnd = pageStart + pageWidth;
     let first = -1;
@@ -412,7 +461,7 @@ export function TextContent({
       }
     }
     onVisibleRangeChange(Math.max(0, first), Math.max(0, last));
-  }, [currentPage, stride, pageWidth, onVisibleRangeChange, shown, totalPages, layoutKey]);
+  }, [scrolling, currentPage, stride, pageWidth, onVisibleRangeChange, shown, totalPages, layoutKey]);
 
   // Reveal a paragraph (bookmark, citation, branch): turn to its page once laid out.
   useEffect(() => {
@@ -425,6 +474,13 @@ export function TextContent({
     if (!el) return;
     const mark = revealMark ? el.querySelector(`[data-hl-id="${CSS.escape(revealMark)}"]`) : null;
     const spot = (mark ?? revealLocate?.(el))?.getClientRects()[0];
+    if (scrolling) {
+      const y = spot ? spot.top - slider.getBoundingClientRect().top : el.offsetTop;
+      scrollToY(y - contentHeight * 0.2, false);
+      onRevealed?.();
+      if (mark || !revealLocate) flashPassage(mark ?? el);
+      return;
+    }
     const left = spot ? spot.left - slider.getBoundingClientRect().left : el.offsetLeft;
     const page = Math.floor((Math.max(0, left) + 1) / stride);
     if (page >= 0 && page < totalPages) {
@@ -433,7 +489,7 @@ export function TextContent({
       // A located spot (search match, link target) has its own marking.
       if (mark || !revealLocate) flashPassage(mark ?? el);
     }
-  }, [revealParaIndex, revealMark, revealLocate, stride, totalPages, onPageRequest, onRevealed]);
+  }, [revealParaIndex, revealMark, revealLocate, stride, totalPages, onPageRequest, onRevealed, scrolling, scrollToY, contentHeight]);
 
   useEffect(() => {
     if (containerWidth > 0 && pageWidth > 0) onGutterChange?.(Math.floor((containerWidth - pageWidth) / 2));
@@ -594,7 +650,9 @@ export function TextContent({
   const titleJSX = showTitle ? (
     <div
       style={{
-        columnSpan: "all" as const,
+        // In the flow, not `column-span: all`: a spanning title shortens every later page of the
+        // chapter by its own height, not just the first.
+        breakInside: "avoid",
         textAlign: "center",
         marginBottom: `${paraSpacing * 2}px`,
         paddingTop: `${Math.round(paraSpacing * 1.5)}px`,
@@ -702,6 +760,8 @@ export function TextContent({
 
     const paraEl = slider.querySelector(`[data-para-idx="${ttsParagraphIndex}"]`) as HTMLElement | null;
     if (!paraEl) return;
+
+    if (scrolling) { followPara(paraEl); return; }
 
     // The paragraph's left offset relative to the slider tells us which page it's on
     const paraLeft = paraEl.offsetLeft;
@@ -812,7 +872,7 @@ export function TextContent({
         const x = Math.max(0, minX - pad);
         const y = Math.max(0, minY - pad / 2);
         const right = Math.min(pageWidth, maxX + pad);
-        const bottom = Math.min(contentHeight, maxY + pad / 2);
+        const bottom = scrolling ? maxY + pad / 2 : Math.min(contentHeight, maxY + pad / 2);
         return new DOMRect(x, y, right - x, bottom - y);
       });
 
@@ -820,10 +880,12 @@ export function TextContent({
     } catch {
       setParaRects([]);
     }
-  }, [showParaHighlight, ttsStatus, ttsParagraphIndex, ttsActiveWordIndex, columnPitch, pageWidth, contentHeight, setParaRects]);
+  }, [showParaHighlight, ttsStatus, ttsParagraphIndex, ttsActiveWordIndex, columnPitch, pageWidth, contentHeight, scrolling, setParaRects]);
 
   // ── Speed Reader: auto-navigate + highlight ──
 
+  // Scrolling, `currentPage` changes under the reader's hand: only a new paragraph is followed.
+  const followedPage = scrolling ? 0 : currentPage;
   // Auto-navigate to page containing the speed reader paragraph
   useEffect(() => {
     if (!speedReaderActive || speedReaderParaIndex < 0) return;
@@ -833,12 +895,13 @@ export function TextContent({
     const paraEl = slider.querySelector(`[data-para-idx="${speedReaderParaIndex}"]`) as HTMLElement | null;
     if (!paraEl) return;
 
+    if (scrolling) { followPara(paraEl); return; }
     const paraLeft = paraEl.offsetLeft;
     const targetPage = Math.floor(paraLeft / stride);
-    if (targetPage !== currentPage && targetPage >= 0 && targetPage < totalPages) {
+    if (targetPage !== followedPage && targetPage >= 0 && targetPage < totalPages) {
       onPageRequest?.(targetPage);
     }
-  }, [speedReaderActive, speedReaderParaIndex, stride, currentPage, totalPages, onPageRequest]);
+  }, [speedReaderActive, speedReaderParaIndex, stride, followedPage, totalPages, onPageRequest, scrolling, followPara]);
 
   // Speed reader chunk underline: find the chunk text within the paragraph and underline it
   const [srChunkRects, setSrChunkRects] = useRects();
@@ -920,6 +983,14 @@ export function TextContent({
     }
   }, [speedReaderActive, speedReaderParaIndex, speedReaderChunkText, speedReaderChunkOffset, currentPage, fontSize, lineHeight, setSrChunkRects]);
 
+  // Scrolling: keep up with the voice and the pacer down a paragraph taller than the screen.
+  const lineY = scrolling ? (speedReaderActive ? srChunkRects : wordRects)[0]?.y : undefined;
+  useEffect(() => {
+    if (lineY !== undefined) followLine(lineY);
+  // Only a new line is followed, never a new layout.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lineY]);
+
   // ── Render ──────────────────────────────────────────
 
   const translateX = currentPage * stride;
@@ -935,7 +1006,7 @@ export function TextContent({
       className="reader-content h-full select-text"
       style={{
         padding: `${padding}px`,
-        overflow: "hidden",
+        ...(scrolling ? { overflowX: "hidden", overflowY: "auto", overscrollBehavior: "contain" } : { overflow: "hidden" }),
         position: "relative",
       }}
     >
@@ -946,10 +1017,10 @@ export function TextContent({
         data-reading-theme={paperBase(readingTheme)}
         style={{
           width: `${pageWidth}px`,
-          height: `${contentHeight}px`,
+          height: scrolling ? undefined : `${contentHeight}px`,
           // Clip to the page, but let the right column's comment badges sit in the margin beside
           // it (they live in the gutter, never on glyphs). The next page starts a 48px gap away.
-          clipPath: `inset(0 -${BADGE_GUTTER}px 0 0)`,
+          clipPath: scrolling ? undefined : `inset(0 -${BADGE_GUTTER}px 0 0)`,
           position: "relative",
         }}
       >
@@ -959,13 +1030,19 @@ export function TextContent({
           ref={sliderRef}
           className={theme.text}
           style={{
-            position: "absolute",
-            top: 0,
-            left: 0,
-            height: `${contentHeight}px`,
-            columnWidth: `${colWidth}px`,
-            columnGap: `${columnGap}px`,
-            columnFill: "auto" as const,
+            ...(scrolling ? { position: "relative" as const } : {
+              position: "absolute" as const,
+              top: 0,
+              left: 0,
+              height: `${contentHeight}px`,
+              columnWidth: `${colWidth}px`,
+              columnGap: `${columnGap}px`,
+              columnFill: "auto" as const,
+              transform: `translateX(-${translateX}px)`,
+              transition: animated
+                ? "transform 0.3s cubic-bezier(0.22, 1, 0.36, 1)"
+                : "none",
+            }),
             fontFamily,
             fontSize: `${fontSize}px`,
             lineHeight,
@@ -973,10 +1050,6 @@ export function TextContent({
             wordSpacing: wordSpacing ? `${wordSpacing}em` : undefined,
             textAlign,
             hyphens: hyphenate ? "auto" : "manual",
-            transform: `translateX(-${translateX}px)`,
-            transition: animated
-              ? "transform 0.3s cubic-bezier(0.22, 1, 0.36, 1)"
-              : "none",
           }}
         >
           {titleJSX}
@@ -1204,7 +1277,9 @@ export function TextContent({
           <ReadingRuler
             {...ruler}
             sliderRef={sliderRef} pageRef={clipperRef}
-            currentPage={currentPage} stride={stride} pageWidth={pageWidth}
+            // Scrolling, the whole chapter is one page and the band scrolls with it.
+            currentPage={scrolling ? 0 : currentPage} stride={stride} pageWidth={pageWidth}
+            onBand={scrolling ? (y) => { if (y < (outerRef.current?.scrollTop ?? 0) || y > (outerRef.current?.scrollTop ?? 0) + contentHeight - fontSize * lineHeight * 2) scrollToY(y - contentHeight * 0.3); } : undefined}
             columnPitch={columnPitch} columnGap={columnGap}
             linePx={fontSize * lineHeight} fontSize={fontSize}
             layoutKey={layoutKey} content={shown}
@@ -1224,6 +1299,9 @@ export function TextContent({
           onPlayFromParagraph={onPlayFromParagraph}
         />
 
+        {scrolling && !simulateMode && (
+          <ChapterEnd next={nextChapterTitle} muted={theme.muted} onNext={() => onPastEdge?.("next")} />
+        )}
       </div>
 
       {/* Comment popover — rendered outside the paginated slider, fixed to viewport */}
@@ -1402,6 +1480,26 @@ export function TextContent({
           40% { opacity: 1; transform: scale(1); }
         }
       `}</style>
+    </div>
+  );
+}
+
+/** Below the last line when scrolling: what comes next. */
+function ChapterEnd({ next, muted, onNext }: { next?: string | null; muted: string; onNext: () => void }) {
+  return (
+    <div className="flex flex-col items-center gap-3 pt-16 pb-24 text-center select-none">
+      <span aria-hidden className="h-0.5 w-10 rounded-full bg-brand/40" />
+      {next ? (
+        <>
+          <Button variant="secondary" shape="pill" onClick={onNext} className="max-w-full">
+            <span className="truncate">{next}</span>
+            <ArrowRight strokeWidth={1.75} />
+          </Button>
+          <p className={`text-xs ${muted}`}>Or keep scrolling</p>
+        </>
+      ) : (
+        <p className={`font-display text-base ${muted}`}>The end</p>
+      )}
     </div>
   );
 }

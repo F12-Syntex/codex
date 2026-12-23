@@ -3,10 +3,11 @@
 /** Home: Continue, Next in series and Recently added, across books and comics. */
 
 import * as React from "react";
-import { BookOpen, ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import { BookOpen, ChevronLeft, ChevronRight, Flame, Plus } from "lucide-react";
 import { buildHome, type SeriesRef } from "@shared/library/home";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { ProgressRing } from "@/components/ui/progress-ring";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { BlurFade, blurFadeDelay } from "@/components/ui/blur-fade";
 import type { NavView, Section } from "@/components/sidebar/app-sidebar";
@@ -15,7 +16,10 @@ import type { CoverStyle } from "@/lib/theme";
 import { hasRpc } from "@/lib/ai/rpc";
 import { libraryAI } from "@/lib/library/bridge";
 import { useShelvesContext, type ShelfBook } from "@/lib/library/useShelves";
+import { plural } from "@/lib/stats/format";
+import { useStatsOverview } from "@/lib/stats/useStats";
 import { cn } from "@/lib/utils";
+import { Welcome } from "@/components/library/welcome";
 import { BookCard } from "./book-card";
 import { ContinueCard, ItemContextMenu, progressCaption, type ReadingProgress } from "./content-grid";
 
@@ -25,6 +29,7 @@ interface HomePageProps {
   readingProgress: ReadingProgress;
   seriesOf: (filePath: string) => SeriesRef | undefined;
   onImport: () => void;
+  onOpenStats: () => void;
   onOpenItem: (item: MockItem) => void;
   onViewDetails: (item: MockItem) => void;
   onMoveItem: (id: number, view: NavView) => void;
@@ -106,12 +111,40 @@ function HomeRow({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
+/** Today's reading against the daily goal, and the streak. Opens Stats. */
+function TodayButton({ onClick }: { onClick: () => void }) {
+  const { data } = useStatsOverview();
+  if (!data) return null;
+  const minutes = Math.floor(data.todaySeconds / 60);
+  const { current, readToday } = data.streak;
+  const done = minutes >= data.goalMinutes;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title="Open Stats"
+      className="focus-ring pressable flex h-9 items-center gap-2.5 rounded-full px-2.5 text-sm text-label-secondary tabular-nums transition-colors duration-150 hover:bg-fill-tertiary hover:text-label"
+    >
+      <ProgressRing value={minutes / data.goalMinutes} size={20} stroke={3} aria-hidden />
+      <span>{done ? `Goal reached, ${minutes} min today` : `${minutes} of ${data.goalMinutes} min today`}</span>
+      {current > 0 && (
+        <span className="flex items-center gap-1">
+          <Flame aria-hidden className={cn("size-4", readToday ? "text-brand" : "text-label-tertiary")} strokeWidth={2} />
+          {plural(current, "day")}
+          <span className="sr-only"> in a row</span>
+        </span>
+      )}
+    </button>
+  );
+}
+
 export function HomePage({
   coverStyle,
   showFormatBadge,
   readingProgress,
   seriesOf,
   onImport,
+  onOpenStats,
   onOpenItem,
   onViewDetails,
   onMoveItem,
@@ -126,6 +159,7 @@ export function HomePage({
   if (!shelves || !facts || facts.length === 0) {
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center px-8 pb-24">
+        {facts && <Welcome onImport={onImport} />}
         <EmptyState
           icon={<BookOpen strokeWidth={1.5} />}
           title="Your library is empty"
@@ -181,7 +215,8 @@ export function HomePage({
     <ScrollArea className="min-h-0 flex-1">
       <header className="flex h-20 items-start gap-6 px-8 pt-6">
         <h1 className="text-large-title flex h-10 min-w-0 flex-1 animate-blur-in items-center text-label">Home</h1>
-        <div className="flex h-10 items-center">
+        <div className="flex h-10 items-center gap-3">
+          <TodayButton onClick={onOpenStats} />
           <Button size="sm" onClick={onImport}>
             <Plus strokeWidth={2.25} />
             Import

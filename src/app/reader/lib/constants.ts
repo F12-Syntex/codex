@@ -37,6 +37,7 @@ export const DEFAULT_SETTINGS: ReaderSettings = {
   textPadding: 48,
   // Column measure in px (also capped at 70ch by TextContent).
   maxTextWidth: 680,
+  pageFlow: "pages",
   animatedPageTurn: true,
   immersiveMode: false,
   letterSpacing: 0,

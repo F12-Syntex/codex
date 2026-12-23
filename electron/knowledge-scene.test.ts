@@ -241,9 +241,11 @@ test("history: analysing an earlier chapter keeps a newer stat from before stats
   db.close();
 });
 
-test("merge: a secret identity's description stays hidden until the chapter that reveals it", async () => {
+test("merge: a secret identity's description, facts and ties stay hidden until the chapter that reveals it", async () => {
   const db = await openDb();
   const { svc, ingest } = await build(db, [0, 1]);
+  db.run("INSERT INTO wiki_details (file_path, entry_id, chapter_index, category, content) VALUES (?, 'teodor', 1, 'trait', 'Robs the mint')", [FP]);
+  store.addWikiRelationship(db, FP, { sourceId: "teodor", targetId: "mara-venn", relation: "blackmails", sinceChapter: 1 });
   const before = dump(db);
   const original = replies[2];
   replies[2] = { ...(original as object), entity_merges: [{ source_id: "teodor", target_id: "joss" }] };
@@ -256,6 +258,13 @@ test("merge: a secret identity's description stays hidden until the chapter that
   const text = (f: Frontier) => svc.getEntity(FP, "joss", f)!.description!;
   assert.doesNotMatch(text(at(1)), /Grey Fox/);
   assert.match(text(at(2)), /Grey Fox/);
+  const shows = (f: Frontier) => {
+    const e = svc.getEntity(FP, "joss", f)!;
+    const wiki = svc.wiki(FP, f).relationships.some((x) => x.relation === "blackmails");
+    return [e.details.some((d) => d.content === "Robs the mint"), e.relationships.some((x) => x.relation === "blackmails"), wiki];
+  };
+  assert.deepEqual(shows(at(1)), [false, false, false]);
+  assert.deepEqual(shows(at(2)), [true, true, true]);
   // Clearing the chapter that revealed it gives the other entry its description back.
   clearChapterKnowledge(db, FP, 2);
   assert.equal(dump(db), before);

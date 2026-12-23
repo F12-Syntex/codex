@@ -31,6 +31,7 @@ export type TaskId =
   | "book.lookup" | "library.tag"
   // Reading companions (user-started only; every one is clamped to the frontier in main).
   | "chapter.quiz" | "selection.simplify" | "entity.timeline" | "book.digest" | "series.catchup" | "vocab.drill"
+  | "comic.translate"
   /** Phase 2 compatibility: raw chat completions from the legacy renderer modules
    *  (`src/lib/ai-client.ts`), routed through the one queue, cache and key. Removed in Phase 3. */
   | "legacy.complete";
@@ -47,6 +48,8 @@ export interface ToolCall {
 export interface ChatMessage {
   role: "system" | "user" | "assistant" | "tool";
   content: string;
+  /** Pictures sent with a "user" message, as data URLs. */
+  images?: string[];
   /** Set on role "tool": the call this message answers. */
   toolCallId?: string;
   /** Set on role "assistant" when the model requested tools. */
@@ -185,6 +188,8 @@ export interface ModelInfo {
     jsonSchema: boolean;
     tools: boolean;
     reasoning: boolean;
+    /** Reads pictures. Missing when the catalog didn't say. */
+    image?: boolean;
   };
   /** Expiry/deprecation date reported by the provider, if any (epoch ms). */
   expiresAt?: number;

@@ -6,6 +6,20 @@
  * (`finished: true`, i.e. the library's Finished status).
  */
 
+import type { LibraryProgress } from "@shared/library/types";
+
+/**
+ * Where a book is, in words: "Chapter 3 of 14", or "Page 5 of 32" when it is all one chapter (a
+ * comic volume, a short story). Null on a page outside the story, such as the cover.
+ */
+export function placeLabel(p: LibraryProgress): string | null {
+  if (p.totalChapters === 1) {
+    return p.totalPages && p.page !== undefined ? `Page ${Math.min(p.page + 1, p.totalPages)} of ${p.totalPages}` : null;
+  }
+  if (p.numbered) return p.number ? `Chapter ${p.number} of ${p.numbered}` : null;
+  return `Chapter ${Math.min(p.chapter + 1, p.totalChapters)} of ${p.totalChapters}`;
+}
+
 export interface BookProgressInput {
   /** 0-based chapter the reader is on. */
   chapterIndex: number;

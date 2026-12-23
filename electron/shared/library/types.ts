@@ -248,6 +248,10 @@ export interface LibraryProgress {
   /** 0-based page within the chapter, and the chapter's page count at the reader's layout. */
   page?: number;
   totalPages?: number;
+  /** The number the reader shows for this chapter, of how many. Null on a cover, contents page or
+   *  other page outside the story; missing in places saved before 1.18. */
+  number?: number | null;
+  numbered?: number;
   /** Epoch ms. */
   lastReadAt?: number;
   /** The end of the last chapter was reached. */

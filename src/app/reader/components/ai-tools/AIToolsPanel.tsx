@@ -13,7 +13,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { BookOpen, FastForward, KeyRound, Layers, Palette, Settings } from "lucide-react";
+import { BookOpen, FastForward, History, KeyRound, Layers, Palette, Settings } from "lucide-react";
 import type { BookAIPrefs, ChapterKind } from "@shared/ai/types";
 import { cn } from "@/lib/utils";
 import { useClickOutside } from "@/hooks/useClickOutside";
@@ -214,6 +214,9 @@ export function AIToolsPanel({
               <FeatureSwitch kind="format" checked={prefs.formatting} onChange={(v) => void setPrefs(patchFor("format", v))} />
               <FeatureSwitch kind="title" checked={prefs.titles} onChange={(v) => void setPrefs(patchFor("title", v))} />
               <FeatureSwitch kind="comments" checked={prefs.comments} onChange={(v) => void setPrefs(patchFor("comments", v))} />
+              <ListRow icon={<History />} label="Recap when you return" description="After some days away">
+                <Switch size="sm" checked={prefs.recapOnReopen} onCheckedChange={(v) => void setPrefs({ recapOnReopen: v })} aria-label="Recap when you return" />
+              </ListRow>
               <ListRow icon={<FastForward />} label="Prepare ahead" description="Process the next chapter early">
                 <Switch size="sm" checked={prefs.prefetchNext} onCheckedChange={(v) => void setPrefs({ prefetchNext: v })} aria-label="Prepare next chapter" />
               </ListRow>

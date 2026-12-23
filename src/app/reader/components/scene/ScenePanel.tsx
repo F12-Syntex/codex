@@ -13,11 +13,13 @@ import { LAYOUT_SPRING, PANEL_SPRING, PanelHeader, READER_PANEL, dropIn, stopNav
 import { sceneSections, type SceneActions } from "./sections";
 
 export function ScenePanel({
-  scene, actions, wikiEnabled, onOpenAITools, pinned, onPinnedChange, onClose,
+  scene, actions, wikiEnabled, onEnableWiki, onOpenAITools, pinned, onPinnedChange, onClose,
 }: {
   scene: SceneModel | null;
   actions: SceneActions;
   wikiEnabled: boolean;
+  /** Turn the wiki on for this book. Omit without a working key. */
+  onEnableWiki?: () => void;
   onOpenAITools: () => void;
   pinned: boolean;
   /** Omit where the window is too narrow to pin. */
@@ -55,16 +57,9 @@ export function ScenePanel({
       {/* Arrow keys keep turning pages, except from the scroll area's own controls. */}
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4" onKeyDown={(e) => { if (e.key === "Home" || e.key === "End") stopNavKeys(e); }}>
         {sections.length === 0 ? (
-          <div className="pt-2 text-sm leading-relaxed text-label-secondary">
-            {wikiEnabled ? (
-              <p>Nothing to add on this page. People, places and story threads show up here as the text mentions them.</p>
-            ) : (
-              <>
-                <p>The wiki is off for this book. Turn it on in AI tools to see people, places and story threads here.</p>
-                <Button size="sm" variant="secondary" className="mt-3" onClick={onOpenAITools}>Open AI tools</Button>
-              </>
-            )}
-          </div>
+          <p className="pt-2 text-sm leading-relaxed text-label-secondary">
+            Nothing to add on this page. People, places and story threads show up here as the text mentions them.
+          </p>
         ) : (
           <AnimatePresence mode="popLayout" initial={false}>
             {sections.map((s) => (
@@ -82,6 +77,16 @@ export function ScenePanel({
           </AnimatePresence>
         )}
       </div>
+      {!wikiEnabled && (
+        <div className="shrink-0 border-t border-separator px-4 py-3">
+          <p className="text-xs leading-relaxed text-label-secondary">
+            With the wiki on, Codex also remembers who everyone is, how they’re connected and what happened last time.
+          </p>
+          <Button size="sm" variant="secondary" className="mt-2.5" onClick={onEnableWiki ?? onOpenAITools}>
+            {onEnableWiki ? "Build a wiki as I read" : "Open AI tools"}
+          </Button>
+        </div>
+      )}
     </motion.aside>
   );
 }

@@ -41,11 +41,12 @@ function toTag(r: TagRow): LibraryTag {
 /** A stored reader position (`readProgress:*` value), or null when malformed. */
 export function parseProgress(raw: string): LibraryProgress | null {
   try {
-    const p = JSON.parse(raw) as { chapter?: unknown; totalChapters?: unknown; page?: unknown; totalPages?: unknown };
+    const p = JSON.parse(raw) as { chapter?: unknown; totalChapters?: unknown; page?: unknown; totalPages?: unknown; number?: unknown; numbered?: unknown };
     if (typeof p.chapter !== "number" || typeof p.totalChapters !== "number" || p.totalChapters <= 0) return null;
     return {
       chapter: p.chapter, totalChapters: p.totalChapters,
       ...(typeof p.page === "number" && typeof p.totalPages === "number" ? { page: p.page, totalPages: p.totalPages } : {}),
+      ...(typeof p.numbered === "number" && p.numbered > 0 ? { number: typeof p.number === "number" ? p.number : null, numbered: p.numbered } : {}),
     };
   } catch {
     return null;

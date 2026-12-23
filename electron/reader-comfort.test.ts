@@ -3,7 +3,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  applyPreset, hyphenateHtml, hyphenPoints, lineAt, linesOf, matchingPreset, rulerBand, HYPHEN_MARK, TEXT_PRESETS,
+  applyPreset, hyphenateHtml, hyphenPoints, lineAt, linesOf, matchingPreset, rulerBand, HYPHEN_MARK, OverscrollGate, scrollPageAt,
+  scrollPages, TEXT_PRESETS,
   type TextStyleSettings,
 } from "./shared/reader-comfort";
 import { DEFAULT_READER_FONT, READER_FONTS } from "./shared/reader-fonts";
@@ -69,4 +70,28 @@ test("hyphenation: text, words, tags and entities are untouched", () => {
   assert.ok(out.includes('<p class="lanterns">') && out.includes("Captain Lantern."), "attributes and names stay whole");
   assert.equal(out.split(HYPHEN_MARK).join(""), html);
   assert.deepEqual(tokenizeVisible(out), tokenizeVisible(html), "read aloud still finds the same words");
+});
+
+test("scroll pages: a short chapter is one page, and the very bottom is always the last", () => {
+  assert.equal(scrollPages({ max: 0, stride: 500 }), 1);
+  assert.equal(scrollPages({ max: 2, stride: 500 }), 1);
+  const m = { max: 1200, stride: 500 };
+  assert.equal(scrollPages(m), 4);
+  assert.deepEqual([0, 499, 500, 1001, 1197, 1198, 1200].map((y) => scrollPageAt(y, m)), [0, 1, 1, 2, 2, 3, 3]);
+  // A page key from anywhere lands on the next page number, never the same one.
+  for (let y = 0; y + m.stride < m.max - 2; y += 7) assert.equal(scrollPageAt(y + m.stride, m), scrollPageAt(y, m) + 1);
+});
+
+test("overscroll: the flick that reaches the end never turns the chapter; a second pull does", () => {
+  const g = new OverscrollGate();
+  assert.equal(g.push(120, false, 0), false);
+  for (let t = 16; t < 600; t += 16) assert.equal(g.push(120, true, t), false, "still the same flick");
+  assert.equal(g.push(100, true, 1000), false, "one notch isn't enough");
+  assert.equal(g.push(100, true, 1050), true);
+  assert.equal(g.push(100, true, 1100), false, "and it only turns once");
+  // Changing direction starts the pull again.
+  const h = new OverscrollGate();
+  assert.equal(h.push(100, true, 1000), false);
+  assert.equal(h.push(-100, true, 1050), false);
+  assert.equal(h.push(-100, true, 1100), true);
 });

@@ -250,7 +250,7 @@ export function sceneSections(s: SceneModel, actions: SceneActions, opts: { comp
   if (s.unknownNames.length > 0) {
     out.push({
       id: "names",
-      title: "Not in the wiki yet",
+      title: s.hasWiki ? "Not in the wiki yet" : "Names on this page",
       node: (
         <div className="flex flex-wrap gap-1.5">
           {s.unknownNames.map((n) => (

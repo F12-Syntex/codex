@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import { Switch } from "@/components/ui/switch";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { NumberStepper } from "@/components/ui/number-stepper";
-import type { ThemeClasses, CustomFont, ReadingTheme } from "../lib/types";
+import type { ThemeClasses, CustomFont, PageFlow, ReadingTheme } from "../lib/types";
 import { ALL_FONTS } from "../lib/constants";
 import { ReadingAids, TextPresets, TypographyRows, type ComfortSettingsProps } from "./ComfortSettings";
 import { SliderRow } from "./SliderRow";
@@ -23,6 +23,8 @@ interface TextSettingsPanelProps {
   maxTextWidth: number;
   animatedPageTurn: boolean;
   immersiveMode: boolean;
+  pageFlow: PageFlow;
+  onPageFlowChange: (f: PageFlow) => void;
   customFonts: CustomFont[];
   /** Paper theme — when provided the panel shows the paper picker. */
   readingTheme?: ReadingTheme;
@@ -58,6 +60,8 @@ export function TextSettingsPanel({
   paraSpacing,
   textPadding,
   maxTextWidth,
+  pageFlow,
+  onPageFlowChange,
   animatedPageTurn,
   immersiveMode,
   customFonts,
@@ -218,7 +222,20 @@ export function TextSettingsPanel({
         {/* ── Behaviour ─────────────────────────────── */}
         <section className="space-y-3">
           <div className="flex h-8 items-center justify-between gap-3">
-            <span className="text-sm text-label">Page turn</span>
+            <span className="text-sm text-label">Move through text</span>
+            <SegmentedControl
+              size="sm"
+              value={pageFlow}
+              onValueChange={onPageFlowChange}
+              options={[
+                { value: "pages", label: "Pages" },
+                { value: "scroll", label: "Scroll" },
+              ]}
+              aria-label="Move through text"
+            />
+          </div>
+          <div className="flex h-8 items-center justify-between gap-3">
+            <span className="text-sm text-label">{pageFlow === "scroll" ? "Page keys" : "Page turn"}</span>
             <SegmentedControl
               size="sm"
               value={animatedPageTurn ? "slide" : "instant"}
