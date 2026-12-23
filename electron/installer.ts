@@ -1,11 +1,12 @@
 import { net, BrowserWindow } from "electron";
 import AdmZip from "adm-zip";
+import { isWebUrl } from "./url-guard";
 import path from "path";
 import fs from "fs";
 import { app } from "electron";
 import {
   addDownload, updateDownloadProgress, updateDownloadStatus,
-  getDownload, getDownloads, type InstallerDownloadRow,
+  getDownloads, type InstallerDownloadRow,
 } from "./database";
 
 /** cheerio takes ~180 ms to load and only installer searches need it, so load it on first use. */
@@ -78,6 +79,7 @@ function resolveUrl(base: string, href: string): string {
 // ── Image proxy (convert external URL → base64 data URI) ─
 
 export async function fetchImageAsDataUrl(url: string): Promise<string> {
+  if (!isWebUrl(url)) return "";
   try {
     const resp = await net.fetch(url, {
       headers: {

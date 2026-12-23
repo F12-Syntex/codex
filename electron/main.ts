@@ -32,6 +32,7 @@ import { addBookFiles, scanLibraryFolder } from "./library-scan";
 import { parseBookContent, parsePdfContent } from "./book-parser";
 import { searchNovels, getNovelInfo, getDownloadManager, fetchImageAsDataUrl, getAvailableSources, type NovelInfo } from "./installer";
 import { getDownloads, removeDownload, clearCompletedDownloads, getDownload } from "./database";
+import { isSameApp, isWebUrl, resolveInside } from "./url-guard";
 import { registerAll } from "./ipc/registry";
 import { getAIRuntime, peekAIRuntime } from "./ai/runtime";
 import { PROTECTED_SETTINGS, readLegacySetting, writeLegacySetting } from "./ai/legacy";
@@ -142,10 +143,53 @@ function createAppWindow(
   });
   const query = params ? `?${params.toString()}` : "";
   const prodRoute = route || "index";
-  win.loadURL(isDev ? `http://localhost:3000/${route}${query}` : `app://./${prodRoute}.html${query}`);
+  const appOrigin = isDev ? "http://localhost:3000/" : "app://./";
+  // Links open in the browser. A page that isn't ours must never load with the preload API attached.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (isWebUrl(url)) void shell.openExternal(url);
+    return { action: "deny" };
+  });
+  win.webContents.on("will-navigate", (event) => {
+    if (!isSameApp(event.url, appOrigin)) event.preventDefault();
+  });
+  win.loadURL(isDev ? `${appOrigin}${route}${query}` : `${appOrigin}${prodRoute}.html${query}`);
   win.on("maximize", () => win.webContents.send("window:maximized", true));
   win.on("unmaximize", () => win.webContents.send("window:maximized", false));
   return win;
+}
+
+type ReaderBookInfo = { id: number; title: string; author: string; filePath: string; cover: string; format: string };
+
+/** The book `lastReader` points at, or null. */
+function lastReaderBook(): ReaderBookInfo | null {
+  try {
+    return JSON.parse(getSetting("lastReader") || "null") as ReaderBookInfo | null;
+  } catch {
+    return null;
+  }
+}
+
+function openReaderWindow(bookInfo: ReaderBookInfo, reveal?: { chapterId: string; paraId: string }): void {
+  const params = new URLSearchParams({
+    title: bookInfo.title,
+    author: bookInfo.author,
+    format: bookInfo.format,
+    filePath: bookInfo.filePath,
+  });
+  // `book:reveal` with no reader open: the reader lands on the cited paragraph once loaded.
+  if (reveal) {
+    params.set("revealChapterId", reveal.chapterId);
+    params.set("revealParaId", reveal.paraId);
+  }
+  const readerWin = createAppWindow("reader", params);
+  trackReaderWindow(readerWin, bookInfo.filePath);
+  // Persist last-open reader so it can be restored on next launch (the cover isn't needed for that)
+  setSetting("lastReader", JSON.stringify({ ...bookInfo, cover: "" }));
+  readerWin.on("closed", () => {
+    // Quitting closes readers too: that book is the one to reopen. Closing an older book's window
+    // must not forget the newer one either.
+    if (!isQuitting && lastReaderBook()?.filePath === bookInfo.filePath) setSetting("lastReader", "");
+  });
 }
 
 function createWindow() {
@@ -192,27 +236,6 @@ function createWindow() {
   });
 
   // ── Reader: open book in new window ──────────
-  type ReaderBookInfo = { id: number; title: string; author: string; filePath: string; cover: string; format: string };
-  const openReaderWindow = (bookInfo: ReaderBookInfo, reveal?: { chapterId: string; paraId: string }) => {
-    const params = new URLSearchParams({
-      title: bookInfo.title,
-      author: bookInfo.author,
-      format: bookInfo.format,
-      filePath: bookInfo.filePath,
-    });
-    // `book:reveal` with no reader open: the reader lands on the cited paragraph once loaded.
-    if (reveal) {
-      params.set("revealChapterId", reveal.chapterId);
-      params.set("revealParaId", reveal.paraId);
-    }
-    const readerWin = createAppWindow("reader", params);
-    trackReaderWindow(readerWin, bookInfo.filePath);
-    // Persist last-open reader so it can be restored on next launch
-    setSetting("lastReader", JSON.stringify(bookInfo));
-    readerWin.on("closed", () => {
-      setSetting("lastReader", "");
-    });
-  };
   ipcMain.handle("reader:open", (_event, bookInfo: ReaderBookInfo) => {
     openReaderWindow(bookInfo);
   });
@@ -367,7 +390,7 @@ function createWindow() {
   // ── Shell: open external URL ─────────────────────
 
   ipcMain.handle("shell:open-external", (_event, url: string) => {
-    return shell.openExternal(url);
+    if (isWebUrl(url)) return shell.openExternal(url);
   });
 
   ipcMain.handle("shell:show-item-in-folder", (_event, filePath: string) => {
@@ -616,47 +639,35 @@ function createWindow() {
 // Set app user model ID so Windows taskbar shows the correct icon
 app.setAppUserModelId("com.codex.app");
 
+app.on("before-quit", () => { isQuitting = true; });
+
+// One instance only: a second one would share the database and resume the same downloads.
+const isFirstInstance = app.requestSingleInstanceLock();
+if (!isFirstInstance) app.quit();
+app.on("second-instance", () => {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.focus();
+});
+
 app.whenReady().then(() => {
+  if (!isFirstInstance) return;
+
   const outDir = path.join(__dirname, "../out");
 
   protocol.handle("app", (request) => {
     const url = new URL(request.url);
-    let filePath = decodeURIComponent(url.pathname);
-
-    // Remove leading slash on Windows
-    if (filePath.startsWith("/")) {
-      filePath = filePath.slice(1);
-    }
-
-    const fullPath = path.join(outDir, filePath);
+    const fullPath = resolveInside(outDir, url.pathname);
+    if (!fullPath) return new Response(null, { status: 404 });
     return net.fetch(pathToFileURL(fullPath).toString());
   });
 
   createWindow();
 
   // Restore reader window if one was open when the app last closed
-  try {
-    const last = getSetting("lastReader");
-    if (last) {
-      const bookInfo = JSON.parse(last) as { id: number; title: string; author: string; filePath: string; cover: string; format: string };
-      if (bookInfo.filePath && fs.existsSync(bookInfo.filePath)) {
-        const params = new URLSearchParams({
-          title: bookInfo.title,
-          author: bookInfo.author,
-          format: bookInfo.format,
-          filePath: bookInfo.filePath,
-        });
-        const readerWin = createAppWindow("reader", params);
-        trackReaderWindow(readerWin, bookInfo.filePath);
-        readerWin.on("closed", () => {
-          setSetting("lastReader", "");
-        });
-      } else {
-        // File no longer exists, clear stale setting
-        setSetting("lastReader", "");
-      }
-    }
-  } catch { /* ignore invalid JSON or missing file */ }
+  const last = lastReaderBook();
+  if (last?.filePath && fs.existsSync(last.filePath)) openReaderWindow(last);
+  else if (last) setSetting("lastReader", ""); // the file is gone
 });
 
 app.on("window-all-closed", () => {
