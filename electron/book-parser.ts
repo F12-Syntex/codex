@@ -5,13 +5,14 @@ import pdfParse from "pdf-parse";
 import { sanitizeHtml as sanitizeAllowlist, plainTextToHtml } from "./shared/pipeline/sanitize";
 import { toBookContentV2 } from "./shared/pipeline/source";
 import type { BookContentV2 } from "./shared/pipeline/types";
+import { comicBookContent } from "./book/comic-store";
 
 export interface BookChapter {
   title: string;
   /** Plain text paragraphs (for TTS) */
   paragraphs: string[];
   /** Sanitized HTML paragraphs (for native rendering with drop caps, etc.). For image books
-   *  (CBZ) these are bare data URIs. */
+   *  (CBZ, CBR) these are bare `codex-page://` page links. */
   htmlParagraphs: string[];
   /** Spine href (EPUB) the chapter came from; basis of the stable ChapterId. Optional, additive. */
   sourceKey?: string;
@@ -25,7 +26,7 @@ export interface TocEntry {
 
 export interface BookContent {
   chapters: BookChapter[];
-  /** For CBZ: chapters contain base64 image URIs instead of text */
+  /** Comics: chapters contain page links instead of text */
   isImageBook: boolean;
   /** Custom table of contents built from NCX/NAV skeleton or inferred from chapters */
   toc: TocEntry[];
@@ -38,12 +39,6 @@ export interface BookContent {
 }
 
 // ── Helpers ──────────────────────────────────────────
-
-const IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg"];
-
-function isImageFile(name: string): boolean {
-  return IMAGE_EXTENSIONS.includes(path.extname(name).toLowerCase());
-}
 
 function bufferToDataUri(buffer: Buffer, filePath: string): string {
   const ext = path.extname(filePath).toLowerCase();
@@ -651,39 +646,6 @@ function buildToc(chapters: BookChapter[], ncxTitles: Map<string, string>, navTi
   return chapters.map((ch, i) => ({ label: ch.title, chapterIndex: i }));
 }
 
-// ── CBZ Parser ───────────────────────────────────────
-
-function parseCbzPages(filePath: string): BookContent {
-  const zip = new AdmZip(filePath);
-  const entries = zip.getEntries()
-    .filter((e) => !e.isDirectory && isImageFile(e.entryName))
-    .sort((a, b) => a.entryName.localeCompare(b.entryName));
-
-  if (entries.length === 0) {
-    return { chapters: [noticeChapter("Empty", "No images found in CBZ archive.")], isImageBook: false, toc: [] };
-  }
-
-  // Group all pages into a single "chapter" for simplicity, or one chapter per ~20 pages
-  const PAGES_PER_CHAPTER = 20;
-  const chapters: BookChapter[] = [];
-
-  for (let i = 0; i < entries.length; i += PAGES_PER_CHAPTER) {
-    const slice = entries.slice(i, i + PAGES_PER_CHAPTER);
-    const pages = slice.map((entry) => bufferToDataUri(entry.getData(), entry.entryName));
-
-    chapters.push({
-      title: entries.length <= PAGES_PER_CHAPTER
-        ? "All Pages"
-        : `Pages ${i + 1}–${Math.min(i + PAGES_PER_CHAPTER, entries.length)}`,
-      paragraphs: pages,
-      htmlParagraphs: pages,
-    });
-  }
-
-  const toc: TocEntry[] = chapters.map((ch, i) => ({ label: ch.title, chapterIndex: i }));
-  return { chapters, isImageBook: true, toc };
-}
-
 // ── PDF parser ───────────────────────────────────────
 
 interface PdfPageData {
@@ -747,8 +709,7 @@ export function parseBookContent(filePath: string, format: string): BookContent 
         break;
       case "CBZ":
       case "CBR":
-        result = parseCbzPages(filePath);
-        break;
+        throw new Error("Use parseBookContentV2() for comics (async).");
       case "PDF":
         throw new Error("Use parsePdfContent() for PDF files (async).");
       default:
@@ -776,6 +737,23 @@ export function parseBookContent(filePath: string, format: string): BookContent 
   }
 }
 
+/** Any supported format, including the asynchronous ones (PDF, comics). */
+export async function parseAnyFormat(filePath: string, format: string): Promise<BookContent> {
+  switch (format.toUpperCase()) {
+    case "PDF":
+      return parsePdfContent(filePath);
+    case "CBZ":
+    case "CBR":
+      try {
+        return await comicBookContent(filePath);
+      } catch (err) {
+        return { chapters: [noticeChapter("Error", err instanceof Error ? err.message : String(err))], isImageBook: false, toc: [] };
+      }
+    default:
+      return parseBookContent(filePath, format);
+  }
+}
+
 /**
  * Parse any supported format into `BookContentV2`: the same chapters and paragraphs as the
  * legacy `BookContent` (kept as `paragraphs` / `htmlParagraphs` mirrors, same indices), plus
@@ -783,6 +761,5 @@ export function parseBookContent(filePath: string, format: string): BookContent 
  * content cache (`electron/book/content-cache.ts`) behind `book:content`.
  */
 export async function parseBookContentV2(filePath: string, format: string): Promise<BookContentV2> {
-  const legacy = format.toUpperCase() === "PDF" ? await parsePdfContent(filePath) : parseBookContent(filePath, format);
-  return toBookContentV2(filePath, legacy);
+  return toBookContentV2(filePath, await parseAnyFormat(filePath, format));
 }

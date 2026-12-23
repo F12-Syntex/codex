@@ -127,7 +127,7 @@ test("plain-text paths are escaped (TOC labels, wall-of-text splits)", async () 
   assert.match(body.paras[0].text, /<b>not a tag<\/b> & stuff\./);
 });
 
-test("CBZ: image paras with stable ids; legacy mirrors keep bare data URIs", async () => {
+test("CBZ: image paras with stable ids; legacy mirrors keep bare page links", async () => {
   const zip = new AdmZip();
   zip.addFile("001.png", Buffer.from([137, 80, 78, 71, 1]));
   zip.addFile("002.png", Buffer.from([137, 80, 78, 71, 2]));
@@ -137,9 +137,9 @@ test("CBZ: image paras with stable ids; legacy mirrors keep bare data URIs", asy
   assert.equal(v.isImageBook, true);
   const ch = v.chapters[0];
   assert.equal(ch.paras.length, 2);
-  assert.ok(ch.paras.every((p) => p.kind === "image" && p.text === "" && p.html.startsWith('<img src="data:image/png;base64,')));
+  assert.ok(ch.paras.every((p) => p.kind === "image" && p.text === "" && p.html.startsWith('<img src="codex-page://')));
   assert.notEqual(ch.paras[0].id, ch.paras[1].id);
-  assert.ok(ch.htmlParagraphs[0].startsWith("data:image/png;base64,"));
+  assert.ok(ch.htmlParagraphs[0].startsWith("codex-page://"));
   assert.equal(ch.id, chapterIdOf(undefined, 0));
 });
 
