@@ -1,13 +1,13 @@
 /**
- * WS-B: book search — LIKE fallback on sql.js (no FTS5), the FTS5 query path against a recording
- * SqlDb, frontier clamping (including the paragraph inside the next chapter), lazy (re)indexing,
+ * WS-B: book search — LIKE fallback on sql.js (no FTS5), FTS5 on node:sqlite, frontier clamping (including the paragraph inside the next chapter), lazy (re)indexing,
  * and the entity.lookup task built on it.
  */
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { openSqlJsDb } from "./db/sqljs";
-import { hasFts5, type SqlDb, type SqlParams } from "./db/sql";
+import { openNodeSqliteDb } from "./db/nodesqlite";
+import { hasFts5, type SqlDb } from "./db/sql";
 import { runMigrations } from "./db/migrate";
 import { knowledgeMigrations } from "./knowledge/schema";
 import { ensureIndexed, isIndexed, readIndexedParas, searchBackend, searchBook, tokenize } from "./knowledge/search";
@@ -88,38 +88,23 @@ test("search: the index is rebuilt only when the book's content changes", async 
   db.close();
 });
 
-/** A SqlDb that claims the FTS5 table exists and records what the FTS path sends. */
-function recordingFtsDb(): { db: SqlDb; calls: { sql: string; params?: SqlParams }[] } {
-  const calls: { sql: string; params?: SqlParams }[] = [];
-  const db: SqlDb = {
-    driver: "better-sqlite3",
-    exec() {},
-    run: () => ({ changes: 0, lastInsertRowid: 0 }),
-    get<T>(sql: string) {
-      if (sql.includes("sqlite_master")) return { 1: 1 } as T; // book_fts exists
-      if (sql.includes("SELECT ord FROM book_fts")) return { ord: 4 } as T;
-      return undefined;
-    },
-    all<T>(sql: string, params?: SqlParams) {
-      calls.push({ sql, params });
-      return [{ chapter_index: 1, para_id: "p1.0", snippet: "…the harbour…", score: 3.5 }] as T[];
-    },
-    transaction: <T>(fn: () => T) => fn(),
-    close() {},
-  };
-  return { db, calls };
-}
-
-test("search: FTS5 path uses MATCH with a phrase-first OR query, BM25 order and the frontier clamp", () => {
-  const { db, calls } = recordingFtsDb();
+test("search: FTS5 ranks like the fallback, folds accents and keeps the frontier clamp", async (t) => {
+  const db = openNodeSqliteDb();
+  if (!db) return t.skip("node:sqlite is not available");
+  assert.deepEqual(runMigrations(db, [{ area: "knowledge", migrations: knowledgeMigrations }], silent).errors, []);
   assert.equal(searchBackend(db), "fts5");
-  const hits = searchBook(db, FP, 'harbour "master', at(1, "p9.0"), 7);
-  assert.deepEqual(hits, [{ chapterIndex: 1, paraId: "p1.0", snippet: "…the harbour…", score: 3.5 }]);
-  const q = calls[0];
-  assert.match(q.sql, /book_fts MATCH \?/);
-  assert.match(q.sql, /ORDER BY bm25\(book_fts\)/);
-  assert.match(q.sql, /chapter_index <= \? OR \(chapter_index = \? AND ord <= \?\)/);
-  assert.deepEqual(q.params, ['"harbour master" OR "harbour" OR "master"', FP, 1, 2, 4, 7]);
+  const accented = [...chapters, makeSourceChapter(4, ["The café by the harbour was shut."])];
+  await ensureIndexed(db, FP, fakeBooks({ [FP]: accented }), noYield);
+  await ensureIndexed(db, "/books/other.epub", fakeBooks({ "/books/other.epub": chapters }), noYield);
+
+  const ranked = searchBook(db, FP, 'harbour "master', { chapterIndex: 0, mode: "off" }, 10);
+  assert.equal(ranked.length, 5, "only this book's paragraphs");
+  assert.ok(ranked[0].snippet.includes("harbour master") && ranked[1].snippet.includes("harbour master"));
+  assert.equal(searchBook(db, FP, "cafe", { chapterIndex: 0, mode: "off" }, 5)[0].chapterIndex, 4);
+  assert.deepEqual(searchBook(db, FP, "traitor", at(1, chapters[2].paras[0].id), 10), []);
+  assert.deepEqual(searchBook(db, FP, "letter", at(1, chapters[2].paras[0].id), 10).map((h) => h.paraId), [chapters[2].paras[0].id]);
+  assert.deepEqual(searchBook(db, FP, "traitor", at(1, "unknown"), 10), [], "unknown paragraph fails closed");
+  db.close();
 });
 
 test("entity.lookup task: identifies a name from passages ≤ frontier and validates refs", async () => {
