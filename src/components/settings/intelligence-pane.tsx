@@ -30,6 +30,7 @@ import {
 import { SecureInput } from "@/components/ui/secure-input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { NumberStepper } from "@/components/ui/number-stepper";
+import { EveryBookGroup } from "@/components/settings/every-book-group";
 import { ModelCombobox } from "@/components/ui/model-combobox";
 
 /* ── Formatting helpers ──────────────────────────────────── */
@@ -105,6 +106,7 @@ export function IntelligencePane() {
   return (
     <>
       <KeyGroup settings={s} health={ai.health} retryAt={ai.retryAt} healthMessage={ai.healthMessage} setKey={ai.setKey} testKey={ai.testKey} />
+      <EveryBookGroup settings={s} update={ai.update} />
       <ModelsGroup settings={s} update={ai.update} />
       <LimitsGroup settings={s} update={ai.update} />
       <ReadingGroup settings={s} update={ai.update} />

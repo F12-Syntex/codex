@@ -19,6 +19,7 @@ import { useShelvesContext, type ShelfBook } from "@/lib/library/useShelves";
 import { plural } from "@/lib/stats/format";
 import { useStatsOverview } from "@/lib/stats/useStats";
 import { cn } from "@/lib/utils";
+import { Welcome } from "@/components/library/welcome";
 import { BookCard } from "./book-card";
 import { ContinueCard, ItemContextMenu, progressCaption, type ReadingProgress } from "./content-grid";
 
@@ -158,6 +159,7 @@ export function HomePage({
   if (!shelves || !facts || facts.length === 0) {
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center px-8 pb-24">
+        {facts && <Welcome onImport={onImport} />}
         <EmptyState
           icon={<BookOpen strokeWidth={1.5} />}
           title="Your library is empty"
