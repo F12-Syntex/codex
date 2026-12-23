@@ -34,6 +34,8 @@ export interface ReaderSettings {
   ttsAutoAdvance: boolean;
   ttsHighlightMode: TTSHighlightMode;
   ttsShowReadMark: boolean;
+  /** Read each character's lines in their own voice. */
+  ttsFullCast: boolean;
   fontFamily: string;
   fontSize: number;
   lineHeight: number;
