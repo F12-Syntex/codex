@@ -131,8 +131,8 @@ export function getEntityAt(db: SqlDb, filePath: string, id: string, f: Frontier
   const last = db.get<{ last: number | null }>(
     `SELECT MAX(ch) AS last FROM (
        SELECT MAX(chapter_index) AS ch FROM wiki_appearances WHERE file_path = ? AND entry_id = ?
-       UNION ALL SELECT MAX(chapter_index) FROM wiki_details WHERE file_path = ? AND entry_id = ?
-       UNION ALL SELECT MAX(since_chapter) FROM wiki_relationships WHERE file_path = ? AND (source_id = ? OR target_id = ?)
+       UNION ALL SELECT MAX(COALESCE(revealed_chapter, chapter_index)) FROM wiki_details WHERE file_path = ? AND entry_id = ?
+       UNION ALL SELECT MAX(COALESCE(revealed_chapter, since_chapter)) FROM wiki_relationships WHERE file_path = ? AND (source_id = ? OR target_id = ?)
        UNION ALL SELECT MAX(revealed_chapter) FROM wiki_entry_notes WHERE file_path = ? AND entry_id = ?
      )`,
     [filePath, id, filePath, id, filePath, id, id, filePath, id],
@@ -197,7 +197,7 @@ export function snapshotsFor(db: SqlDb, filePath: string, entries: WikiEntryRow[
   const details = new Map<string, EntityDetail[]>();
   for (const d of db.all<{ entry_id: string; chapter_index: number; category: string; content: string; source_text: string | null; is_superseded: number; superseded_chapter: number | null; relevance: number | null; para_id: string | null; source_ok: number | null }>(
     `SELECT entry_id, chapter_index, category, content, source_text, is_superseded, superseded_chapter, relevance, para_id, source_ok FROM wiki_details
-     WHERE file_path = ? AND chapter_index <= ? AND ${inIds("entry_id")}
+     WHERE file_path = ? AND COALESCE(revealed_chapter, chapter_index) <= ? AND ${inIds("entry_id")}
      ORDER BY chapter_index ASC, relevance DESC, id ASC`,
     [filePath, max, ...idList],
   )) {
@@ -220,7 +220,7 @@ export function snapshotsFor(db: SqlDb, filePath: string, entries: WikiEntryRow[
   const rels = new Map<string, EntityRelationship[]>();
   for (const r of db.all<{ source_id: string; target_id: string; relation: string; since_chapter: number; until_chapter: number | null }>(
     `SELECT source_id, target_id, relation, since_chapter, until_chapter FROM wiki_relationships
-     WHERE file_path = ? AND since_chapter <= ? AND (${inIds("source_id")} OR ${inIds("target_id")})
+     WHERE file_path = ? AND COALESCE(revealed_chapter, since_chapter) <= ? AND (${inIds("source_id")} OR ${inIds("target_id")})
      ORDER BY since_chapter ASC, id ASC`,
     [filePath, max, ...idList, ...idList],
   )) {
@@ -420,7 +420,7 @@ export function buildWikiSnapshot(db: SqlDb, filePath: string, f: Frontier, labe
   });
   const relationships: WikiRelationshipItem[] = db
     .all<{ source_id: string; target_id: string; relation: string; since_chapter: number; until_chapter: number | null; description: string | null }>(
-      "SELECT source_id, target_id, relation, since_chapter, until_chapter, description FROM wiki_relationships WHERE file_path = ? AND since_chapter <= ? ORDER BY since_chapter ASC, id ASC",
+      "SELECT source_id, target_id, relation, since_chapter, until_chapter, description FROM wiki_relationships WHERE file_path = ? AND COALESCE(revealed_chapter, since_chapter) <= ? ORDER BY since_chapter ASC, id ASC",
       [filePath, max],
     )
     .filter((r) => visible.has(r.source_id) && visible.has(r.target_id))
