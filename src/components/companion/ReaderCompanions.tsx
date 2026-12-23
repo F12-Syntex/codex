@@ -208,7 +208,7 @@ function CornerPill({ filePath, show, label, closeLabel, onClick, onClose }: {
           exit={{ opacity: 0 }}
           transition={reduce ? { duration: 0.12 } : { type: "spring", stiffness: 420, damping: 34 }}
           className={cn(
-            "glass absolute left-4 z-40 flex h-10 max-w-[min(26rem,calc(50vw-292px))] items-center rounded-full p-1",
+            "glass absolute left-4 z-40 flex h-10 max-w-[min(26rem,calc(50vw-344px))] items-center rounded-full p-1",
             bulk.status ? "bottom-14" : "bottom-2.5",
           )}
         >
