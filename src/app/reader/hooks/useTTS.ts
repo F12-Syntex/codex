@@ -344,7 +344,7 @@ export function useTTS({
     if (!it || session !== sessionRef.current) return;
     currentIdRef.current = it.id;
     const clips = clipsOf(it);
-    setState({ status: "synthesizing", currentParagraph: it.index, currentParaId: it.id, speaker: clips[0]?.speaker ?? null });
+    setState({ status: pausedRef.current ? "paused" : "synthesizing", currentParagraph: it.index, currentParaId: it.id, speaker: clips[0]?.speaker ?? null });
     setPlaying({ item: it, token: -1 });
 
     try {
@@ -417,7 +417,8 @@ export function useTTS({
   }, [speak, stopWordTracking]);
 
   const pause = useCallback(() => {
-    if (state.status !== "playing") return;
+    // While synthesizing, the clip on its way waits for `resume` instead of starting.
+    if (state.status !== "playing" && state.status !== "synthesizing") return;
     pausedRef.current = true;
     audioRef.current?.pause();
     stopWordTracking();
@@ -427,8 +428,9 @@ export function useTTS({
   const resume = useCallback(() => {
     if (state.status !== "paused") return;
     pausedRef.current = false;
-    audioRef.current?.play().catch(() => {});
-    setState((s) => ({ ...s, status: "playing" }));
+    const audio = audioRef.current;
+    audio?.play().catch(() => {});
+    setState((s) => ({ ...s, status: audio ? "playing" : "synthesizing" }));
     if (playing) startWordTracking(playing.item);
   }, [state.status, playing, startWordTracking]);
 

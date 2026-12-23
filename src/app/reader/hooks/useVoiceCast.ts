@@ -155,17 +155,25 @@ export function useVoiceCast({
   const status: CastStatus = !enabled ? "off" : ai?.status ?? "working";
   const speakerNames = useMemo(() => [...new Set([...lines.values()].flat().filter((n): n is string => !!n))], [lines]);
   const [wikiProfiles, setWikiProfiles] = useState<Record<string, Pick<SpeakerProfile, "gender" | "age">>>({});
+  const profilesRef = useRef(wikiProfiles);
+  useEffect(() => { profilesRef.current = wikiProfiles; });
+  // `roster` is new whenever the wiki or the reading position moves on: characters whose gender or
+  // age was still unknown are looked up again then.
   useEffect(() => {
     if (!hasRpc()) return;
     let live = true;
-    const ids = [...new Set(speakerNames.map((n) => matchRoster(n, roster)?.id).filter((id): id is string => !!id && !wikiProfiles[id]))];
+    const open = (id: string) => {
+      const p = profilesRef.current[id];
+      return !p || p.gender === "unknown" || p.age === "unknown";
+    };
+    const ids = [...new Set(speakerNames.map((n) => matchRoster(n, roster)?.id).filter((id): id is string => !!id && open(id)))];
     if (ids.length === 0) return;
     void Promise.all(ids.map(async (id) => {
       const e = await knowledge.entity(filePath, id).catch(() => null);
       return [id, profileFromEntity(e ?? { shortDescription: "", details: [] })] as const;
     })).then((rows) => { if (live) setWikiProfiles((cur) => ({ ...cur, ...Object.fromEntries(rows) })); });
     return () => { live = false; };
-  }, [speakerNames, roster, wikiProfiles, filePath]);
+  }, [speakerNames, roster, filePath]);
 
   useEffect(() => {
     if (!castLoaded || voices.length === 0) return;
