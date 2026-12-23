@@ -3,7 +3,7 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   Maximize2, Minimize2, PanelLeft, ALargeSmall,
-  Bookmark, BookmarkCheck, AudioLines, Sparkles, Zap, Quote,
+  Bookmark, BookmarkCheck, Drama, AudioLines, Sparkles, Zap, Quote,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { WindowControls } from "@/components/window-controls";
@@ -24,6 +24,7 @@ interface ReaderHeaderProps {
   isBookmarked: boolean;
   isTTSActive: boolean;
   showTOC: boolean;
+  showScene?: boolean;
   showTTS: boolean;
   showTextSettings: boolean;
   showAI: boolean;
@@ -37,6 +38,8 @@ interface ReaderHeaderProps {
   playbackInFooter?: boolean;
   onThemeChange: (theme: ReadingTheme) => void;
   onTOCToggle: () => void;
+  /** Omit to hide the Scene button (image books, companion off). */
+  onSceneToggle?: () => void;
   onTTSToggle: () => void;
   onTextSettingsToggle: () => void;
   onBookmarkToggle: () => void;
@@ -65,6 +68,7 @@ export function ReaderHeader({
   isBookmarked,
   isTTSActive,
   showTOC,
+  showScene = false,
   showTTS,
   showTextSettings,
   showAI,
@@ -72,6 +76,7 @@ export function ReaderHeader({
   playbackInFooter = true,
   onThemeChange,
   onTOCToggle,
+  onSceneToggle,
   onTTSToggle,
   onTextSettingsToggle,
   onBookmarkToggle,
@@ -92,6 +97,11 @@ export function ReaderHeader({
             {hasMultipleChapters && (
               <ChromeButton onMouseDown={stop} onClick={onTOCToggle} active={showTOC} title="Contents & bookmarks" aria-label="Contents">
                 <PanelLeft strokeWidth={1.75} />
+              </ChromeButton>
+            )}
+            {onSceneToggle && (
+              <ChromeButton onMouseDown={stop} onClick={onSceneToggle} active={showScene} title="Scene: who and what is on this page (S)" aria-label="Scene">
+                <Drama strokeWidth={1.75} />
               </ChromeButton>
             )}
             {!isImageBook && (
