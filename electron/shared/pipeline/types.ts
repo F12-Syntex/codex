@@ -12,6 +12,10 @@
  * paragraph; it may never reorder or insert paragraphs.
  */
 
+import type { HighlightColor } from "../notes/types";
+
+export type HighlightTone = "quote" | "vocab" | HighlightColor;
+
 // ── Identity ────────────────────────────────────────────────────────────────
 
 /**
@@ -30,6 +34,9 @@ export interface ParaRef {
   filePath: string;
   chapterId: ChapterId;
   paraId: ParaId;
+  /** `data-hl-id` of a mark inside the paragraph. A reveal lands on the page showing the mark
+   *  (a long paragraph can start a page earlier). */
+  mark?: string;
 }
 
 // ── Layer 0: source ─────────────────────────────────────────────────────────
@@ -147,7 +154,16 @@ export interface EntityMatcher {
 /** Offsets are UTF-16 code-unit offsets into `RenderedPara.text` (visible, post-lexicon). */
 export type Annotation =
   | { kind: "entity"; paraId: ParaId; start: number; end: number; entityId: string; color: string }
-  | { kind: "highlight"; paraId: ParaId; quote: string; id: string; tone: "quote" | "vocab" }
+  | {
+      kind: "highlight"; paraId: ParaId; quote: string; id: string;
+      /** A named colour is a reader's own highlight; "quote" and "vocab" are quiet marks. */
+      tone: HighlightTone;
+      /** Offset of the quote in the paragraph's text when it was made: picks the right one of
+       *  several identical phrases. */
+      near?: number;
+      /** The reader wrote a note on it. */
+      noted?: boolean;
+    }
   | { kind: "search"; paraId: ParaId; start: number; end: number };
 
 /** Block-level decorations rendered as attributes on the paragraph element. */
@@ -265,6 +281,12 @@ export interface BookAnnotation {
   /** Paragraph text (or the highlighted words) at creation time, for re-anchoring after re-parse. */
   quote: string;
   createdAt: number;
+  /** Highlights only. `text` is the note written on it ("" = none). */
+  color?: HighlightColor;
+  /** Offset of `quote` in the paragraph's visible text when it was made. */
+  startOffset?: number;
+  /** Shared by the rows of one highlight that spans several paragraphs. */
+  groupId?: string;
 }
 
 export interface NewBookAnnotation {
@@ -274,6 +296,17 @@ export interface NewBookAnnotation {
   kind: "comment" | "highlight";
   text?: string;
   quote?: string;
+  color?: HighlightColor;
+  startOffset?: number;
+  groupId?: string;
+  /** Undo of a delete puts the row back with its original time. */
+  createdAt?: number;
+}
+
+/** `text` edits a comment or a highlight's note; `color` applies to highlights only. */
+export interface AnnotationPatch {
+  text?: string;
+  color?: HighlightColor;
 }
 
 /** Rows kept in legacy tables (`quotes`, `bookmarks`) get their ParaRef from `para_anchors`. */

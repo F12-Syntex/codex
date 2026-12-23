@@ -3,7 +3,7 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   Maximize2, Minimize2, PanelLeft, ALargeSmall,
-  Bookmark, BookmarkCheck, AudioLines, Sparkles, Zap, Quote,
+  Bookmark, BookmarkCheck, AudioLines, Sparkles, Zap, Quote, NotebookPen,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { WindowControls } from "@/components/window-controls";
@@ -44,6 +44,8 @@ interface ReaderHeaderProps {
   onAIToggle: () => void;
   onSpeedReaderToggle: () => void;
   onOpenQuotes?: () => void;
+  showNotebook?: boolean;
+  onNotebookToggle?: () => void;
 }
 
 const stop = (e: React.MouseEvent) => e.stopPropagation();
@@ -79,6 +81,8 @@ export function ReaderHeader({
   onAIToggle,
   onSpeedReaderToggle,
   onOpenQuotes,
+  showNotebook = false,
+  onNotebookToggle,
 }: ReaderHeaderProps) {
   const reduceMotion = useReducedMotion();
   const showLeftPill = hasMultipleChapters || !isImageBook;
@@ -184,6 +188,11 @@ export function ReaderHeader({
                   aria-label={speedReaderActive ? "Exit speed reader" : "Speed reader"}
                 >
                   <Zap strokeWidth={1.75} />
+                </ChromeButton>
+              )}
+              {onNotebookToggle && (
+                <ChromeButton onMouseDown={stop} onClick={onNotebookToggle} active={showNotebook} title="Notebook" aria-label="Notebook">
+                  <NotebookPen strokeWidth={1.75} />
                 </ChromeButton>
               )}
               {onOpenQuotes && (

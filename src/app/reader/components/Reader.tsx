@@ -20,6 +20,7 @@ import { AnimatePresence } from "motion/react";
 import { AlertCircle, Loader2, Quote } from "lucide-react";
 import type { Annotation, ParaId, ParaRef, RenderedChapter } from "@shared/pipeline/types";
 import type { EntityIndexItem, WikiEntryType } from "@shared/knowledge/types";
+import type { HighlightColor } from "@shared/notes/types";
 import { resolveAnchor } from "@shared/pipeline/build";
 import { applyLexicon, applyLexiconText } from "@shared/pipeline/lexicon";
 import { buildSpeech } from "@shared/pipeline/speech";
@@ -34,6 +35,10 @@ import { useTTSMetrics } from "../hooks/useTTSMetrics";
 import { useChapterPipeline } from "../hooks/useChapterPipeline";
 import { useReaderAnchors } from "../hooks/useReaderAnchors";
 import { useSimulateBranch } from "../hooks/useSimulateBranch";
+import { highlightAnnotations, useHighlights } from "../hooks/useHighlights";
+import { selectedSegments } from "../lib/highlight-selection";
+import { ReaderNotes } from "./notes/ReaderNotes";
+import { markAt, type MarkTarget } from "./notes/highlight-marks";
 import { ReaderHeader } from "./ReaderHeader";
 import { FOOTER_HEIGHT, ReaderFooter } from "./ReaderFooter";
 import { TOCSidebar } from "./TOCSidebar";
@@ -82,7 +87,7 @@ interface ReaderProps {
   title: string;
   author: string;
   /** Open at this paragraph instead of the saved position (`book:reveal` with no reader open). */
-  initialReveal?: { chapterId: string; paraId: ParaId } | null;
+  initialReveal?: { chapterId: string; paraId: ParaId; mark?: string } | null;
 }
 
 const NO_ANNOTATIONS: Annotation[] = [];
@@ -102,10 +107,12 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   const [showTextSettings, setShowTextSettings] = useState(false);
   const [showAI, setShowAI] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const [showNotebook, setShowNotebook] = useState(false);
+  const [markTarget, setMarkTarget] = useState<MarkTarget | null>(null);
   const [maximized, setMaximized] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [immersiveVisible, setImmersiveVisible] = useState(true);
-  const [reveal, setReveal] = useState<{ chapterIndex: number; paraId: ParaId } | null>(null);
+  const [reveal, setReveal] = useState<{ chapterIndex: number; paraId: ParaId; mark?: string } | null>(null);
 
   // Popovers over the text
   const [entityCard, setEntityCard] = useState<EntityCardState | null>(null);
@@ -149,13 +156,19 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
     }
     return out.length ? out : NO_ANNOTATIONS;
   }, [anchors, pipelineChapterId]);
+  // The reader's own coloured highlights go through the same layer.
+  const highlights = useHighlights(filePath);
+  const pageAnnotations = useMemo(
+    () => highlightAnnotations(quoteAnnotations, highlights.items, pipelineChapterId),
+    [quoteAnnotations, highlights.items, pipelineChapterId],
+  );
 
   const pipeline = useChapterPipeline(filePath, currentChapter, {
     showRewrite: !!prefs && prefs.rewrite !== "off",
     showFormat: !!prefs?.formatting,
     entities: !!prefs?.knowledge,
     withOriginal: readAloudOriginal,
-    annotations: quoteAnnotations,
+    annotations: pageAnnotations,
   });
   const { book, lexicon } = pipeline;
   const chapters = useMemo(() => book?.chapters ?? [], [book]);
@@ -390,13 +403,13 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   }, [tts.actions, branchLockChapter]);
   handleChapterChangeRef.current = handleChapterChange;
 
-  const navigateToRef = useCallback((ref: { chapterId: string; paraId: ParaId }, fallbackChapter?: number, force = false) => {
+  const navigateToRef = useCallback((ref: { chapterId: string; paraId: ParaId; mark?: string }, fallbackChapter?: number, force = false) => {
     const idx = chapters.findIndex((c) => c.id === ref.chapterId);
     const target = idx >= 0 ? idx : fallbackChapter;
     if (target === undefined || target < 0) return;
     if (target !== currentChapter) handleChapterChange(target, { via: "jump", force });
     else navViaRef.current = "jump";
-    setReveal({ chapterIndex: target, paraId: ref.paraId });
+    setReveal({ chapterIndex: target, paraId: ref.paraId, mark: ref.mark });
   }, [chapters, currentChapter, handleChapterChange]);
 
   // `book:reveal` from another window (citation chips in Buddy / Wiki): main focused this window.
@@ -541,6 +554,10 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   const toggleTextSettings = useCallback(() => { setShowTOC(false); setShowTTS(false); setShowAI(false); setShowTextSettings(v => !v); }, []);
   const toggleAI = useCallback(() => { setShowTOC(false); setShowTTS(false); setShowTextSettings(false); setShowAI(v => !v); }, []);
 
+  // The Notebook gives way when another panel opens (`otherPanelOpen` on <ReaderNotes>).
+  const toggleNotebook = useCallback(() => { setShowTOC(false); setShowTTS(false); setShowTextSettings(false); setShowAI(false); setAssistantOpen(false); setShowNotebook(v => !v); }, []);
+  const closeNotebook = useCallback(() => setShowNotebook(false), []);
+
   const handleAssistantOpenChange = useCallback((open: boolean) => {
     setAssistantOpen(open);
     // One panel at a time: the Assistant shares the right slot with AI Tools and Text settings.
@@ -672,6 +689,14 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
       void window.electronAPI?.quotesUpdate(id, { speaker: r.speakerName ?? r.speaker, kind: r.kind, aiEnhanced: true });
     },
   }), [filePath, title, findEntityByName, handleSaveQuote]);
+  const { add: addHighlight } = highlights;
+  const pageActions = useMemo(() => ({
+    ...selectionActions,
+    onHighlight: (s: SelectionPayload, color: HighlightColor) => {
+      addHighlight(s.ref.chapterId, selectedSegments(readerContentRef.current), color)
+        .catch((err) => console.warn("[reader] highlighting failed", err));
+    },
+  }), [selectionActions, addHighlight]);
 
   // ── Entities ──────────────────────────────────────────────────────────────────────
   const refAt = useCallback((paraIndex: number | undefined): ParaRef | null => {
@@ -708,6 +733,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
     setEntityMenu(null);
     setEntityCard(null);
     setDefine(null);
+    setMarkTarget(null);
   }, [currentPage, currentChapter]);
 
   /** The assistant asked to show an entity: a card beside the assistant panel. */
@@ -736,6 +762,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
         }
         if (speedReaderActive) exitSpeedReader();
         else if (sim.active) sim.exit();
+        else if (showNotebook) setShowNotebook(false);
         else if (showAI) setShowAI(false);
         else if (showTextSettings) setShowTextSettings(false);
         else if (showTOC) setShowTOC(false);
@@ -754,7 +781,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [speedReaderActive, exitSpeedReader, showTextSettings, showTOC, showTTS, showAI, sim, isFullscreen, isTTSActive, isImageBook, tts.state.status, tts.actions]);
+  }, [speedReaderActive, exitSpeedReader, showTextSettings, showTOC, showTTS, showAI, showNotebook, sim, isFullscreen, isTTSActive, isImageBook, tts.state.status, tts.actions]);
 
   // Arrow key page navigation
   useEffect(() => {
@@ -815,7 +842,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
 
   if (!isLoaded) return null;
 
-  const anyPanelOpen = (showTOC && totalChapters > 1) || (showTTS && !isImageBook) || showAI || assistantOpen;
+  const anyPanelOpen = (showTOC && totalChapters > 1) || (showTTS && !isImageBook) || showAI || assistantOpen || showNotebook;
 
   const simulateMode = branchHere;
   const branchEntityName = sim.active?.entityName;
@@ -850,6 +877,8 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
           onSpeedReaderToggle={handleSpeedReaderToggle}
           playbackInFooter={!settings.immersiveMode}
           onOpenQuotes={() => window.electronAPI?.openQuotes({ filePath, title })}
+          showNotebook={showNotebook}
+          onNotebookToggle={toggleNotebook}
         />
 
         <AnimatePresence>
@@ -919,8 +948,27 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
       )}
       </AnimatePresence>
 
+      {/* Notebook panel, highlight popover, share card, undo toast */}
+      <ReaderNotes
+        filePath={filePath} title={title} author={author} titles={displayTitles}
+        highlights={highlights} anchorsState={anchorsState} bookmarkState={bookmarkState}
+        open={showNotebook} onClose={closeNotebook}
+        otherPanelOpen={showTOC || showTTS || showTextSettings || showAI || assistantOpen}
+        target={markTarget} onTargetChange={setMarkTarget}
+        onJump={navigateToRef}
+      />
+
       <div className="relative flex flex-1 flex-col overflow-hidden">
-        <div ref={readerContentRef} className="relative flex-1 overflow-hidden">
+        <div
+          ref={readerContentRef}
+          className="relative flex-1 overflow-hidden"
+          onClickCapture={(e) => {
+            const hit = markAt(e);
+            if (!hit) return;
+            e.stopPropagation();
+            setMarkTarget(hit);
+          }}
+        >
           <div className="h-full">
           {isLoading || (!chapter && pipeline.status !== "error") ? (
             <div className="flex h-full items-center justify-center">
@@ -964,6 +1012,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
               onVisibleRangeChange={handleVisibleRange}
               onPageRequest={setCurrentPage}
               revealParaIndex={revealParaIndex}
+              revealMark={reveal?.mark}
               onRevealed={clearReveal}
               ttsStatus={tts.state.status}
               ttsParagraphIndex={ttsParagraphIndex}
@@ -986,7 +1035,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
               commentsByPara={commentsByPara}
               onAddComment={handleAddComment}
               onDeleteComment={handleDeleteComment}
-              selectionActions={selectionActions}
+              selectionActions={pageActions}
               speedReaderActive={speedReaderActive}
               speedReaderParaIndex={srChunkParaIndex}
               speedReaderChunkText={srChunkText}
@@ -1031,7 +1080,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
             onOpenEntity={showEntityFromAssistant}
             onReveal={(ref) => navigateToRef(ref)}
             hidePill={speedReaderActive}
-            yieldSlot={showAI || showTextSettings}
+            yieldSlot={showAI || showTextSettings || showNotebook}
             slotClassName="right-3"
           />
         )}

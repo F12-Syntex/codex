@@ -7,6 +7,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { cn } from "@/lib/utils";
 import type { ThemeClasses } from "../lib/types";
 import type { SelectionActions, SelectionPayload } from "@/lib/assistant/selection";
+import { HighlightActions } from "./notes/HighlightActions";
 
 interface SelectionToolbarProps {
   theme: ThemeClasses;
@@ -24,6 +25,8 @@ interface ToolbarState {
   x: number;
   y: number;
   paraIndex: number;
+  /** No room above (the page is clipped at its top edge): the pill hangs below the selection. */
+  below: boolean;
   /** Container width when the selection was made (for clamping). */
   containerWidth: number;
   /** Null for text that isn't a book paragraph (e.g. a "what if" continuation). */
@@ -40,6 +43,8 @@ export function sentenceAround(text: string, start: number, end: number): string
 }
 
 const wordCount = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
+/** Height the pill needs above a selection (40px + gap). */
+const PILL_ROOM = 48;
 /** Looks like a name: 1–4 words, each capitalised (no sentence punctuation). */
 const looksLikeName = (s: string) =>
   wordCount(s) <= 4 && !/[.!?,;:"“”]/.test(s) && s.trim().split(/\s+/).every((w) => /^\p{Lu}/u.test(w));
@@ -109,7 +114,10 @@ export function SelectionToolbar({ containerRef, filePath, chapterId, chapterInd
         setState({
           text,
           x: rect.left + rect.width / 2 - containerRect.left,
-          y: rect.top - containerRect.top - 8,
+          y: rect.top - containerRect.top < PILL_ROOM
+            ? Math.min(rect.bottom - containerRect.top + 8, containerRect.height - PILL_ROOM)
+            : rect.top - containerRect.top - 8,
+          below: rect.top - containerRect.top < PILL_ROOM,
           paraIndex,
           containerWidth: container.clientWidth,
           payload,
@@ -195,7 +203,7 @@ export function SelectionToolbar({ containerRef, filePath, chapterId, chapterInd
         position: "absolute",
         left: `${clampedX}px`,
         top: `${state.y}px`,
-        transform: "translate(-50%, -100%)",
+        transform: state.below ? "translateX(-50%)" : "translate(-50%, -100%)",
         zIndex: 50,
       }}
     >
@@ -212,6 +220,7 @@ export function SelectionToolbar({ containerRef, filePath, chapterId, chapterInd
           // Keep the text selection alive while pressing a button (21st "Selection Bubble Menu" pattern)
           onMouseDown={(e) => e.preventDefault()}
         >
+          {p && actions.onHighlight && <HighlightActions onHighlight={(color) => { actions.onHighlight?.(p, color); done(); }} />}
           <ToolbarButton label="Copy" hint="Copy selection" onClick={handleCopy} active={copied}>
             <AnimatePresence mode="popLayout" initial={false}>
               <motion.span

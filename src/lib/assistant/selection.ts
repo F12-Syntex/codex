@@ -6,6 +6,7 @@
 
 import type { ParaRef } from "@shared/pipeline/types";
 import type { QuoteClassifyResult } from "@shared/assistant/types";
+import type { HighlightColor } from "@shared/notes/types";
 import { openAssistant } from "./open";
 import { selection as selectionTasks, vocab } from "./bridge";
 
@@ -28,6 +29,8 @@ export interface SelectionActions {
   onWhoIs?: (s: SelectionPayload) => void;
   onSaveQuote?: (s: SelectionPayload) => void;
   onSaveWord?: (s: SelectionPayload) => void;
+  /** Highlight the live selection (it may run over several paragraphs) in a colour. */
+  onHighlight?: (s: SelectionPayload, color: HighlightColor) => void;
 }
 
 export interface SelectionActionHost {

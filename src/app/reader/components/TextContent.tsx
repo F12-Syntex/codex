@@ -12,6 +12,7 @@ import { AI_FORMATTING_STYLES } from "@/lib/ai-formatting-css";
 import { CommentInput } from "./CommentInput";
 import type { ThemeClasses, ReadingTheme, TTSStatus, TTSHighlightMode } from "../lib/types";
 import { SelectionToolbar } from "./SelectionToolbar";
+import { flashPassage } from "../lib/highlight-selection";
 
 /** A margin note on a paragraph: AI (artifact, read-only) or the user's (annotation). */
 export interface ReaderComment {
@@ -50,6 +51,8 @@ interface TextContentProps {
   onPageRequest?: (page: number) => void;
   /** Turn to the page showing this paragraph index, then call `onRevealed`. */
   revealParaIndex?: number | null;
+  /** Mark (`data-hl-id`) inside that paragraph to land on, when it starts on a later page. */
+  revealMark?: string;
   onRevealed?: () => void;
   ttsStatus?: TTSStatus;
   /** Paragraph index being read aloud (-1 = none). */
@@ -183,6 +186,7 @@ export function TextContent({
   onVisibleRangeChange,
   onPageRequest,
   revealParaIndex = null,
+  revealMark,
   onRevealed,
   ttsStatus,
   ttsParagraphIndex = -1,
@@ -373,12 +377,15 @@ export function TextContent({
     const slider = sliderRef.current;
     const el = slider?.querySelector<HTMLElement>(`[data-para-idx="${revealParaIndex}"]`);
     if (!el) return;
-    const page = Math.floor(el.offsetLeft / stride);
+    const mark = revealMark ? el.querySelector(`[data-hl-id="${CSS.escape(revealMark)}"]`) : null;
+    const markLeft = mark?.getClientRects()[0]?.left;
+    const page = Math.floor((markLeft !== undefined ? Math.max(0, markLeft - slider!.getBoundingClientRect().left) : el.offsetLeft) / stride);
     if (page >= 0 && page < totalPages) {
       onPageRequest?.(page);
       onRevealed?.();
+      flashPassage(mark ?? el);
     }
-  }, [revealParaIndex, stride, totalPages, onPageRequest, onRevealed]);
+  }, [revealParaIndex, revealMark, stride, totalPages, onPageRequest, onRevealed]);
 
   // Reset single-col detection on chapter change
   useEffect(() => {

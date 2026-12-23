@@ -46,4 +46,18 @@ export const bookMigrations: Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_para_anchors_file ON para_anchors (file_path);
     `,
   },
+  {
+    version: 3,
+    name: "annotations: highlight colour, offset, group and position",
+    // Added columns only: existing rows keep every value (NULL = unknown).
+    up: `
+      ALTER TABLE annotations ADD COLUMN color TEXT;            -- highlights: yellow | green | blue | pink | purple
+      ALTER TABLE annotations ADD COLUMN start_offset INTEGER;  -- where quote starts in the paragraph's text
+      ALTER TABLE annotations ADD COLUMN group_id TEXT;         -- one highlight across several paragraphs
+      ALTER TABLE annotations ADD COLUMN chapter_index INTEGER; -- position when made, so lists and exports
+      ALTER TABLE annotations ADD COLUMN para_index INTEGER;    --   can order rows without parsing the book
+      ALTER TABLE annotations ADD COLUMN chapter_title TEXT;
+      ALTER TABLE annotations ADD COLUMN updated_at INTEGER;
+    `,
+  },
 ];

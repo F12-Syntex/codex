@@ -81,5 +81,13 @@ export function useBookmarks({
     void deleteAnchor("bookmark", String(id));
   }, [deleteAnchor]);
 
-  return { bookmarks, currentBookmark, toggleBookmark, removeBookmark, anchorOf };
+  /** Undo of `removeBookmark`: same place, new row id. */
+  const restoreBookmark = useCallback(async (b: ReaderBookmark, anchor?: BookAnchor) => {
+    const bm = await window.electronAPI?.addBookmark(filePath, b.chapterIndex, b.paragraphIndex, b.label).catch(() => null);
+    if (!bm) return;
+    setBookmarks((prev) => [...prev, bm].sort(byPosition));
+    if (anchor) void setAnchor({ ...anchor, refId: String(bm.id) });
+  }, [filePath, setAnchor]);
+
+  return { bookmarks, currentBookmark, toggleBookmark, removeBookmark, restoreBookmark, anchorOf };
 }

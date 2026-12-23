@@ -24,7 +24,7 @@ import type {
   ReadingPosition, RecapStatus, SearchHit, WikiEdit, WikiSnapshot,
 } from "./knowledge/types";
 import type {
-  AnchorKind, BookAnchor, BookAnnotation, BookContentV2, ChapterId, Lexicon, LexiconEntry, NewBookAnnotation, ParaId, ParaRef,
+  AnchorKind, AnnotationPatch, BookAnchor, BookAnnotation, BookContentV2, ChapterId, Lexicon, LexiconEntry, NewBookAnnotation, ParaId, ParaRef,
 } from "./pipeline/types";
 import type {
   AssistantMessage, AssistantMode, AssistantSeed, AssistantThread, CreateBranchRequest, NewVocabItem, SimBranch, SimSegment,
@@ -33,6 +33,7 @@ import type {
 
 export type { CancelSelector } from "./ai/types";
 import type { LibraryRpcMap } from "./library/types";
+import type { NoteItem, NotesExportRequest, SaveResult } from "./notes/types";
 
 /** `library:*` (smart tagging + series, WS-E Phase 2d) is declared in `./library/types.ts`. */
 export interface RpcMap extends LibraryRpcMap {
@@ -88,6 +89,15 @@ export interface RpcMap extends LibraryRpcMap {
   "book:annotations:list": (filePath: string) => BookAnnotation[];
   "book:annotations:add": (a: NewBookAnnotation) => BookAnnotation;
   "book:annotations:delete": (id: number) => void;
+  /** Additive: recolour a highlight or edit its note (or a comment's text). Returns the new rows. */
+  "book:annotations:update": (ids: number[], patch: AnnotationPatch) => BookAnnotation[];
+  /** Additive: every highlight, note, quote and bookmark in reading order; one book or all. */
+  "book:notes:list": (filePath?: string) => NoteItem[];
+  /** Additive: write notes to a file the user picks in the save dialog (never a renderer path). */
+  "book:notes:export": (req: NotesExportRequest) => SaveResult;
+  /** Additive: save a share card (PNG bytes) through the save dialog, or copy it. */
+  "book:card:save": (png: Uint8Array, suggestedName: string) => SaveResult;
+  "book:card:copy": (png: Uint8Array) => void;
   /** Additive (Phase 2c): ParaRefs of rows kept in legacy tables (quotes, bookmarks). */
   "book:anchors:list": (filePath: string) => BookAnchor[];
   "book:anchors:set": (a: BookAnchor) => void;

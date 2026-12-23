@@ -4,6 +4,8 @@
  *   book:content           → BookContentV2 (main-side cache; format resolved here)
  *   book:readMarks:get/set → ParaId-anchored read marks (read_marks table)
  *   book:annotations:*     → user comments/highlights anchored by ParaRef (annotations table)
+ *   book:notes:*           → highlights, notes, quotes, bookmarks as one list; export (`notes.ts`)
+ *   book:card:*            → save / copy a share card PNG
  *   book:anchors:*         → ParaRefs of rows kept in legacy tables (quotes, bookmarks)
  *   lexicon:get/set        → word replacements; `set` broadcasts {type:"lexicon", version}
  *   book:reveal            → focus the book's reader and send it {type:"reveal", ref} (or open a
@@ -19,7 +21,8 @@ import { provideKnowledgeBooks } from "../knowledge/ipc";
 import { configureBookContentCache, type ContentCacheDeps } from "./content-cache";
 import { LexiconStore, settingsKV } from "./lexicon-store";
 import { getReadMarks, setReadMark } from "./read-marks";
-import { addAnnotation, deleteAnchor, deleteAnnotation, listAnchors, listAnnotations, setAnchor } from "./anchors";
+import { addAnnotation, deleteAnchor, deleteAnnotation, listAnchors, listAnnotations, setAnchor, updateAnnotations } from "./anchors";
+import { collectNotes, copyCard, exportNotes, positionOf, saveCard } from "./notes";
 import { configureLegacyMigration, ensureBookMigrated } from "./legacy-migrate";
 import { revealInReader } from "./windows";
 import { peekAIRuntime } from "../ai/runtime";
@@ -75,7 +78,12 @@ export function registerBook(ctx: AreaContext, opts?: { parse?: ContentCacheDeps
     await ensureBookMigrated(filePath);
     return listAnnotations(ctx.db, filePath);
   });
-  ctx.handle("book:annotations:add", (_meta, a) => addAnnotation(ctx.db, a));
+  ctx.handle("book:annotations:add", async (_meta, a) => {
+    // Cached while the book is open; a row without a position is placed later (`collectNotes`).
+    const content = typeof a?.filePath === "string" && a.filePath ? await cache.getBook(a.filePath).catch(() => null) : null;
+    return addAnnotation(ctx.db, a, Date.now(), content ? positionOf(content, a) : null);
+  });
+  ctx.handle("book:annotations:update", (_meta, ids, patch) => updateAnnotations(ctx.db, ids, patch));
   ctx.handle("book:annotations:delete", (_meta, id) => deleteAnnotation(ctx.db, id));
   ctx.handle("book:anchors:list", async (_meta, filePath) => {
     if (typeof filePath !== "string" || !filePath) throw new Error("book:anchors:list: filePath required");
@@ -85,11 +93,21 @@ export function registerBook(ctx: AreaContext, opts?: { parse?: ContentCacheDeps
   ctx.handle("book:anchors:set", (_meta, a) => setAnchor(ctx.db, a));
   ctx.handle("book:anchors:delete", (_meta, kind, refId) => deleteAnchor(ctx.db, kind, refId));
 
+  const notes = { db: ctx.db, getBook: (filePath: string) => cache.getBook(filePath) };
+  ctx.handle("book:notes:list", async (_meta, filePath) => {
+    if (filePath !== undefined && (typeof filePath !== "string" || !filePath)) throw new Error("book:notes:list: filePath must be a string");
+    if (filePath !== undefined) await ensureBookMigrated(filePath);
+    return collectNotes(notes, filePath);
+  });
+  ctx.handle("book:notes:export", (meta, req) => exportNotes(notes, meta.senderId, req));
+  ctx.handle("book:card:save", (meta, png, name) => saveCard(meta.senderId, png, name));
+  ctx.handle("book:card:copy", (_meta, png) => copyCard(png));
+
   ctx.handle("book:reveal", (_meta, filePath, ref) => {
     if (typeof filePath !== "string" || !filePath) throw new Error("book:reveal: filePath required");
-    const r = (ref ?? {}) as { chapterId?: unknown; paraId?: unknown };
+    const r = (ref ?? {}) as { chapterId?: unknown; paraId?: unknown; mark?: unknown };
     if (typeof r.chapterId !== "string" || typeof r.paraId !== "string") throw new Error("book:reveal: ref.chapterId and ref.paraId required");
-    revealInReader(filePath, { filePath, chapterId: r.chapterId, paraId: r.paraId });
+    revealInReader(filePath, { filePath, chapterId: r.chapterId, paraId: r.paraId, ...(typeof r.mark === "string" && r.mark ? { mark: r.mark } : {}) });
   });
 
   ctx.handle("lexicon:get", () => lexicon.get());

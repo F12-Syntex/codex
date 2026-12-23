@@ -17,6 +17,7 @@ import { decorate, entityWrapper, highlightWrapper, searchWrapper, type DecorRan
 import { walkText } from "./html";
 import { buildSpeech } from "./speech";
 import { hashOf } from "../ai/hash";
+import { isHighlightColor } from "../notes/types";
 
 const PRIORITY = { highlight: 0, entity: 1, search: 2 } as const;
 
@@ -106,7 +107,15 @@ export const buildChapter: BuildChapterFn = (src, opts) => {
       }
     }
     for (const { a, direct } of annByPara.get(i) ?? []) {
-      if (a.kind === "highlight") {
+      if (a.kind === "highlight" && isHighlightColor(a.tone)) {
+        // The reader's own colour. It must never land on words they didn't pick: only look in the
+        // paragraph it was made on (or the one that paragraph was merged into). If a rewrite
+        // replaced the words, mark that paragraph as a whole, drawn as an outline.
+        if (!lp.covers.includes(a.paraId)) continue;
+        const loc = locateQuote(map.text, a.quote, direct ? a.near : undefined) ?? locateQuoteFuzzy(map.text, a.quote);
+        const range = loc ?? { start: 0, end: map.text.length };
+        ranges.push({ ...range, priority: PRIORITY.highlight, ...highlightWrapper(a.id, a.tone, { noted: a.noted, approx: !loc }) });
+      } else if (a.kind === "highlight") {
         // A quote saved from another variant (e.g. Concise) may not occur verbatim: fall back to
         // the best word-overlap span of its host paragraph (QA-P2-2).
         const loc = locateQuote(map.text, a.quote) ?? locateQuoteFuzzy(map.text, a.quote);

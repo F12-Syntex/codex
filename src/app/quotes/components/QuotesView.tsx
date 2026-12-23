@@ -14,6 +14,14 @@ import { VocabularyDeck } from "@/components/assistant";
 import { vocab } from "@/lib/assistant/bridge";
 import { hasRpc } from "@/lib/ai/rpc";
 import { classifySavedQuote } from "@/lib/quotes/classify";
+import { book } from "@/lib/book/bridge";
+import { NotesExportMenu } from "@/components/notes/NotesExportMenu";
+import { NoticeToast, useNotice } from "@/components/notes/NoticeToast";
+import { ShareCardModal } from "@/components/notes/ShareCardModal";
+import type { CardContent } from "@/lib/notes/share-card";
+import type { NoteItem } from "@shared/notes/types";
+import { CardActions, HighlightCard } from "./HighlightCard";
+import { usePassages } from "./usePassages";
 
 interface SavedQuote {
   id: number;
@@ -54,7 +62,16 @@ interface QuotesViewProps {
   bookTitle?: string;
 }
 
-export function QuotesView({ filePath, bookTitle }: QuotesViewProps) {
+type GalleryEntry = { key: string; at: number; quote: SavedQuote; highlight?: undefined } | { key: string; at: number; highlight: NoteItem; quote?: undefined };
+
+export function QuotesView({ filePath: openedPath, bookTitle: openedTitle }: QuotesViewProps) {
+  // Opened for one book, the window can widen to the whole library (and export it).
+  const [everything, setEverything] = useState(false);
+  const filePath = everything ? undefined : openedPath;
+  const bookTitle = everything ? undefined : openedTitle;
+  const passages = usePassages(filePath);
+  const [card, setCard] = useState<CardContent | null>(null);
+  const { notice, show, hide } = useNotice();
   const [quotes, setQuotes] = useState<SavedQuote[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -92,9 +109,9 @@ export function QuotesView({ filePath, bookTitle }: QuotesViewProps) {
   useEffect(() => { load(); }, [load]);
 
   const uniqueBooks = useMemo(() => {
-    const books = new Set(quotes.map((q) => q.bookTitle).filter(Boolean));
+    const books = new Set([...quotes, ...passages.highlights].map((q) => q.bookTitle).filter(Boolean));
     return Array.from(books).sort();
-  }, [quotes]);
+  }, [quotes, passages.highlights]);
 
   const filtered = useMemo(() => {
     return quotes.filter((q) => {
@@ -112,13 +129,61 @@ export function QuotesView({ filePath, bookTitle }: QuotesViewProps) {
     });
   }, [quotes, filterKind, filterBook, search]);
 
+  const shownHighlights = useMemo(() => {
+    if (filterKind !== "all" && filterKind !== "highlight") return [];
+    const inBook = filterBook === "all" ? passages.highlights : passages.highlights.filter((h) => h.bookTitle === filterBook);
+    const s = search.trim().toLowerCase();
+    return s ? inBook.filter((h) => [h.text, h.note, h.chapterTitle, h.bookTitle].some((t) => t.toLowerCase().includes(s))) : inBook;
+  }, [passages.highlights, filterKind, filterBook, search]);
+  const { quoteById } = passages;
+  const gallery = useMemo<GalleryEntry[]>(() => [
+    ...filtered.map((q) => ({ key: `quote:${q.id}`, at: quoteById.get(q.id)?.createdAt || new Date(q.createdAt).getTime(), quote: q })),
+    ...shownHighlights.map((h) => ({ key: h.key, at: h.createdAt, highlight: h })),
+  ].sort((a, b) => b.at - a.at), [filtered, shownHighlights, quoteById]);
+  const total = quotes.length + passages.highlights.length;
+
+  const openPassage = async (key: string, fp: string, item: NoteItem | undefined) => {
+    if (!(await passages.open(key, fp, item))) show({ text: "This book or passage can’t be found any more" });
+  };
+  const share = (c: { text: string; bookTitle: string }, item: NoteItem | undefined) =>
+    setCard({ text: c.text, bookTitle: c.bookTitle, author: item?.author ?? "", ...(item?.color ? { color: item.color } : {}) });
+
+  const deleteHighlight = async (h: NoteItem) => {
+    try {
+      const rows = (await book.annotations(h.filePath)).filter((a) => h.ids.includes(a.id));
+      await Promise.all(h.ids.map((id) => book.deleteAnnotation(id)));
+      passages.refresh();
+      show({
+        text: "Highlight removed",
+        undo: () => void Promise.all(rows.map((a) => book.addAnnotation(a))).then(passages.refresh),
+      });
+    } catch {
+      show({ text: "Couldn’t remove the highlight" });
+    }
+  };
+
   const handleDelete = async (id: number) => {
     const api = window.electronAPI;
     if (!api) return;
     setDeletingId(id);
+    const row = quotes.find((q) => q.id === id);
+    const ref = quoteById.get(id)?.ref;
     await api.quotesDelete(id);
+    // Its mark in the book goes with it.
+    await book.deleteAnchor("quote", String(id)).catch(() => undefined);
     setQuotes((prev) => prev.filter((q) => q.id !== id));
     setDeletingId(null);
+    if (!row) return;
+    show({
+      text: "Quote deleted",
+      undo: () => void (async () => {
+        const back = await api.quotesAdd(row.filePath, row.chapterIndex, row.paragraphIndex, row.text, row.chapterTitle, row.bookTitle);
+        await api.quotesUpdate(back.id, { speaker: row.speaker, kind: row.kind, note: row.note, aiEnhanced: row.aiEnhanced });
+        if (ref) await book.setAnchor({ kind: "quote", refId: String(back.id), filePath: row.filePath, chapterId: ref.chapterId, paraId: ref.paraId, quote: row.text });
+        setQuotes((prev) => [{ ...row, id: back.id }, ...prev]);
+        passages.refresh();
+      })().catch(() => show({ text: "Couldn’t bring the quote back" })),
+    });
   };
 
   /** Speaker + kind through the `quote.classify` task (cached, spoiler-gated speaker list). */
@@ -167,6 +232,7 @@ export function QuotesView({ filePath, bookTitle }: QuotesViewProps) {
   const kindOptions = useMemo(() => [
     { value: "all", label: "All" },
     ...ALL_KINDS.map((k) => ({ value: k, label: KIND_LABELS[k].short, title: KIND_LABELS[k].label })),
+    { value: "highlight", label: "Highlights" },
   ], []);
 
   return (
@@ -181,7 +247,7 @@ export function QuotesView({ filePath, bookTitle }: QuotesViewProps) {
       />
 
       <div className="min-h-0 flex-1 overflow-y-auto" style={{ zoom: zoom / 100 }}>
-        {!loading && quotes.length === 0 ? (
+        {!loading && total === 0 ? (
           <EmptyQuotes title={title} action={wordsButton || undefined} />
         ) : (
           <>
@@ -191,13 +257,25 @@ export function QuotesView({ filePath, bookTitle }: QuotesViewProps) {
               <p className="mt-2 text-sm text-label-secondary">
                 {loading ? "Gathering your quotes…" : (
                   <>
-                    <NumberTicker value={quotes.length} className="tabular-nums text-label" /> saved {quotes.length === 1 ? "passage" : "passages"}
-                    {filtered.length !== quotes.length && (
-                      <span> · {filtered.length} shown</span>
+                    <NumberTicker value={total} className="tabular-nums text-label" /> saved {total === 1 ? "passage" : "passages"}
+                    {gallery.length !== total && (
+                      <span> · {gallery.length} shown</span>
                     )}
                   </>
                 )}
               </p>
+              <div className="mt-4 flex items-center justify-center gap-2">
+                {openedPath && (
+                  <SegmentedControl
+                    size="sm"
+                    value={everything ? "all" : "book"}
+                    onValueChange={(v) => { setEverything(v === "all"); setFilterBook("all"); }}
+                    options={[{ value: "book", label: "This book" }, { value: "all", label: "All books" }]}
+                    aria-label="Books shown"
+                  />
+                )}
+                <NotesExportMenu filePath={openedPath} onMessage={(text) => show({ text })} />
+              </div>
             </header>
 
             {/* Floating toolbar */}
@@ -247,7 +325,7 @@ export function QuotesView({ filePath, bookTitle }: QuotesViewProps) {
                     </div>
                   ))}
                 </div>
-              ) : filtered.length === 0 ? (
+              ) : gallery.length === 0 ? (
                 <EmptyState
                   icon={<QuoteIcon />}
                   title="Nothing matches"
@@ -255,12 +333,26 @@ export function QuotesView({ filePath, bookTitle }: QuotesViewProps) {
                 />
               ) : (
                 <MasonryGrid
-                  items={filtered}
-                  getKey={(q) => q.id}
+                  items={gallery}
+                  getKey={(e) => e.key}
                   className="columns-1 md:columns-2 xl:columns-3"
-                  renderItem={(quote) => (
+                  renderItem={({ key, quote, highlight }) => highlight ? (
+                    <HighlightCard
+                      item={highlight}
+                      showBook={!filePath}
+                      onOpen={() => void openPassage(key, highlight.filePath, highlight)}
+                      onShare={() => share(highlight, highlight)}
+                      onDelete={() => void deleteHighlight(highlight)}
+                    />
+                  ) : (
                     <QuoteCard
                       quote={quote}
+                      actions={(
+                        <CardActions
+                          onOpen={() => void openPassage(key, quote.filePath, quoteById.get(quote.id))}
+                          onShare={() => share(quote, quoteById.get(quote.id))}
+                        />
+                      )}
                       showBook={!filePath}
                       onDelete={handleDelete}
                       deleting={deletingId === quote.id}
@@ -275,6 +367,8 @@ export function QuotesView({ filePath, bookTitle }: QuotesViewProps) {
         )}
       </div>
       {deck}
+      <ShareCardModal content={card} onClose={() => setCard(null)} />
+      <NoticeToast notice={notice} onHide={hide} className="bottom-6" />
     </WindowShell>
   );
 }
@@ -338,6 +432,7 @@ function QuoteCard({
   deleting,
   onClassify,
   classifying,
+  actions,
 }: {
   quote: SavedQuote;
   showBook: boolean;
@@ -346,6 +441,8 @@ function QuoteCard({
   /** Identify speaker and kind with AI (offered until the quote has been classified). */
   onClassify?: (q: SavedQuote) => void;
   classifying?: boolean;
+  /** Open in book · Share card. */
+  actions?: React.ReactNode;
 }) {
   const kindMeta = KIND_LABELS[quote.kind] ?? KIND_LABELS.quote;
   const hasSpeaker = quote.speaker && quote.speaker !== "unknown" && quote.speaker !== "narrator";
@@ -408,6 +505,7 @@ function QuoteCard({
             </span>
           </span>
         </figcaption>
+        {actions}
       </figure>
 
       {/* Delete */}
