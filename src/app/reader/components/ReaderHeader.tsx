@@ -107,7 +107,7 @@ export function ReaderHeader({
   return (
     <div className="app-drag-region relative flex h-13 min-w-0 items-center gap-2 pl-3" data-reader-header>
       {/* ── Left: navigation pill ─────────────────────────── */}
-      <div className="flex min-w-0 flex-1 basis-0 items-center">
+      <div className="flex min-w-fit flex-1 basis-0 items-center">
         {showLeftPill && (
           <div className="app-no-drag glass-thin flex h-10 items-center gap-0.5 rounded-full p-1">
             {hasMultipleChapters && (
