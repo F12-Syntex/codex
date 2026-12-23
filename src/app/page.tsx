@@ -325,7 +325,7 @@ export default function Home() {
   }, [activeSection]);
 
   useEffect(() => {
-    const parsed = SHORTCUT_REGISTRY.map((s) => ({
+    const parsed = SHORTCUT_REGISTRY.filter((s) => s.scope !== "reader").map((s) => ({
       ...s,
       parsed: parseKeys(s.keys),
     }));

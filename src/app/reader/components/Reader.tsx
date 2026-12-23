@@ -24,7 +24,7 @@ import type { HighlightColor } from "@shared/notes/types";
 import { resolveAnchor } from "@shared/pipeline/build";
 import { applyLexicon, applyLexiconText } from "@shared/pipeline/lexicon";
 import { buildSpeech } from "@shared/pipeline/speech";
-import { getThemeClasses } from "../lib/theme";
+import { getThemeClasses, isLightPaper } from "../lib/theme";
 import type { CustomFont } from "../lib/types";
 import { useReaderSettings } from "../hooks/useReaderSettings";
 import { useAppAppearance } from "@/lib/use-app-theme";
@@ -39,13 +39,18 @@ import { highlightAnnotations, useHighlights } from "../hooks/useHighlights";
 import { selectedSegments } from "../lib/highlight-selection";
 import { ReaderNotes } from "./notes/ReaderNotes";
 import { markAt, type MarkTarget } from "./notes/highlight-marks";
+import { useReadingPosition } from "../hooks/useReadingPosition";
+import { useReadingPace } from "../hooks/useReadingPace";
+import { useAutoPageTurn } from "../hooks/useAutoPageTurn";
+import { useReaderShortcuts } from "../hooks/useReaderShortcuts";
+import { AutoTurnControl } from "./AutoTurnControl";
 import { ReaderHeader } from "./ReaderHeader";
 import { FOOTER_HEIGHT, ReaderFooter } from "./ReaderFooter";
 import { TOCSidebar } from "./TOCSidebar";
 import { TTSPanel } from "./TTSPanel";
 import { TextSettingsPanel } from "./TextSettingsPanel";
 import { BookTableOfContents, isTOCChapter } from "./BookTableOfContents";
-import { TextContent, type ReaderComment } from "./TextContent";
+import { TextContent, type ReaderComment, type Typography } from "./TextContent";
 import { SpeedReaderView } from "./SpeedReaderView";
 import { EntityCard } from "./EntityCard";
 import { EntityContextMenu } from "./EntityContextMenu";
@@ -265,7 +270,11 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   const ttsMetrics = useTTSMetrics();
   const handleChapterChangeRef = useRef<(index: number, opts?: { lastPage?: boolean; via?: "page" | "jump" }) => void>(() => {});
 
+  /** Looking up a passage doesn't move the saved place; reading on from it does. */
+  const savingRef = useRef({ hold: () => {}, resume: () => {} });
+
   const reportPosition = useCallback((pos: { chapterIndex: number; paraId?: ParaId; atChapterEnd: boolean; via: "page" | "tts" | "speed" | "jump" }) => {
+    if (pos.via === "tts" || pos.via === "speed") savingRef.current.resume();
     if (!filePath || !hasRpc()) return;
     knowledge.reportPosition(filePath, pos).catch(() => undefined);
   }, [filePath]);
@@ -388,7 +397,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   const pendingLastPageRef = useRef(false);
   /** How the reader got to the current position: TOC/bookmark/citation jumps don't move the frontier. */
   const navViaRef = useRef<"page" | "jump">("page");
-  const maxPageRef = useRef<{ chapter: number; page: number }>({ chapter: -1, page: 0 });
+  const maxPageRef = useRef<{ chapter: number; page: number; total: number }>({ chapter: -1, page: 0, total: 0 });
 
   const handleChapterChange = useCallback((index: number, opts: { lastPage?: boolean; via?: "page" | "jump"; force?: boolean } = {}) => {
     // While a "what if" branch is shown, the story can't continue past the branch chapter.
@@ -407,6 +416,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
     const idx = chapters.findIndex((c) => c.id === ref.chapterId);
     const target = idx >= 0 ? idx : fallbackChapter;
     if (target === undefined || target < 0) return;
+    savingRef.current.hold();
     if (target !== currentChapter) handleChapterChange(target, { via: "jump", force });
     else navViaRef.current = "jump";
     setReveal({ chapterIndex: target, paraId: ref.paraId, mark: ref.mark });
@@ -422,46 +432,34 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
     : null;
   const clearReveal = useCallback(() => setReveal(null), []);
 
-  // Restore saved reading position after the book loads (a restore is not "reading").
-  const progressKey = `readProgress:${filePath}`;
-  const restoredRef = useRef(false);
-  useEffect(() => {
-    if (!book || !filePath || restoredRef.current) return;
-    restoredRef.current = true;
-    if (initialReveal) {
-      // Opened by `book:reveal`: land on the cited paragraph, not the saved position.
-      navigateToRef(initialReveal);
-      return;
-    }
-    window.electronAPI?.getSetting(progressKey).then((raw) => {
-      if (!raw) return;
-      try {
-        const { chapter: ch, page } = JSON.parse(raw);
-        navViaRef.current = "jump";
-        setCurrentChapter(Math.max(0, Math.min(ch ?? 0, book.chapters.length - 1)));
-        if (page && page > 0) {
-          pendingLastPageRef.current = false;
-          setCurrentPage(page);
-        }
-      } catch { /* ignore corrupt data */ }
-    });
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [book, filePath]);
+  // Reading position: restored once per book (a restore is not "reading"), saved as you turn pages,
+  // and kept on the same words when the text is laid out anew.
+  const { control: position, pageInfo, restored, holdSaving, resumeSaving } = useReadingPosition({
+    filePath, book, chapter, chapterId, currentChapter, currentPage,
+    // Opened by `book:reveal`: land on the cited paragraph, not the saved position.
+    skipRestore: !!initialReveal,
+    onSkipRestore: () => { if (initialReveal) navigateToRef(initialReveal); },
+    onRestore: (index, page) => {
+      navViaRef.current = "jump";
+      pendingLastPageRef.current = false;
+      setCurrentChapter(index);
+      setCurrentPage(page);
+    },
+    onReflow: setCurrentPage,
+  });
 
-  // Save reading position on chapter/page change
-  const saveProgressRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useLayoutEffect(() => { savingRef.current = { hold: holdSaving, resume: resumeSaving }; }, [holdSaving, resumeSaving]);
   useEffect(() => {
-    if (!filePath || !book) return;
-    if (saveProgressRef.current) clearTimeout(saveProgressRef.current);
-    saveProgressRef.current = setTimeout(() => {
-      window.electronAPI?.setSetting(
-        progressKey,
-        JSON.stringify({ chapter: currentChapter, page: currentPage, totalChapters }),
-      );
-    }, 500);
-    return () => { if (saveProgressRef.current) clearTimeout(saveProgressRef.current); };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentChapter, currentPage, filePath, book]);
+    if (isTTSActive || speedReaderActive) resumeSaving();
+  }, [isTTSActive, speedReaderActive, resumeSaving]);
+
+  // Words on the page, and time left at the reader's own pace.
+  const attentionElsewhere = showTOC || showTTS || showTextSettings || showAI || assistantOpen || showNotebook || showBranchList
+    || !!entityCard || !!entityMenu || !!define || !!markTarget;
+  const { pageWords, timeLeft, recordTurn } = useReadingPace({
+    book, chapter, currentChapter, pageInfo,
+    distracted: attentionElsewhere || isTTSActive || speedReaderActive || !!sim.active,
+  });
 
   // Record page view for reading activity tracking
   const recordPageRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -478,10 +476,11 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   // Spoiler safety: report the position as you read (reading_state → frontier). A chapter is
   // finished on its last page, or when 90% of a long chapter's pages were viewed.
   useEffect(() => {
-    if (!chapter || !chapterId || speedReaderActive) return;
+    if (!chapter || !chapterId || speedReaderActive || !restored) return;
     const t = setTimeout(() => {
       const mp = maxPageRef.current;
-      if (mp.chapter !== currentChapter) maxPageRef.current = { chapter: currentChapter, page: currentPage };
+      // Page numbers only compare within one layout: a new font size starts over from here.
+      if (mp.chapter !== currentChapter || mp.total !== totalPages) maxPageRef.current = { chapter: currentChapter, page: currentPage, total: totalPages };
       else if (currentPage > mp.page) mp.page = currentPage;
       const seen = maxPageRef.current.page + 1;
       // Only trust the page count once this chapter was measured: `totalPages` resets to 1 on a
@@ -494,7 +493,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
       reportPosition({ chapterIndex: currentChapter, paraId: last?.id, atChapterEnd, via: navViaRef.current });
     }, 600);
     return () => clearTimeout(t);
-  }, [chapter, chapterId, currentChapter, currentPage, totalPages, measuredChapter, rawChapterTitle, visibleRange, speedReaderActive, reportPosition]);
+  }, [chapter, chapterId, currentChapter, currentPage, totalPages, measuredChapter, rawChapterTitle, visibleRange, speedReaderActive, restored, reportPosition]);
 
   useEffect(() => window.electronAPI?.onMaximized(setMaximized), []);
 
@@ -526,28 +525,83 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
     }
   }, []);
 
-  const goNextPage = useCallback(() => {
+  const advancePage = useCallback(() => {
+    resumeSaving();
     if (currentPage < totalPages - 1) {
       navViaRef.current = "page";
       setCurrentPage(currentPage + 1);
     } else if (branchLockChapter === null || currentChapter < branchLockChapter) {
       if (currentChapter < totalChapters - 1) handleChapterChange(currentChapter + 1);
     }
-  }, [currentPage, totalPages, currentChapter, totalChapters, handleChapterChange, branchLockChapter]);
+  }, [currentPage, totalPages, currentChapter, totalChapters, handleChapterChange, branchLockChapter, resumeSaving]);
+
+  const goNextPage = useCallback(() => {
+    recordTurn();
+    advancePage();
+  }, [recordTurn, advancePage]);
 
   const goPrevPage = useCallback(() => {
+    resumeSaving();
     if (currentPage > 0) {
       navViaRef.current = "page";
       setCurrentPage(currentPage - 1);
     } else if (currentChapter > 0) {
       handleChapterChange(currentChapter - 1, { lastPage: true });
     }
-  }, [currentPage, currentChapter, handleChapterChange]);
+  }, [currentPage, currentChapter, handleChapterChange, resumeSaving]);
+
+  // ── Reading aids: ruler and auto page turn ───────────────────────────────────────
+  const typography = useMemo<Typography>(() => ({
+    letterSpacing: settings.letterSpacing, wordSpacing: settings.wordSpacing, textAlign: settings.textAlign,
+    hyphenate: settings.hyphenate, paraIndent: settings.paraIndent,
+  }), [settings.letterSpacing, settings.wordSpacing, settings.textAlign, settings.hyphenate, settings.paraIndent]);
+
+  const ruler = useMemo(() => (settings.rulerOn ? {
+    lines: settings.rulerLines,
+    dim: settings.rulerDim,
+    onTurn: (dir: "next" | "prev") => (dir === "next" ? goNextPage() : goPrevPage()),
+  } : null), [settings.rulerOn, settings.rulerLines, settings.rulerDim, goNextPage, goPrevPage]);
+
+  const onContentsPage = isTOCChapter(rawChapterTitle);
+  const pageMeasured = measuredChapter === currentChapter || onContentsPage;
+  const auto = useAutoPageTurn({
+    pageKey: !chapter ? null
+      : onContentsPage ? `contents:${currentChapter}`
+      : pageInfo && pageMeasured ? `${pageInfo.chapterId}:${pageInfo.page}:${pageInfo.start?.paraId}:${pageInfo.start?.offset}` : null,
+    words: pageWords ?? 0,
+    wpm: settings.autoTurnWpm,
+    blocked: attentionElsewhere,
+    // End of the book, or a "what if" branch: the story can't go on.
+    finished: !!sim.active || (pageMeasured && currentPage >= totalPages - 1 && currentChapter >= totalChapters - 1),
+    onTurn: advancePage,
+  });
+  const { status: autoStatus, stop: stopAutoTurn, toggle: flipAutoTurn, togglePause: pauseAutoTurn } = auto;
+  // One thing moves the pages at a time.
+  useEffect(() => {
+    if (isTTSActive || speedReaderActive) stopAutoTurn();
+  }, [isTTSActive, speedReaderActive, stopAutoTurn]);
+  const toggleAutoTurn = useCallback(() => {
+    if (isImageBook || speedReaderActive) return;
+    if (isTTSActive) tts.actions.stop();
+    flipAutoTurn();
+  }, [isImageBook, speedReaderActive, isTTSActive, tts.actions, flipAutoTurn]);
+  const autoTurnInFooter = autoStatus !== "off" && (!settings.immersiveMode || immersiveVisible);
+
+  useReaderShortcuts({
+    "reader-ruler": () => { if (!isImageBook) updateSetting("rulerOn", !settings.rulerOn); },
+    "reader-auto-turn": toggleAutoTurn,
+  });
 
   const seekPage = useCallback((p: number) => {
     navViaRef.current = "jump";
+    resumeSaving();
     setCurrentPage(p);
-  }, []);
+  }, [resumeSaving]);
+
+  const chooseChapter = useCallback((i: number) => {
+    resumeSaving();
+    handleChapterChange(i, { via: "jump" });
+  }, [handleChapterChange, resumeSaving]);
 
   const toggleTOC = useCallback(() => { setShowTTS(false); setShowTextSettings(false); setShowAI(false); setShowTOC(v => !v); }, []);
   const toggleTTS = useCallback(() => { setShowTOC(false); setShowTextSettings(false); setShowAI(false); setShowTTS(v => !v); }, []);
@@ -609,7 +663,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   // portals (modals, menus, tooltips) match the reader chrome.
   useLayoutEffect(() => {
     const root = document.documentElement;
-    const light = paper !== "dark";
+    const light = isLightPaper(paper);
     if (light) root.setAttribute("data-appearance", "light");
     else root.removeAttribute("data-appearance");
     root.style.colorScheme = light ? "light" : "dark";
@@ -768,6 +822,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
         else if (showTOC) setShowTOC(false);
         else if (showTTS) setShowTTS(false);
         else if (isTTSActive) tts.actions.stop();
+        else if (autoStatus !== "off") stopAutoTurn();
         else if (isFullscreen) { document.exitFullscreen?.(); setIsFullscreen(false); }
         return;
       }
@@ -775,13 +830,14 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
         const tag = (e.target as HTMLElement)?.tagName;
         if (tag === "INPUT" || tag === "TEXTAREA" || (e.target as HTMLElement)?.isContentEditable) return;
         e.preventDefault();
-        if (tts.state.status === "playing") tts.actions.pause();
+        if (autoStatus !== "off") pauseAutoTurn();
+        else if (tts.state.status === "playing") tts.actions.pause();
         else tts.actions.play();
       }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [speedReaderActive, exitSpeedReader, showTextSettings, showTOC, showTTS, showAI, showNotebook, sim, isFullscreen, isTTSActive, isImageBook, tts.state.status, tts.actions]);
+  }, [speedReaderActive, exitSpeedReader, showTextSettings, showTOC, showTTS, showAI, showNotebook, sim, isFullscreen, isTTSActive, isImageBook, tts.state.status, tts.actions, autoStatus, stopAutoTurn, pauseAutoTurn]);
 
   // Arrow key page navigation
   useEffect(() => {
@@ -850,8 +906,8 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   return (
     <div
       className={`relative flex h-screen flex-col ${theme.bg} transition-colors duration-500 ease-apple`}
-      data-appearance={paper === "dark" ? undefined : "light"}
-      // Light papers (White, Sepia) take the light appearance, which also brings its
+      data-appearance={isLightPaper(paper) ? "light" : undefined}
+      // Light papers (White, Sepia, Sage) take the light appearance, which also brings its
       // paper-weight elevation (--elev-*), so panels never cast a grey slab.
       style={{
         "--reader-paper": paper === "dark" ? "var(--canvas)" : theme.bgRaw,
@@ -902,6 +958,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
             onMaxTextWidthChange={(mw) => updateSetting("maxTextWidth", mw)}
             onAnimatedPageTurnChange={(a) => updateSetting("animatedPageTurn", a)}
             onImmersiveModeChange={(im) => updateSetting("immersiveMode", im)}
+            comfort={{ settings, onChange: updateSettings, autoTurnOn: autoStatus !== "off", onAutoTurnChange: toggleAutoTurn }}
             onClose={() => setShowTextSettings(false)}
           />
         )}
@@ -921,7 +978,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
           titles={displayTitles}
           currentPage={currentPage}
           totalPages={totalPages}
-          onSelectChapter={(i) => handleChapterChange(i, { via: "jump" })}
+          onSelectChapter={chooseChapter}
           onJumpToBookmark={(bm) => {
             const a = bookmarkState.anchorOf.get(String(bm.id));
             if (a) navigateToRef(a, bm.chapterIndex);
@@ -987,7 +1044,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
                 currentChapter={currentChapter}
                 theme={theme}
                 titles={displayTitles}
-                onSelectChapter={(i) => handleChapterChange(i, { via: "jump" })}
+                onSelectChapter={chooseChapter}
               />
             </div>
           ) : (
@@ -1005,6 +1062,9 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
               paraSpacing={settings.paraSpacing}
               padding={settings.textPadding}
               maxTextWidth={settings.maxTextWidth}
+              typography={typography}
+              position={position}
+              ruler={ruler}
               animated={settings.animatedPageTurn}
               currentPage={currentPage}
               totalPages={totalPages}
@@ -1064,8 +1124,9 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
           <BulkDock
             filePath={filePath}
             chapterLabel={chapterLabel}
-            // Never reaches the centred footer pill (~526px): half of it + this inset + a 12px gap.
-            className="absolute bottom-2.5 left-4 z-40 max-w-[min(26rem,calc(50vw-292px))]"
+            // Never reaches the centred footer pill (~610px, ~680 on wide windows, where it says
+            // "in chapter"): half of it + this inset + a 12px gap.
+            className="absolute bottom-2.5 left-4 z-40 max-w-[min(26rem,calc(50vw-334px))] xl:max-w-[min(26rem,calc(50vw-368px))]"
           />
         )}
 
@@ -1142,7 +1203,14 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
           onDeleteBranch={(id) => void sim.remove(id)}
           activeBranchId={sim.active?.id}
           chapterLabels={chapterLabels}
+          timeLeft={sim.active ? null : timeLeft}
+          autoTurn={autoTurnInFooter ? <AutoTurnControl auto={auto} wpm={settings.autoTurnWpm} onWpmChange={(w) => updateSetting("autoTurnWpm", w)} /> : undefined}
         />}
+        {autoStatus !== "off" && !autoTurnInFooter && (
+          <div className="absolute bottom-2.5 left-1/2 z-40 -translate-x-1/2">
+            <AutoTurnControl compact auto={auto} wpm={settings.autoTurnWpm} onWpmChange={(w) => updateSetting("autoTurnWpm", w)} />
+          </div>
+        )}
       </div>
 
       {/* TTS Panel — rises above the footer pill */}

@@ -3,6 +3,8 @@ export interface ShortcutDefinition {
   label: string;
   keys: string;
   category: string;
+  /** "reader": works in the book window only; listed in the panel, ignored by the library. */
+  scope?: "reader";
 }
 
 export const SHORTCUT_REGISTRY: ShortcutDefinition[] = [
@@ -13,6 +15,10 @@ export const SHORTCUT_REGISTRY: ShortcutDefinition[] = [
   { id: "switch-comic", label: "Switch to Comics", keys: "Ctrl+2", category: "Navigation" },
   { id: "grid-view", label: "Grid View", keys: "Ctrl+Shift+G", category: "View" },
   { id: "list-view", label: "List View", keys: "Ctrl+Shift+L", category: "View" },
+  { id: "reader-ruler", label: "Reading Ruler", keys: "Shift+R", category: "Reading", scope: "reader" },
+  { id: "reader-ruler-move", label: "Move Ruler Line by Line", keys: "↑+↓", category: "Reading", scope: "reader" },
+  { id: "reader-auto-turn", label: "Auto Page Turn", keys: "Shift+T", category: "Reading", scope: "reader" },
+  { id: "reader-auto-turn-pause", label: "Pause Auto Page Turn", keys: "Space", category: "Reading", scope: "reader" },
 ];
 
 export interface ParsedKeys {
