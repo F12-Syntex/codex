@@ -34,6 +34,8 @@ export interface PageInfo {
 
 export interface PositionControl {
   anchorRef: RefObject<PageAnchor | null>;
+  /** The saved position was looked up; turning true looks its page up in the layout on screen. */
+  restored: boolean;
   /** Paragraph index showing `paraId` (merged/dropped paragraphs → their stand-in), or -1. */
   resolve: (paraId: string) => number;
   onReflow: (page: number) => void;
@@ -54,7 +56,7 @@ interface UsePageAnchorOptions {
 }
 
 export function usePageAnchor({ control, sliderRef, chapterId, currentPage, stride, layoutKey, content }: UsePageAnchorOptions): { relocate: () => void } {
-  const { anchorRef, resolve, onReflow, onPageInfo } = control;
+  const { anchorRef, restored, resolve, onReflow, onPageInfo } = control;
   /** A page change this hook asked for, until it is on screen. */
   const pending = useRef<{ from: number; to: number } | null>(null);
   const pageRef = useRef(currentPage);
@@ -90,7 +92,7 @@ export function usePageAnchor({ control, sliderRef, chapterId, currentPage, stri
 
   useLayoutEffect(() => {
     relocate();
-  }, [relocate, layoutKey, content]);
+  }, [relocate, layoutKey, content, restored]);
 
   useEffect(() => {
     const slider = sliderRef.current;
