@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, protocol, net, dialog, shell } from "electron";
+import { app, BrowserWindow, ipcMain, nativeImage, protocol, net, dialog, shell } from "electron";
 import path from "path";
 import fs from "fs";
 import { pathToFileURL } from "url";
@@ -32,6 +32,7 @@ import { addBookFiles, scanLibraryFolder } from "./library-scan";
 import { parseBookContent, parsePdfContent } from "./book-parser";
 import { searchNovels, getNovelInfo, getDownloadManager, fetchImageAsDataUrl, getAvailableSources, type NovelInfo } from "./installer";
 import { getDownloads, removeDownload, clearCompletedDownloads, getDownload } from "./database";
+import { COVER_WIDTH, COVERS_PREFIX, CoverStore } from "./covers";
 import { isSameApp, isWebUrl, resolveInside } from "./url-guard";
 import { registerAll } from "./ipc/registry";
 import { getAIRuntime, peekAIRuntime } from "./ai/runtime";
@@ -89,11 +90,26 @@ function enrichFile(fp: string): EnrichedFile {
   };
 }
 
+let coverStore: CoverStore | null = null;
+function covers(): CoverStore {
+  return (coverStore ??= new CoverStore(path.join(app.getPath("userData"), "covers"), (data) => {
+    const image = nativeImage.createFromBuffer(data);
+    // Empty: a format nativeImage can't decode (WebP, GIF); the original is kept.
+    if (image.isEmpty() || image.getSize().width <= COVER_WIDTH) return null;
+    return image.resize({ width: COVER_WIDTH, quality: "good" }).toJPEG(82);
+  }));
+}
+
+/** The item's stored cover, to release once the row is changed or gone. */
+function coverOf(id: number): string | undefined {
+  return getDb().get<{ cover: string }>("SELECT cover FROM items WHERE id = ?", [id])?.cover;
+}
+
 function toItemRow(f: EnrichedFile, section: string, view: string) {
   return {
     title: f.title,
     author: f.author,
-    cover: f.coverBase64,
+    cover: covers().save(f.coverBase64),
     gradient: f.gradient,
     format: f.format,
     filePath: f.filePath,
@@ -428,7 +444,9 @@ function createWindow() {
   // ── Library: delete item ──────────────────────────
 
   ipcMain.handle("library:delete-item", (_event, id: number) => {
-    return deleteItem(id);
+    const cover = coverOf(id);
+    deleteItem(id);
+    covers().release(getDb(), cover);
   });
 
   // ── Library: move item (change view) ──────────────
@@ -444,7 +462,10 @@ function createWindow() {
   });
 
   ipcMain.handle("library:update-item-meta", (_event, id: number, fields: { title?: string; author?: string; cover?: string }) => {
-    return updateItemMeta(id, fields);
+    if (!fields.cover) return updateItemMeta(id, fields);
+    const old = coverOf(id);
+    updateItemMeta(id, { ...fields, cover: covers().save(fields.cover) });
+    covers().release(getDb(), old);
   });
 
   // ── Settings ──────────────────────────────────────
@@ -616,6 +637,14 @@ function createWindow() {
     return fetchImageAsDataUrl(url);
   });
 
+  // Libraries from before covers lived on disk: move them once the window has settled.
+  setTimeout(() => {
+    covers().migrate(getDb()).then(
+      (n) => { if (n > 0) console.log(`[covers] moved ${n} covers to disk`); },
+      (err) => console.warn("[covers] migration stopped", err),
+    );
+  }, 5000);
+
   // Resume any interrupted downloads
   getDownloadManager().resumeOnStartup();
 
@@ -657,6 +686,19 @@ app.whenReady().then(() => {
 
   protocol.handle("app", (request) => {
     const url = new URL(request.url);
+    if (url.pathname.startsWith(COVERS_PREFIX)) {
+      const file = resolveInside(covers().dir, url.pathname.slice(COVERS_PREFIX.length));
+      if (!file || !fs.existsSync(file)) return new Response(null, { status: 404 });
+      // Named by content hash, so they never change. CORS: in dev the pages come from localhost.
+      return net.fetch(pathToFileURL(file).toString()).then((r) => new Response(r.body, {
+        headers: {
+          "Content-Type": r.headers.get("content-type") ?? "image/jpeg",
+          "Cache-Control": "public, max-age=31536000, immutable",
+          "Access-Control-Allow-Origin": "*",
+        },
+      }));
+    }
+
     const fullPath = resolveInside(outDir, url.pathname);
     if (!fullPath) return new Response(null, { status: 404 });
     return net.fetch(pathToFileURL(fullPath).toString());
