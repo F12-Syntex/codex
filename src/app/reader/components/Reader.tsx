@@ -176,7 +176,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   const theme = getThemeClasses(paper);
 
   // ── AI: per-book prefs, chapter artifacts (orchestrator ensure), settings ──────────
-  const { prefs } = useBookAIPrefs(filePath);
+  const { prefs, setPrefs } = useBookAIPrefs(filePath);
   const { settings: aiSettings } = useAISettings();
   const readAloudOriginal = aiSettings?.readAloud === "original";
   const anchorsState = useReaderAnchors(filePath);
@@ -1191,7 +1191,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
 
       <AnimatePresence>
       {scenePanelOpen && (
-        <ScenePanel key="scene" scene={scene} actions={sceneActions} wikiEnabled={!!prefs?.knowledge} onOpenAITools={toggleAI} pinned={sceneDocked} onPinnedChange={canPinScene ? setScenePinned : undefined} onClose={closeScene} />
+        <ScenePanel key="scene" scene={scene} actions={sceneActions} wikiEnabled={!prefs || prefs.knowledge} onEnableWiki={aiSettings?.hasKey ? () => void setPrefs({ knowledge: true }) : undefined} onOpenAITools={toggleAI} pinned={sceneDocked} onPinnedChange={canPinScene ? setScenePinned : undefined} onClose={closeScene} />
       )}
       </AnimatePresence>
       <SceneFocus entityId={sceneFocus} />

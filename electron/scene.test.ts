@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildScene, isSceneEmpty, mentionsIn, withinFrontier } from "./shared/scene/build";
-import { findMood, findStats, findTimeCue, findUnknownNames, speaksIn } from "./shared/scene/text";
+import { findMood, findStats, findTimeCue, findNames, speaksIn } from "./shared/scene/text";
 import type { SceneEntityInfo, SceneInput, SceneKnowledge, ScenePara } from "./shared/scene/types";
 import { entityWrapper } from "./shared/pipeline/decorate";
 
@@ -116,11 +116,36 @@ test("mood needs clear evidence", () => {
 });
 
 test("unknown names: repeated, seen mid-sentence, not already in the wiki", () => {
-  const f = (...t: string[]) => findUnknownNames(t.map((x) => para(x)), ["Mira Vale"]);
+  const f = (...t: string[]) => findNames(t.map((x) => para(x)), 0, t.length - 1, ["Mira Vale"]).map((n) => n.name);
   assert.deepEqual(f("They found Corvin at the gate.", "Corvin smiled at Mira."), ["Corvin"]);
   assert.deepEqual(f("Suddenly it rained. Suddenly it stopped."), []);
+  assert.deepEqual(f("Nobody spoke. Nobody ever spoke."), []);
   assert.deepEqual(f("On Monday they left. It was Monday."), []);
   assert.deepEqual(f("She met Corvin Hale there. Then Corvin Hale left, and Corvin laughed."), ["Corvin Hale"]);
+});
+
+test("names without a wiki: speakers count at once, short forms join the full name, places are told apart", () => {
+  const paras = [
+    "“You came alone,” Mara Venn said.",
+    "Captain Ilse Harrow crossed the Drowned Library. Old Penn waited. Old Penn always waited.",
+    "They met in the Drowned Library again. Mara laughed, and Ilse Harrow did not.",
+    "Later, Corvin spoke.",
+  ].map((x) => para(x));
+  assert.deepEqual(findNames(paras, 2, 2, []), [
+    { name: "Mara Venn", kind: "person" },
+    { name: "Drowned Library", kind: "place" },
+  ]);
+  assert.ok(!findNames(paras, 0, 2, []).some((n) => n.name === "Corvin"), "nothing after the page is read");
+  assert.ok(findNames(paras, 0, 1, []).some((n) => n.name === "Old Penn"));
+  const s = scene(paras.slice(0, 3), { knowledge: null });
+  assert.equal(s.place?.name, "Drowned Library");
+  assert.equal(s.hasWiki, false);
+  assert.ok(!s.unknownNames.includes("Drowned Library"));
+});
+
+test("a short form two names share stays as it is", () => {
+  const names = findNames([para("Ilse Harrow said no. They saw Harrow House. Harrow House was dark, and Harrow shivered. She knew Harrow well.")], 0, 0, []).map((n) => n.name);
+  assert.ok(names.includes("Harrow") && names.includes("Ilse Harrow") && names.includes("Harrow House"));
 });
 
 test("speech is attributed by verb, not by mere presence", () => {

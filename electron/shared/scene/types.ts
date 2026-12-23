@@ -151,6 +151,8 @@ export interface SceneModel {
   stats: { source: "page" | "known"; rows: SceneStat[] } | null;
   things: SceneThing[];
   threads: SceneArc[];
+  /** The wiki was read for this page. Without it, names and the place come from the text alone. */
+  hasWiki: boolean;
   /** Names on the page that the wiki doesn't know yet. */
   unknownNames: string[];
   mood: SceneMood | null;

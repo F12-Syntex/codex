@@ -101,51 +101,81 @@ const COMMON = new Set((
   "i i'm i'll i've i'd god lord lady sir king queen prince princess mr mrs ms miss dr captain master father mother dad mom mum uncle aunt grandma grandpa brother sister professor doctor " +
   "monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september october november december christmas " +
   "english french german chinese japanese korean spanish russian american british european " +
-  "chapter part book volume level system quest skill rank status yes no oh ah well okay ok the a an and but or if then he she it they we you his her their my your this that what who why how when where there here not"
+  "chapter part book volume level system quest skill rank status yes no oh ah well okay ok the a an and but or if then he she it they we you his her their my your this that what who why how when where there here not nobody somebody anybody everybody someone everyone anyone none one another both all neither either each"
 ).split(" "));
+
+/** Kept when a name follows ("Captain Ilse Harrow"), dropped when alone ("the Captain"). */
+const TITLES = new Set("lord lady sir king queen prince princess mr mrs ms miss dr captain master father mother uncle aunt brother sister professor doctor".split(" "));
 
 const norm = (s: string) => s.toLowerCase().replace(/’/g, "'").replace(/'s?$/, "");
 
+const SAY = "(?:said|says|asked|asks|replied|answered|whispered|shouted|yelled|muttered|murmured|cried|called|added|snapped|growled|laughed|sighed|exclaimed|continued|spoke|declared|demanded|told)";
+const SAID_AFTER = new RegExp(`^\\s+(?:\\w+ly\\s+)?${SAY}\\b`);
+const SAID_BEFORE = new RegExp(`\\b${SAY}\\s+$`);
+/** Words that put someone somewhere. Not "at" or "to": people are looked at and spoken to. */
+const INTO_RE = /\b(?:in|into|inside|within|through|reached|entered|across|crossed|outside)\s+(?:the\s+)?$/i;
+
+export interface SceneName {
+  name: string;
+  /** Null: named, but the text doesn't say what it is. */
+  kind: "person" | "place" | null;
+}
+
 /**
- * Capitalised names that appear at least twice on the page, at least once mid-sentence, and share
- * no word with a name the wiki already has. Entity spans are matched on `known`, not on markup, so
- * this also works while highlights are off.
+ * Names on the page the wiki doesn't know, judged on everything read of the chapter so far (`paras`
+ * up to `last`; nothing after the page is looked at). A capitalised word counts as a name when it
+ * speaks, or turns up twice and either sits mid-sentence or has two words. A short form shows as the
+ * full name ("Mara" → "Mara Venn") unless two names share it.
  */
-export function findUnknownNames(paras: readonly ScenePara[], known: readonly string[], limit = 4): string[] {
+export function findNames(paras: readonly ScenePara[], first: number, last: number, known: readonly string[], limit = 6): SceneName[] {
   const knownWords = new Set<string>();
-  for (const k of known) for (const w of k.split(/[\s-]+/)) if (w) knownWords.add(norm(w));
-  const seen = new Map<string, { name: string; count: number; mid: boolean }>();
-  for (const { text } of paras) {
+  for (const k of known) for (const w of k.split(/[\s-]+/)) if (w && !TITLES.has(norm(w))) knownWords.add(norm(w));
+  interface Hit { name: string; key: string; count: number; mid: boolean; said: boolean; placed: number; onPage: number }
+  const seen = new Map<string, Hit>();
+  for (let i = 0; i <= Math.min(last, paras.length - 1); i++) {
+    const { text } = paras[i];
     for (const m of text.matchAll(NAME_RE)) {
-      const before = text.slice(0, m.index).trimEnd();
-      const mid = before !== "" && !/[.!?…:"“”'‘’\]\)*—–-]$/.test(before);
-      const words = m[0].split(/ /);
+      const words = m[0].split(" ");
+      let from = m.index;
+      const drop = (w: string, next: string | undefined) => COMMON.has(norm(w)) && !(next && TITLES.has(norm(w)));
       // "Then Mira" at a sentence start: the opener isn't part of the name.
-      while (words.length && COMMON.has(norm(words[0]))) words.shift();
+      while (words.length && drop(words[0], words[1])) from += words.shift()!.length + 1;
       while (words.length && COMMON.has(norm(words[words.length - 1]))) words.pop();
       const name = words.join(" ").replace(/[’']s?$/, "");
       if (name.length < 3 || words.some((w) => knownWords.has(norm(w)))) continue;
+      const lead = text.slice(Math.max(0, from - 32), from);
+      const before = lead.trimEnd();
       const key = norm(name);
-      const hit = seen.get(key);
-      if (hit) {
-        hit.count++;
-        hit.mid ||= mid;
-      } else seen.set(key, { name, count: 1, mid });
+      const hit = seen.get(key) ?? { name, key, count: 0, mid: false, said: false, placed: 0, onPage: 0 };
+      hit.count++;
+      hit.mid ||= from > 0 && !/[.!?…:"“”'‘’\]\)*—–-]$/.test(before) && before !== "";
+      hit.said ||= SAID_AFTER.test(text.slice(from + name.length, from + name.length + 32)) || SAID_BEFORE.test(lead);
+      if (INTO_RE.test(lead)) hit.placed++;
+      if (i >= first) hit.onPage++;
+      seen.set(key, hit);
     }
   }
-  const all = [...seen.values()];
-  return all
-    .filter((n) => n.mid && n.count >= 2)
-    // "Mira" and "Mira Vale": keep the fuller name.
-    .filter((n) => !all.some((o) => o !== n && o.mid && o.name.length > n.name.length && o.name.split(" ").includes(n.name)))
-    .sort((a, b) => b.count - a.count)
+  const real = [...seen.values()].filter((n) => n.said || (n.count >= 2 && (n.mid || n.name.includes(" "))));
+  const out = new Map<string, Hit>();
+  for (const n of real) {
+    if (n.onPage === 0) continue;
+    const fuller = real.filter((o) => o !== n && ` ${o.key} `.includes(` ${n.key} `));
+    // "Ilse" in both "Ilse Harrow" and "Captain Ilse Harrow": the longest holds the others.
+    const full = fuller.sort((a, b) => b.key.length - a.key.length)[0];
+    const same = full && fuller.every((o) => ` ${full.key} `.includes(` ${o.key} `)) ? full : n;
+    const had = out.get(same.key);
+    out.set(same.key, had
+      ? { ...had, onPage: had.onPage + n.onPage, said: had.said || n.said }
+      : { ...same, onPage: n.onPage, said: same.said || n.said });
+  }
+  return [...out.values()]
+    .sort((a, b) => b.onPage + (b.said ? 2 : 0) - a.onPage - (a.said ? 2 : 0))
     .slice(0, limit)
-    .map((n) => n.name);
+    .map((n) => ({ name: n.name, kind: n.said ? "person" : n.placed > 0 && n.placed * 2 >= n.count ? "place" : null }));
 }
 
 // ── Speech ──────────────────────────────────────────────────────────────────
 
-const SAY = "(?:said|says|asked|asks|replied|answered|whispered|shouted|yelled|muttered|murmured|cried|called|added|snapped|growled|laughed|sighed|exclaimed|continued|spoke|declared|demanded|told)";
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Whether a speech verb is attributed to one of `names` in `text` ("Mira said", "said Mira"). */
