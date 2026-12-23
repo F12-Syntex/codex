@@ -3,6 +3,8 @@
 import { useState, useEffect, useCallback } from "react";
 import { Sparkles, Loader2, BookOpen, Globe, Check, AlertCircle, Pencil, X, Library } from "lucide-react";
 import { GlassModal } from "@/components/ui/glass-modal";
+import { BookShelfPanel } from "./book-shelf-panel";
+import type { NavView } from "@/components/sidebar/app-sidebar";
 import { Tilt } from "@/components/ui/tilt";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -24,13 +26,15 @@ interface BookDetailsModalProps {
   open?: boolean;
   onClose: () => void;
   onSave: (id: number, fields: { title?: string; author?: string; cover?: string }, meta?: { description?: string; genres?: string[] }) => void;
+  /** Move the book to another shelf. */
+  onMove?: (id: number, view: NavView) => void;
 }
 
 type FetchedDetails = BookLookupResult;
 
 const KIND_LABEL: Record<LibraryTag["kind"], string> = { genre: "Genre", trope: "Trope", warning: "Content warning" };
 
-export function BookDetailsModal({ item, open = true, onClose, onSave }: BookDetailsModalProps) {
+export function BookDetailsModal({ item, open = true, onClose, onSave, onMove }: BookDetailsModalProps) {
   const [fetched, setFetched] = useState<FetchedDetails | null>(null);
   const [fetching, setFetching] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
@@ -284,6 +288,8 @@ export function BookDetailsModal({ item, open = true, onClose, onSave }: BookDet
                 </div>
               ))}
             </dl>
+
+            <BookShelfPanel filePath={item.filePath} onMove={onMove} />
 
             {(genres.length > 0 || acceptedOther.length > 0) && (
               <div className="mt-4 flex flex-wrap gap-1.5">

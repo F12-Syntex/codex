@@ -17,7 +17,7 @@
 
 import * as React from "react";
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "motion/react";
-import { ArrowRightLeft, Trash2, X } from "lucide-react";
+import { ArrowRightLeft, FolderPlus, Trash2, X } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -26,6 +26,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { NumberTicker } from "@/components/ui/number-ticker";
+import { AddToCollectionMenu } from "./collection-menus";
 import { cn } from "@/lib/utils";
 
 const SPRING = { type: "spring", stiffness: 460, damping: 34, mass: 0.62 } as const;
@@ -42,6 +43,8 @@ interface SelectionBarProps<V extends string> {
   onMove: (view: V) => void;
   onDelete: () => void;
   onClear: () => void;
+  /** Selected books, for "Add to". */
+  filePaths?: string[];
 }
 
 export function SelectionBar<V extends string>({
@@ -50,6 +53,7 @@ export function SelectionBar<V extends string>({
   onMove,
   onDelete,
   onClear,
+  filePaths = [],
 }: SelectionBarProps<V>) {
   const reduce = useReducedMotion();
   const layoutId = React.useId();
@@ -113,6 +117,18 @@ export function SelectionBar<V extends string>({
                   ))}
                 </DropdownMenuContent>
               </DropdownMenu>
+
+              <AddToCollectionMenu filePaths={filePaths} onDone={onClear}>
+                <button
+                  type="button"
+                  onPointerEnter={() => setHovered("collect")}
+                  className={cn(itemClass, "text-label-secondary hover:text-label data-[state=open]:text-label")}
+                >
+                  {highlight("collect")}
+                  <FolderPlus strokeWidth={1.75} />
+                  Add to collection
+                </button>
+              </AddToCollectionMenu>
 
               <button
                 type="button"

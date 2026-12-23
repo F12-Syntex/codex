@@ -18,6 +18,7 @@ import { bookLookupTask } from "../ai/tasks/book-lookup";
 import type { LibraryTagKind, LibrarySource } from "../shared/library/types";
 import { libraryMigrations } from "./schema";
 import { LibraryService } from "./service";
+import { ShelfStore } from "./shelf-store";
 
 let service: LibraryService | null = null;
 
@@ -88,6 +89,16 @@ export function registerLibrary(ctx: AreaContext): LibraryService {
   });
 
   ctx.handle("library:progress", () => store.readingProgress());
+
+  // Ratings, finish dates and collections.
+  const shelf = new ShelfStore(ctx.db);
+  ctx.handle("library:shelf:overview", () => shelf.overview());
+  ctx.handle("library:shelf:set", (_m, filePath, patch) => shelf.set(filePathArg(filePath), patch ?? {}));
+  ctx.handle("library:collections:list", () => shelf.collections());
+  ctx.handle("library:collections:save", (_m, input) => shelf.save(input));
+  ctx.handle("library:collections:delete", (_m, id) => shelf.remove(id));
+  ctx.handle("library:collections:members", (_m, id, filePaths, member) =>
+    shelf.setMembers(id, Array.isArray(filePaths) ? filePaths.filter((f): f is string => typeof f === "string") : [], member === true));
 
   return svc;
 }

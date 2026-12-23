@@ -239,7 +239,7 @@ export class LibraryStore {
   /** Remove everything for a book (e.g. deleted from the library). */
   forget(filePath: string): void {
     this.db.transaction(() => {
-      for (const t of ["item_tags", "item_series", "item_series_dismissed", "item_ai"]) {
+      for (const t of ["item_tags", "item_series", "item_series_dismissed", "item_ai", "item_shelf", "collection_items"]) {
         this.db.run(`DELETE FROM ${t} WHERE file_path = ?`, [filePath]);
       }
     });
