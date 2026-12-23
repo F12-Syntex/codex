@@ -15,12 +15,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { BookOpen, FastForward, KeyRound, Layers, Palette, Settings } from "lucide-react";
 import type { BookAIPrefs, ChapterKind } from "@shared/ai/types";
+import { readingModeInfo } from "@shared/pipeline/reading-modes";
 import { cn } from "@/lib/utils";
 import { useClickOutside } from "@/hooks/useClickOutside";
 import { ListGroup, ListRow } from "@/components/ui/list-group";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
-import { SegmentedControl } from "@/components/ui/segmented-control";
 import { ProgressRing } from "@/components/ui/progress-ring";
 import { GlassModal } from "@/components/ui/glass-modal";
 import { IntelligencePane } from "@/components/settings/intelligence-pane";
@@ -48,6 +48,8 @@ export interface AIToolsPanelProps {
   onOpenWiki?: () => void;
   /** Shown when formatting is on. */
   onOpenStyleDictionary?: () => void;
+  /** Opens the reading mode picker in this panel's place. */
+  onOpenReadingMode: () => void;
   /** Opens a reading companion (check-in, saved questions, series catch-up). */
   onOpenCompanion?: (view: CompanionView) => void;
   /** Selector for elements whose clicks must not close the panel (default: the reader header). */
@@ -78,7 +80,7 @@ function patchFor(k: Exclude<ChapterKind, "rewrite">, on: boolean): Partial<Book
 
 export function AIToolsPanel({
   filePath, chapterIndex, onClose, totalChapters, chapterLabel = defaultLabel,
-  onOpenWiki, onOpenStyleDictionary, onOpenCompanion, ignoreOutsideSelector = "[data-reader-header]", className,
+  onOpenWiki, onOpenStyleDictionary, onOpenCompanion, onOpenReadingMode, ignoreOutsideSelector = "[data-reader-header]", className,
 }: AIToolsPanelProps) {
   const ref = useRef<HTMLDivElement>(null);
   const reduce = useReducedMotion();
@@ -184,33 +186,13 @@ export function AIToolsPanel({
           {prefs ? (
             <>
               <FeatureSwitch kind="knowledge" checked={prefs.knowledge} onChange={(v) => void setPrefs(patchFor("knowledge", v))} />
-              {/* Label on top, a full-width control below: three options never fit beside a
-                  label + description in a 320px panel without crushing the text. */}
-              <div className="flex flex-col gap-2.5 px-3 py-2.5">
-                <div className="flex items-start gap-3">
-                  <span className="inline-flex size-6 shrink-0 items-center justify-center text-label-secondary [&_svg]:size-4">
-                    <FeatureGlyph kind="rewrite" on={prefs.rewrite !== "off"} />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-sm text-label">{KIND_META.rewrite.label}</div>
-                    <div className="mt-0.5 truncate text-xs text-label-secondary">
-                      {prefs.rewrite === "polish" ? "Fixes errors, keeps every word" : prefs.rewrite === "concise" ? "Tighter prose, same story" : "Original text"}
-                    </div>
-                  </div>
-                </div>
-                <SegmentedControl<BookAIPrefs["rewrite"]>
-                  size="sm"
-                  fill
-                  value={prefs.rewrite}
-                  onValueChange={(v) => void setPrefs({ rewrite: v })}
-                  options={[
-                    { value: "off", label: "Off" },
-                    { value: "polish", label: "Polish" },
-                    { value: "concise", label: "Concise" },
-                  ]}
-                  aria-label="Rewrite mode"
-                />
-              </div>
+              <ListRow
+                icon={<FeatureGlyph kind="rewrite" on={prefs.rewrite !== "off"} />}
+                label={KIND_META.rewrite.label}
+                description={readingModeInfo(prefs.rewrite).label}
+              >
+                <Button size="sm" variant="secondary" onClick={onOpenReadingMode}>Change</Button>
+              </ListRow>
               <FeatureSwitch kind="format" checked={prefs.formatting} onChange={(v) => void setPrefs(patchFor("format", v))} />
               <FeatureSwitch kind="title" checked={prefs.titles} onChange={(v) => void setPrefs(patchFor("title", v))} />
               <FeatureSwitch kind="comments" checked={prefs.comments} onChange={(v) => void setPrefs(patchFor("comments", v))} />

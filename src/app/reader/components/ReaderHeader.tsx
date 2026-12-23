@@ -3,9 +3,10 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   Maximize2, Minimize2, PanelLeft, ALargeSmall,
-  Bookmark, BookmarkCheck, Drama, AudioLines, Sparkles, Zap, Quote, NotebookPen, Search,
+  Bookmark, BookmarkCheck, Drama, AudioLines, Sparkles, Zap, Quote, NotebookPen, Search, BookOpenText,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ShimmerText } from "@/components/ui/shimmer-text";
 import { WindowControls } from "@/components/window-controls";
 import type { ReadingTheme, ThemeClasses } from "../lib/types";
 import { ChromeButton, PillDivider, PAPER_SWATCHES } from "./chrome";
@@ -49,6 +50,10 @@ interface ReaderHeaderProps {
   onAIToggle: () => void;
   onSpeedReaderToggle: () => void;
   onOpenQuotes?: () => void;
+  showReadingMode?: boolean;
+  onReadingModeToggle?: () => void;
+  /** The mode in use, for the switch between it and the original; omit when reading the original. */
+  readingMode?: { label: string; showingOriginal: boolean; working: boolean; onFlip: () => void };
   showNotebook?: boolean;
   onNotebookToggle?: () => void;
 }
@@ -90,6 +95,9 @@ export function ReaderHeader({
   onAIToggle,
   onSpeedReaderToggle,
   onOpenQuotes,
+  showReadingMode = false,
+  onReadingModeToggle,
+  readingMode,
   showNotebook = false,
   onNotebookToggle,
 }: ReaderHeaderProps) {
@@ -168,7 +176,7 @@ export function ReaderHeader({
       </div>
 
       {/* ── Right: tool pill + window controls ────────────── */}
-      <div className="flex h-full min-w-0 flex-1 basis-0 items-center justify-end gap-1.5">
+      <div className="flex h-full min-w-fit flex-1 basis-0 items-center justify-end gap-1.5">
         <div className="app-no-drag glass-thin flex h-10 shrink-0 items-center gap-0.5 rounded-full p-1">
           {isImageBook ? (
             /* Image books have no text settings — paper chips live here */
@@ -193,6 +201,28 @@ export function ReaderHeader({
               <ChromeButton onMouseDown={stop} onClick={onTextSettingsToggle} active={showTextSettings} title="Appearance" aria-label="Text & page appearance">
                 <ALargeSmall strokeWidth={1.75} />
               </ChromeButton>
+              {onReadingModeToggle && (
+                <ChromeButton onMouseDown={stop} onClick={onReadingModeToggle} active={showReadingMode} title="Reading mode" aria-label="Reading mode">
+                  <BookOpenText strokeWidth={1.75} />
+                </ChromeButton>
+              )}
+              {readingMode && (
+                <button
+                  type="button"
+                  onMouseDown={stop}
+                  onClick={readingMode.onFlip}
+                  disabled={readingMode.working}
+                  title={readingMode.working ? "The original shows until this chapter is ready" : readingMode.showingOriginal ? `Back to ${readingMode.label} (O)` : "Show the original (O)"}
+                  className={cn(
+                    "focus-ring pressable inline-flex h-8 shrink-0 items-center rounded-full px-3 text-xs font-medium transition-colors duration-150",
+                    readingMode.working ? "text-label-secondary"
+                      : readingMode.showingOriginal ? "bg-fill-tertiary text-label hover:bg-fill-secondary"
+                      : "bg-brand/15 text-brand hover:bg-brand/20",
+                  )}
+                >
+                  {readingMode.working ? <ShimmerText>Rewording…</ShimmerText> : readingMode.showingOriginal ? "Original" : readingMode.label}
+                </button>
+              )}
               {!playbackInFooter && (
                 <ChromeButton onMouseDown={stop} onClick={onTTSToggle} active={isTTSActive || showTTS} title="Read aloud" aria-label="Read aloud">
                   <AudioLines strokeWidth={1.75} />

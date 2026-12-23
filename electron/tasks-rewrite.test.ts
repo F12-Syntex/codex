@@ -88,29 +88,40 @@ test("rewrite: a single paragraph that still truncates keeps its original", asyn
   assert.deepEqual(out.paras[input.paras[0].id], { html: input.paras[0].html });
 });
 
-test("rewrite: retention ratio guard (concise 0.75–0.95)", async () => {
+test("rewrite: a chunk cut down to a summary is asked for once more, then keeps its originals", async () => {
   const input = inputOf([words(60, "a"), words(60, "b")]);
 
   const ok = createTaskContext({ task: "chapter.condense" });
-  ok.provider.enqueue(mapReply(trim(0.15))); // ratio 0.85
+  ok.provider.enqueue(mapReply(trim(0.25)));
   assert.equal((await runRewrite(input, ok.ctx)).stats.rewritten, 2);
+  assert.equal(ok.provider.calls.length, 1, "nothing to ask again about");
 
   const tooShort = createTaskContext({ task: "chapter.condense" });
-  tooShort.provider.enqueue(mapReply(trim(0.5))); // ratio 0.5 → summarised, not condensed
+  tooShort.provider.enqueue(mapReply(trim(0.55)), mapReply(trim(0.55)));
   const r1 = await runRewrite(input, tooShort.ctx);
-  assert.equal(r1.stats.rewritten, 0);
+  assert.equal(tooShort.provider.calls.length, 2, "exactly one second try");
+  assert.match(tooShort.provider.calls[1].messages.at(-1)!.content, /too much was cut/);
   assert.equal(r1.stats.rejectedChunks, 1);
   for (const p of input.paras) assert.deepEqual(r1.paras[p.id], { html: p.html });
 
-  const unchanged = createTaskContext({ task: "chapter.condense" });
-  unchanged.provider.enqueue(mapReply((t) => `${t} extra`)); // ratio > 0.95
-  assert.equal((await runRewrite(input, unchanged.ctx)).stats.rejectedChunks, 1);
+  const second = createTaskContext({ task: "chapter.condense" });
+  second.provider.enqueue(mapReply(trim(0.55)), mapReply(trim(0.25)));
+  assert.equal((await runRewrite(input, second.ctx)).stats.rewritten, 2, "the second try counts");
 });
 
-test("rewrite: polish requires ≥ 0.97 retention", async () => {
+test("rewrite: hardly shortened → asked once more; a light first edit still stands", async () => {
+  const input = inputOf([words(60, "a")]);
+  const { ctx, provider } = createTaskContext({ task: "chapter.condense" });
+  provider.enqueue(mapReply(trim(0.05)), mapReply((t) => `${t} extra`));
+  const out = await runRewrite(input, ctx);
+  assert.match(provider.calls[1].messages.at(-1)!.content, /hardly anything was cut/);
+  assert.equal(out.stats.rewritten, 1);
+});
+
+test("rewrite: polish never shortens", async () => {
   const input = inputOf([words(60, "a"), words(60, "b")], "polish");
   const cut = createTaskContext({ task: "chapter.condense" });
-  cut.provider.enqueue(mapReply(trim(0.1)));
+  cut.provider.enqueue(mapReply(trim(0.1)), mapReply(trim(0.1)));
   assert.equal((await runRewrite(input, cut.ctx)).stats.rejectedChunks, 1);
 
   const fix = createTaskContext({ task: "chapter.condense" });
@@ -124,7 +135,8 @@ test("rewrite: dialogue-only paragraphs are never sent; changed dialogue keeps t
   const said = `“We leave at dawn,” Mara said, ${words(30, "m")}`;
   const input = inputOf(["“No.”", said, words(30, "n")]);
   const { ctx, provider } = createTaskContext({ task: "chapter.condense" });
-  provider.enqueue(mapReply((t) => (t.startsWith("“") ? `“We go at dawn,” Mara said, ${trim(0.15)(words(30, "m"))}` : trim(0.15)(t))));
+  const reword = mapReply((t) => (t.startsWith("“") ? `“We go at dawn,” Mara said, ${trim(0.15)(words(30, "m"))}` : trim(0.15)(t)));
+  provider.enqueue(reword, reword);
   const out = await runRewrite(input, ctx);
   const payload = sent(provider.calls[0]);
   assert.equal(Object.keys(payload).length, 2, "the dialogue-only paragraph was passed through");

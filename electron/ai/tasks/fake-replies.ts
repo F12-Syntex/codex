@@ -58,16 +58,19 @@ const POLISH: [RegExp, string][] = [
 ];
 
 /**
- * `chapter.condense`: Concise drops evenly spaced words from narration (≈ 15% of the chunk, so
- * retention lands inside 0.75–0.95); Polish swaps a few words (retention ≈ 1.0). Paragraphs with
+ * `chapter.condense`: Concise and Brief drop evenly spaced words from narration (≈ 20% / 40% of the
+ * chunk); Polish and Cleaned up swap a few words (retention ≈ 1.0). The voice notes are canned. Paragraphs with
  * dialogue are returned unchanged (dialogue must stay verbatim).
  */
 export function fakeRewrite(req: CompletionRequest): string {
+  if (!userMessageWith(req, '{"paras":')) {
+    return JSON.stringify({ notes: ["Plain, short sentences.", "Stays close to the main character.", "Contractions in speech and narration."] });
+  }
   const parsed = jsonFrom<{ paras?: Record<string, string> }>(req, '{"paras":');
   const paras = parsed?.paras ?? {};
-  const mode = /\((concise|polish)\)/.exec(userMessageWith(req, '{"paras":'))?.[1] ?? "concise";
+  const mode = /\((polish|clean|concise|brief)\)/.exec(userMessageWith(req, '{"paras":'))?.[1] ?? "concise";
   const out: Record<string, string> = {};
-  if (mode === "polish") {
+  if (mode === "polish" || mode === "clean") {
     for (const [k, v] of Object.entries(paras)) {
       let t = v;
       if (!hasDialogue(v)) for (const [re, to] of POLISH) if (re.test(t)) { t = t.replace(re, to); break; }
@@ -77,7 +80,7 @@ export function fakeRewrite(req: CompletionRequest): string {
   }
   const total = Object.values(paras).reduce((n, v) => n + words(v).length, 0);
   const narration = Object.values(paras).filter((v) => !hasDialogue(v)).reduce((n, v) => n + words(v).length, 0);
-  const toDrop = Math.ceil(total * 0.15);
+  const toDrop = Math.ceil(total * (mode === "brief" ? 0.4 : 0.2));
   const every = narration > 0 && toDrop > 0 ? Math.max(2, Math.floor(narration / toDrop)) : 0;
   for (const [k, v] of Object.entries(paras)) {
     out[k] = every && !hasDialogue(v) ? words(v).filter((_, i) => i % every !== every - 1).join(" ") : v;

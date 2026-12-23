@@ -26,7 +26,7 @@ export const KIND_META: Record<ChapterKind, KindMeta> = {
     Icon: BookMarked, tint: "accent", color: "var(--accent-brand)",
   },
   rewrite: {
-    label: "Rewrite", short: "Rewrite", description: "Polish or tighten the prose",
+    label: "Reading mode", short: "Reading mode", description: "Rewords chapters in the author’s voice",
     Icon: Minimize2, tint: "blue", color: "var(--system-blue)",
   },
   format: {

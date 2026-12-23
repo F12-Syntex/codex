@@ -12,6 +12,8 @@ export interface TextPoint {
   offset: number;
   /** `offset` as a share of the paragraph (0–1). */
   frac: number;
+  /** Length of the paragraph's visible text. */
+  length: number;
 }
 
 const paragraphs = (slider: HTMLElement) => slider.querySelectorAll<HTMLElement>("[data-para-id]");
@@ -66,6 +68,7 @@ export function firstPointFrom(slider: HTMLElement, page: number, stride: number
     paraId: el.dataset.paraId ?? "",
     offset,
     frac: length > 0 ? offset / length : 0,
+    length,
   });
   // The paragraph before it may still be running when the page starts.
   const before = list[lo - 1];
@@ -86,8 +89,11 @@ export function firstPointFrom(slider: HTMLElement, page: number, stride: number
       if (a < length && charLeft(nodes, a, originX) !== null) return point(before, a, length);
     }
   }
-  return lo < list.length ? point(list[lo], 0, 1) : null;
+  return lo < list.length ? point(list[lo], 0, textNodes(contentOf(list[lo])).length) : null;
 }
+
+/** Length of a paragraph's visible text, counted like `TextPoint.offset`. */
+export const paraLength = (el: HTMLElement): number => textNodes(contentOf(el)).length;
 
 /** The page showing a character of the paragraph at `index`; -1 when it isn't rendered. */
 export function pageOf(slider: HTMLElement, index: number, offset: number, stride: number): number {

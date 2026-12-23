@@ -38,7 +38,10 @@ import { useChapterPipeline } from "../hooks/useChapterPipeline";
 import { useReaderAnchors } from "../hooks/useReaderAnchors";
 import { useSimulateBranch } from "../hooks/useSimulateBranch";
 import { highlightAnnotations, useHighlights } from "../hooks/useHighlights";
-import { selectedSegments } from "../lib/highlight-selection";
+import { selectedSegments, type SelectedSegment } from "../lib/highlight-selection";
+import { authorWords } from "@shared/pipeline/source-selection";
+import { readingModeInfo, type ReadingMode } from "@shared/pipeline/reading-modes";
+import { ReadingModePanel } from "./ReadingModePanel";
 import { ReaderNotes } from "./notes/ReaderNotes";
 import { markAt, type MarkTarget } from "./notes/highlight-marks";
 import { useReadingPosition } from "../hooks/useReadingPosition";
@@ -132,6 +135,9 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   const [showTTS, setShowTTS] = useState(false);
   const [showTextSettings, setShowTextSettings] = useState(false);
   const [showAI, setShowAI] = useState(false);
+  const [showReadingMode, setShowReadingMode] = useState(false);
+  /** The reader went back to the author's text without switching the mode off. */
+  const [peekOriginal, setPeekOriginal] = useState(false);
   const [showScene, setShowScene] = useState(false);
   /** A companion pill (check-in, series catch-up, way back) holds the bottom-left slot. */
   const [offerShown, setOfferShown] = useState(false);
@@ -176,7 +182,8 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   const theme = getThemeClasses(paper);
 
   // ── AI: per-book prefs, chapter artifacts (orchestrator ensure), settings ──────────
-  const { prefs } = useBookAIPrefs(filePath);
+  const { prefs, setPrefs } = useBookAIPrefs(filePath);
+  const readingMode: ReadingMode = prefs?.rewrite ?? "off";
   const { settings: aiSettings } = useAISettings();
   const readAloudOriginal = aiSettings?.readAloud === "original";
   const anchorsState = useReaderAnchors(filePath);
@@ -200,7 +207,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   );
 
   const pipeline = useChapterPipeline(filePath, currentChapter, {
-    showRewrite: !!prefs && prefs.rewrite !== "off",
+    showRewrite: readingMode !== "off" && !peekOriginal,
     showFormat: !!prefs?.formatting,
     entities: !!prefs?.knowledge,
     withOriginal: readAloudOriginal,
@@ -220,7 +227,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   }, [chapterId]);
 
   // Queue this chapter's AI work (and prefetch the next) through the orchestrator.
-  useChapterArtifacts(filePath, currentChapter, { ensure: true, totalChapters: totalChapters || undefined });
+  const chapterAI = useChapterArtifacts(filePath, currentChapter, { ensure: true, totalChapters: totalChapters || undefined });
 
   // Prefs decide which layers `chapters:artifacts` serves: re-read them when prefs change.
   const prefsKey = prefs ? JSON.stringify(prefs) : "";
@@ -540,14 +547,14 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
       else resumeSaving();
       handleChapterChange(i, { quiet: extra?.quiet, via: "jump", force: true });
     }, [handleChapterChange, sim, holdSaving, resumeSaving]),
-    otherPanelOpen: showTOC || showScene || showTTS || showTextSettings || showAI || assistantOpen || showNotebook,
-    closeOtherPanels: useCallback(() => { setShowTOC(false); setShowScene(false); setShowTTS(false); setShowTextSettings(false); setShowAI(false); setShowNotebook(false); }, []),
+    otherPanelOpen: showTOC || showScene || showTTS || showTextSettings || showReadingMode || showAI || assistantOpen || showNotebook,
+    closeOtherPanels: useCallback(() => { setShowTOC(false); setShowScene(false); setShowTTS(false); setShowTextSettings(false); setShowReadingMode(false); setShowAI(false); setShowNotebook(false); }, []),
     suspended: speedReaderActive,
   });
   const { onPageTurn } = nav;
 
   // Words on the page, and time left at the reader's own pace.
-  const attentionElsewhere = showTOC || showScene || showTTS || showTextSettings || showAI || assistantOpen || showNotebook || showBranchList
+  const attentionElsewhere = showTOC || showScene || showTTS || showTextSettings || showReadingMode || showAI || assistantOpen || showNotebook || showBranchList
     || !!entityCard || !!entityMenu || !!define || !!markTarget
     || companionOpen || nav.findOpen || nav.goToOpen || !!nav.note || !!nav.externalUrl || !!nav.viewer;
   const { pageWords, timeLeft, recordTurn } = useReadingPace({
@@ -695,7 +702,20 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   }, [isImageBook, speedReaderActive, isTTSActive, tts.actions, flipAutoTurn]);
   const autoTurnInFooter = autoStatus !== "off" && (!settings.immersiveMode || immersiveVisible);
 
+  // ── Reading mode ─────────────────────────────────────────────────────────────────
+  const noKey = aiSettings?.hasKey === false;
+  const rewriteState = chapterAI.status?.kinds.rewrite ?? null;
+  const rewording = pipeline.layers.rewrite !== "applied" && !peekOriginal && !noKey
+    && (rewriteState === "missing" || rewriteState === "queued" || rewriteState === "running" || rewriteState === "stale");
+  const reworded = pipeline.layers.rewrite === "applied";
+  const chooseReadingMode = useCallback((mode: ReadingMode) => {
+    setPeekOriginal(false);
+    void setPrefs({ rewrite: mode });
+  }, [setPrefs]);
+  const flipOriginal = useCallback(() => setPeekOriginal((v) => !v), []);
+
   useReaderShortcuts({
+    "reader-original": () => { if (readingMode !== "off" && !isImageBook && !speedReaderActive) flipOriginal(); },
     "reader-ruler": () => { if (!isImageBook) updateSetting("rulerOn", !settings.rulerOn); },
     "reader-auto-turn": toggleAutoTurn,
   });
@@ -711,21 +731,23 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
     handleChapterChange(i, { via: "jump" });
   }, [handleChapterChange, resumeSaving]);
 
-  const toggleTOC = useCallback(() => { setShowScene(false); setShowTTS(false); setShowTextSettings(false); setShowAI(false); setShowTOC(v => !v); }, []);
-  const toggleTTS = useCallback(() => { setShowTOC(false); setShowScene(false); setShowTextSettings(false); setShowAI(false); setShowTTS(v => !v); }, []);
-  const toggleTextSettings = useCallback(() => { setShowTOC(false); setShowScene(false); setShowTTS(false); setShowAI(false); setShowTextSettings(v => !v); }, []);
-  const toggleAI = useCallback(() => { setShowTOC(false); setShowScene(false); setShowTTS(false); setShowTextSettings(false); setShowAI(v => !v); }, []);
+  const toggleTOC = useCallback(() => { setShowScene(false); setShowTTS(false); setShowTextSettings(false); setShowReadingMode(false); setShowAI(false); setShowTOC(v => !v); }, []);
+  const toggleTTS = useCallback(() => { setShowTOC(false); setShowScene(false); setShowTextSettings(false); setShowReadingMode(false); setShowAI(false); setShowTTS(v => !v); }, []);
+  const toggleTextSettings = useCallback(() => { setShowTOC(false); setShowScene(false); setShowTTS(false); setShowAI(false); setShowReadingMode(false); setShowTextSettings(v => !v); }, []);
+  const toggleAI = useCallback(() => { setShowTOC(false); setShowScene(false); setShowTTS(false); setShowTextSettings(false); setShowReadingMode(false); setShowAI(v => !v); }, []);
 
-  const toggleScene = useCallback(() => { setShowTOC(false); setShowTTS(false); setShowTextSettings(false); setShowAI(false); setShowNotebook(false); setShowScene(v => !v); }, []);
+  const toggleReadingMode = useCallback(() => { setShowTOC(false); setShowScene(false); setShowTTS(false); setShowTextSettings(false); setShowAI(false); setShowNotebook(false); setShowReadingMode(v => !v); }, []);
+
+  const toggleScene = useCallback(() => { setShowTOC(false); setShowTTS(false); setShowTextSettings(false); setShowReadingMode(false); setShowAI(false); setShowNotebook(false); setShowScene(v => !v); }, []);
 
   // The Notebook gives way when another panel opens (`otherPanelOpen` on <ReaderNotes>).
-  const toggleNotebook = useCallback(() => { setShowTOC(false); setShowScene(false); setShowTTS(false); setShowTextSettings(false); setShowAI(false); setAssistantOpen(false); setShowNotebook(v => !v); }, []);
+  const toggleNotebook = useCallback(() => { setShowTOC(false); setShowScene(false); setShowTTS(false); setShowTextSettings(false); setShowReadingMode(false); setShowAI(false); setAssistantOpen(false); setShowNotebook(v => !v); }, []);
   const closeNotebook = useCallback(() => setShowNotebook(false), []);
 
   const handleAssistantOpenChange = useCallback((open: boolean) => {
     setAssistantOpen(open);
     // One panel at a time: the Assistant shares the right slot with AI Tools and Text settings.
-    if (open) { setShowAI(false); setShowTextSettings(false); }
+    if (open) { setShowAI(false); setShowTextSettings(false); setShowReadingMode(false); }
   }, []);
 
   // ── Speed reader (same RenderedChapter: lexicon + entities applied) ──────────────
@@ -820,18 +842,27 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
 
   // ── Selection actions (Ask · Explain · Define · Who's this? · Quote · Save word) ──
   const quoteIdsRef = useRef(new Map<string, number>());
+  const sourceChapter = pipeline.source;
+  const inAuthorWords = useCallback((seg: SelectedSegment): SelectedSegment => {
+    const source = reworded ? sourceChapter?.paras.find((p) => p.id === seg.paraId)?.text : undefined;
+    const own = source ? authorWords(source, seg.text, lexicon) : null;
+    return own ? { ...seg, text: own.text, start: own.start } : seg;
+  }, [reworded, sourceChapter, lexicon]);
   const handleSaveQuote = useCallback(async (s: SelectionPayload) => {
     const api = window.electronAPI;
     if (!api || !chapter) return;
     const idx = chapter.byId[s.ref.paraId] ?? 0;
-    const saved = await api.quotesAdd(filePath, currentChapter, idx, s.text, chapterTitle, title).catch(() => null);
+    // A quote is the author's words, also when it was picked in a reworded chapter.
+    const marked = reworded ? selectedSegments(readerContentRef.current) : [];
+    const text = marked.length ? marked.map((m) => inAuthorWords(m).text).join("\n") : s.text;
+    const saved = await api.quotesAdd(filePath, currentChapter, idx, text, chapterTitle, title).catch(() => null);
     if (!saved) return;
     quoteIdsRef.current.set(s.text, saved.id);
-    void anchorsState.setAnchor({ kind: "quote", refId: String(saved.id), filePath, chapterId: s.ref.chapterId, paraId: s.ref.paraId, quote: s.text });
+    void anchorsState.setAnchor({ kind: "quote", refId: String(saved.id), filePath, chapterId: s.ref.chapterId, paraId: s.ref.paraId, quote: text });
     if (quoteToastTimer.current) clearTimeout(quoteToastTimer.current);
     setQuoteToastVisible(true);
     quoteToastTimer.current = setTimeout(() => setQuoteToastVisible(false), 2000);
-  }, [chapter, filePath, currentChapter, chapterTitle, title, anchorsState]);
+  }, [chapter, filePath, currentChapter, chapterTitle, title, anchorsState, reworded, inAuthorWords]);
 
   const findEntityByName = useCallback((name: string): string | null => {
     const n = name.trim().toLowerCase();
@@ -858,10 +889,10 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   const pageActions = useMemo(() => ({
     ...selectionActions,
     onHighlight: (s: SelectionPayload, color: HighlightColor) => {
-      addHighlight(s.ref.chapterId, selectedSegments(readerContentRef.current), color)
+      addHighlight(s.ref.chapterId, selectedSegments(readerContentRef.current).map(inAuthorWords), color)
         .catch((err) => console.warn("[reader] highlighting failed", err));
     },
-  }), [selectionActions, addHighlight]);
+  }), [selectionActions, addHighlight, inAuthorWords]);
 
   // ── Entities ──────────────────────────────────────────────────────────────────────
   const refAt = useCallback((paraIndex: number | undefined): ParaRef | null => {
@@ -966,6 +997,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
         else if (showNotebook) setShowNotebook(false);
         else if (nav.findOpen) nav.closeFind();
         else if (showAI) setShowAI(false);
+        else if (showReadingMode) setShowReadingMode(false);
         else if (showTextSettings) setShowTextSettings(false);
         else if (showTOC) setShowTOC(false);
         else if (showScene) setShowScene(false);
@@ -986,7 +1018,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [speedReaderActive, exitSpeedReader, showTextSettings, showTOC, showTTS, showAI, showScene, showNotebook, sim, isFullscreen, isTTSActive, isImageBook, tts.state.status, tts.actions, autoStatus, stopAutoTurn, pauseAutoTurn, nav]);
+  }, [speedReaderActive, exitSpeedReader, showTextSettings, showReadingMode, showTOC, showTTS, showAI, showScene, showNotebook, sim, isFullscreen, isTTSActive, isImageBook, tts.state.status, tts.actions, autoStatus, stopAutoTurn, pauseAutoTurn, nav]);
 
   // Arrow key page navigation
   useEffect(() => {
@@ -1094,6 +1126,11 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
           showFind={nav.findOpen} onFindToggle={nav.toggleFind}
           onSceneToggle={sceneAvailable ? (sceneDocked ? closeScene : toggleScene) : undefined}
           onTextSettingsToggle={toggleTextSettings}
+          showReadingMode={showReadingMode}
+          onReadingModeToggle={toggleReadingMode}
+          readingMode={readingMode !== "off" && (reworded || peekOriginal || rewording)
+            ? { label: readingModeInfo(readingMode).label, showingOriginal: peekOriginal, working: rewording, onFlip: flipOriginal }
+            : undefined}
           onBookmarkToggle={() => void bookmarkState.toggleBookmark()}
           onFullscreenToggle={toggleFullscreen}
           onAIToggle={toggleAI}
@@ -1106,6 +1143,21 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
         />
 
         <AnimatePresence>
+        {showReadingMode && !isImageBook && (
+          <ReadingModePanel
+            key="reading-mode"
+            mode={readingMode}
+            onModeChange={chooseReadingMode}
+            state={rewriteState}
+            error={chapterAI.status?.errors?.rewrite}
+            onRetry={() => void chapterAI.retry("rewrite")}
+            noKey={noKey}
+            onKeyReady={() => void chapterAI.retry("rewrite")}
+            showingOriginal={peekOriginal}
+            onShowOriginalChange={setPeekOriginal}
+            onClose={() => setShowReadingMode(false)}
+          />
+        )}
         {showTextSettings && !isImageBook && (
           <TextSettingsPanel
             key="text-settings"
@@ -1179,6 +1231,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
           totalChapters={totalChapters || undefined}
           chapterLabel={chapterLabel}
           onClose={() => setShowAI(false)}
+          onOpenReadingMode={toggleReadingMode}
           onOpenWiki={() => openWiki()}
           onOpenStyleDictionary={() => window.electronAPI?.openStyleDictionary({ filePath, title })}
           onOpenCompanion={isImageBook ? undefined : (v) => { setShowAI(false); setCompanion(v); }}
@@ -1191,7 +1244,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
         filePath={filePath} title={title} author={author} titles={displayTitles}
         highlights={highlights} anchorsState={anchorsState} bookmarkState={bookmarkState}
         open={showNotebook} onClose={closeNotebook}
-        otherPanelOpen={showTOC || showTTS || showTextSettings || showAI || showScene || assistantOpen || nav.findOpen}
+        otherPanelOpen={showTOC || showTTS || showTextSettings || showReadingMode || showAI || showScene || assistantOpen || nav.findOpen}
         target={markTarget} onTargetChange={setMarkTarget}
         onJump={navigateToRef}
       />
@@ -1330,6 +1383,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
           onPillChange={setOfferShown}
           chapterLabel={chapterLabel}
           onReveal={(ref, i) => navigateToRef(ref, i)}
+          onReadCleanedUp={readingMode === "off" ? () => chooseReadingMode("clean") : undefined}
           frontier={frontier}
           endOfChapter={endOfChapter}
           justStarted={justStarted}

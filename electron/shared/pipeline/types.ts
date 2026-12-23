@@ -111,7 +111,8 @@ export interface BookContentV2 {
 /** Keyed by SOURCE ParaId, strictly 1:1. A dropped paragraph is explicit, never a missing key. */
 export type RewriteEntry = { html: string } | { dropped: true };
 
-export type RewriteMode = "polish" | "concise";
+/** Labels and one-line descriptions: `reading-modes.ts`. */
+export type RewriteMode = "polish" | "clean" | "concise" | "brief";
 
 export interface RewriteLayer {
   mode: RewriteMode;

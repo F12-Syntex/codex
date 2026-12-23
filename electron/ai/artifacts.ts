@@ -10,6 +10,7 @@ import type { SqlDb } from "../db/sql";
 import type {
   AIEventOf, ArtifactKind, ArtifactStore, BookAIPrefs, ChapterArtifact,
 } from "../shared/ai/types";
+import { isReadingMode } from "../shared/pipeline/reading-modes";
 import type { ChapterId } from "../shared/pipeline/types";
 
 export type ArtifactEventSink = (e: AIEventOf<"artifact">) => void;
@@ -169,7 +170,7 @@ function sanitizePrefs(p: Partial<BookAIPrefs>, base: BookAIPrefs): BookAIPrefs 
   const bool = (v: unknown, d: boolean) => (typeof v === "boolean" ? v : d);
   return {
     titles: bool(p.titles, base.titles),
-    rewrite: p.rewrite === "off" || p.rewrite === "polish" || p.rewrite === "concise" ? p.rewrite : base.rewrite,
+    rewrite: isReadingMode(p.rewrite) ? p.rewrite : base.rewrite,
     formatting: bool(p.formatting, base.formatting),
     knowledge: bool(p.knowledge, base.knowledge),
     comments: bool(p.comments, base.comments),

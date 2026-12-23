@@ -20,7 +20,7 @@ export const DEFAULT_MODELS: Record<ModelRole, string> = {
 
 export const MODEL_ROLE_INFO: Record<ModelRole, { label: string; description: string }> = {
   fast: { label: "Fast", description: "Titles, quick lookups and tagging" },
-  rewrite: { label: "Rewrite", description: "Polished and concise chapter rewrites" },
+  rewrite: { label: "Reading modes", description: "Cleaned up, concise and brief chapters" },
   format: { label: "Format", description: "Chapter formatting and styles" },
   analysis: { label: "Analysis", description: "Wiki knowledge, recaps and comments" },
   chat: { label: "Chat", description: "The assistant, Define and Translate" },

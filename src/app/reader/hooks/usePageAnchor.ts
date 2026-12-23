@@ -10,12 +10,15 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from "react";
-import { firstPointFrom, pageOf, type TextPoint } from "../lib/page-geometry";
+import { scaleOffset } from "@shared/pipeline/source-selection";
+import { firstPointFrom, pageOf, paraLength, type TextPoint } from "../lib/page-geometry";
 
 export interface PageAnchor {
   chapterId: string;
   paraId: string;
   offset: number;
+  /** Length of the paragraph `offset` was taken in: a reading mode makes it longer or shorter. */
+  length?: number;
   /** Page it was last seen on. */
   page: number;
   /** Taken on the first page, so it stands for the start of the chapter. A layout change never sets this. */
@@ -80,7 +83,7 @@ export function usePageAnchor({ control, sliderRef, chapterId, currentPage, stri
         if (index < 0) anchorRef.current = null;
         return;
       }
-      page = pageOf(slider, index, el.dataset.paraId === a.paraId ? a.offset : 0, stride);
+      page = pageOf(slider, index, el.dataset.paraId === a.paraId ? scaleOffset(a.offset, a.length, paraLength(el)) : 0, stride);
     }
     a.page = page;
     if (page === pageRef.current) return;
@@ -107,7 +110,7 @@ export function usePageAnchor({ control, sliderRef, chapterId, currentPage, stri
     const found = firstPointFrom(slider, currentPage, stride);
     const start = found && pageOf(slider, found.index, found.offset, stride) === currentPage ? found : null;
     if (!kept) {
-      anchorRef.current = start ? { chapterId, paraId: start.paraId, offset: start.offset, page: currentPage, atStart: currentPage === 0 } : null;
+      anchorRef.current = start ? { chapterId, paraId: start.paraId, offset: start.offset, length: start.length, page: currentPage, atStart: currentPage === 0 } : null;
     }
     onPageInfo({
       chapterId,
