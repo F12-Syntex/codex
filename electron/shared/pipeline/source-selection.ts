@@ -47,3 +47,38 @@ export function locateInSource(sourceText: string, displayText: string, lexicon?
   }
   return null;
 }
+
+/**
+ * What to keep of text the reader marked in a reworded paragraph: the author's own words, so a
+ * saved quote or highlight never puts the rewording in the author's mouth. Null when the text is
+ * already the book's (keep it as selected) or its place can't be found.
+ */
+export function authorWords(sourceText: string, displayText: string, lexicon?: Lexicon | null): SourceSelection | null {
+  const loc = locateInSource(sourceText, displayText, lexicon);
+  if (!loc) return null;
+  const same = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
+  const shown = same(displayText);
+  return same(loc.text) === shown || same(loc.text) === same(unapplyLexiconText(displayText, lexicon)) ? null : wholeSentences(sourceText, displayText, loc);
+}
+
+/** The match runs from shared word to shared word. Where whole sentences were marked, take in the
+ *  few words before it that open the author's sentence, and the punctuation that closes it. */
+function wholeSentences(source: string, shown: string, loc: SourceSelection): SourceSelection {
+  let { start, end } = loc;
+  const t = shown.trim();
+  if (/^[“"‘'([]?\p{Lu}/u.test(t)) {
+    const opening = /(?:^|[.!?…]["”’')\]]*\s+)([^.!?…]{0,40})$/u.exec(source.slice(0, start));
+    if (opening) start -= opening[1].length;
+  }
+  if (/[.!?…]["”’')\]]*$/u.test(t)) end += /^[.!?…]*["”’')\]]*/u.exec(source.slice(end))![0].length;
+  return { text: source.slice(start, end), start, end };
+}
+
+/**
+ * The same place in another wording of a paragraph: `offset` characters into a text of `from`
+ * characters, carried over to one of `to`. Unknown `from` (saved by an older version) keeps it.
+ */
+export function scaleOffset(offset: number, from: number | undefined, to: number): number {
+  if (!from || from === to || to <= 0) return offset;
+  return Math.min(to - 1, Math.round((offset / from) * to));
+}

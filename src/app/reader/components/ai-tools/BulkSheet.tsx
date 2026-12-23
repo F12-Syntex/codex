@@ -8,6 +8,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Layers, Play } from "lucide-react";
+import { readingModeInfo } from "@shared/pipeline/reading-modes";
 import type { ChapterKind } from "@shared/ai/types";
 import { cn } from "@/lib/utils";
 import { GlassModal } from "@/components/ui/glass-modal";
@@ -121,14 +122,14 @@ export function BulkSheet({
                 label={meta.label}
                 description={
                   on ? (
-                    k === "rewrite" && prefs ? (prefs.rewrite === "polish" ? "Polish · fixes errors" : "Concise · tighter prose") : meta.description
+                    k === "rewrite" && prefs ? `${readingModeInfo(prefs.rewrite).label} · ${readingModeInfo(prefs.rewrite).description}` : meta.description
                   ) : (
                     <span>
                       Off for this book ·{" "}
                       <button
                         type="button"
                         className="focus-ring rounded-xs font-medium text-brand hover:underline"
-                        onClick={() => void setPrefs(k === "rewrite" ? { rewrite: "concise" } : k === "title" ? { titles: true } : k === "format" ? { formatting: true } : { [k]: true })}
+                        onClick={() => void setPrefs(k === "rewrite" ? { rewrite: "clean" } : k === "title" ? { titles: true } : k === "format" ? { formatting: true } : { [k]: true })}
                       >
                         Turn on
                       </button>

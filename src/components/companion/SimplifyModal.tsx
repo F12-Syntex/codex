@@ -6,6 +6,7 @@ import * as React from "react";
 import type { SimplifyInput, SimplifyLevel, SimplifyOutput } from "@shared/assistant/types";
 import { Priority } from "@shared/ai/types";
 import { GlassModal } from "@/components/ui/glass-modal";
+import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useAIJob } from "@/lib/ai/useAIJob";
 import type { SelectionPayload } from "@/lib/assistant/selection";
@@ -17,11 +18,12 @@ const LEVELS: { value: SimplifyLevel; label: string }[] = [
 ];
 const HINT: Record<SimplifyLevel, string> = { plain: "Everyday words, every detail kept", simple: "Short sentences and common words" };
 
-export function SimplifyModal({ open, onClose, selection, bookTitle }: {
+export function SimplifyModal({ open, onClose, selection, bookTitle, onReadCleanedUp }: {
   open: boolean;
   onClose: () => void;
   selection: SelectionPayload;
   bookTitle?: string;
+  onReadCleanedUp?: () => void;
 }) {
   const t = useDisplayText();
   const [level, setLevel] = React.useState<SimplifyLevel>("plain");
@@ -56,6 +58,12 @@ export function SimplifyModal({ open, onClose, selection, bookTitle }: {
             )}
           </section>
         </div>
+        {onReadCleanedUp && (
+          <div className="flex items-center justify-between gap-3 rounded-lg bg-fill-quaternary px-3 py-2">
+            <p className="text-xs text-label-secondary">Is the whole book hard going? Cleaned up smooths every chapter and keeps the author’s voice.</p>
+            <Button size="sm" variant="secondary" onClick={() => { onReadCleanedUp(); onClose(); }}>Read it cleaned up</Button>
+          </div>
+        )}
       </GlassModal.Body>
     </GlassModal>
   );

@@ -32,6 +32,8 @@ interface SavedPosition {
   offset?: number;
   /** The place is the top of the chapter. Scrolling, page 0 can be further down. */
   atStart?: boolean;
+  /** Length of the paragraph the offset was taken in. */
+  length?: number;
 }
 
 interface UseReadingPositionOptions {
@@ -92,7 +94,7 @@ export function useReadingPosition({
         const index = byId >= 0 ? byId : Math.max(0, Math.min(Number(p.chapter) || 0, chapters.length - 1));
         const page = Math.max(0, Math.floor(Number(p.page) || 0));
         if (byId >= 0 && p.chapterId && p.paraId) {
-          anchorRef.current = { chapterId: p.chapterId, paraId: p.paraId, offset: Math.max(0, Number(p.offset) || 0), page, atStart: p.atStart ?? page === 0 };
+          anchorRef.current = { chapterId: p.chapterId, paraId: p.paraId, offset: Math.max(0, Number(p.offset) || 0), length: Number(p.length) || undefined, page, atStart: p.atStart ?? page === 0 };
         }
         onRestore(index, page);
         setRestored(true); // in the same render as the page, before anything replaces the anchor
@@ -111,7 +113,7 @@ export function useReadingPosition({
     const saved: SavedPosition = { chapter: currentChapter, page: currentPage, totalChapters: chapters.length, ...(totalPages !== undefined && { totalPages }) };
     const numbered = Object.keys(chapterLabels).length;
     if (numbered > 0) Object.assign(saved, { number: chapterLabels[currentChapter] ?? null, numbered });
-    if (id && a?.chapterId === id) Object.assign(saved, { chapterId: id, paraId: a.paraId, offset: a.offset, atStart: a.atStart });
+    if (id && a?.chapterId === id) Object.assign(saved, { chapterId: id, paraId: a.paraId, offset: a.offset, length: a.length, atStart: a.atStart });
     void window.electronAPI?.setSetting(key, JSON.stringify(saved));
   }, [chapters, currentChapter, currentPage, totalPages, chapterLabels, key]);
 

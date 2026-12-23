@@ -9,6 +9,7 @@
  */
 
 import type { Frontier } from "../knowledge/types";
+import type { ReadingMode } from "../pipeline/reading-modes";
 import type { ChapterId, FormatLayer, ParaId, ParaRef, RewriteLayer } from "../pipeline/types";
 
 // ── Models, priorities, tasks ───────────────────────────────────────────────
@@ -217,7 +218,8 @@ export interface CacheStats {
 /** Per-book AI preferences (`book_ai_prefs`); `AISettings.defaults` applies when a book has none. */
 export interface BookAIPrefs {
   titles: boolean;
-  rewrite: "off" | "polish" | "concise";
+  /** Reading mode: the original text ("off") or a reworded version (`reading-modes.ts`). */
+  rewrite: ReadingMode;
   formatting: boolean;
   knowledge: boolean;
   comments: boolean;
@@ -252,7 +254,8 @@ export type PublicAISettings = AISettings & {
 // ── Chapter artifacts + orchestrator (WS-D, AI_AUDIT §4.4.6) ────────────────
 
 /** Kinds stored as `chapter_artifacts` rows. */
-export type ArtifactKind = "title" | "rewrite" | "format" | "comments" | "recap";
+/** `voice`: notes on how the author writes, one row per book (`BOOK_CHAPTER_ID`). */
+export type ArtifactKind = "title" | "rewrite" | "format" | "comments" | "recap" | "voice";
 
 /** Kinds the orchestrator tracks per chapter ("knowledge" is a run, not an artifact). */
 export type ChapterKind = "title" | "rewrite" | "format" | "comments" | "knowledge";

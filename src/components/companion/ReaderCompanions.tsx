@@ -40,6 +40,8 @@ export interface ReaderCompanionsProps {
   onOpenChange: (open: boolean) => void;
   chapterLabel: (index: number) => string;
   onReveal: (ref: ParaRef, chapterIndex: number) => void;
+  /** Turn the Cleaned up reading mode on; omit when a mode is on already. */
+  onReadCleanedUp?: () => void;
   frontier: Frontier | null;
   /** The chapter whose last page is showing, or null (also null while listening or speed reading). */
   endOfChapter: number | null;
@@ -88,7 +90,7 @@ function viewKey(v: CompanionView): string {
   }
 }
 
-function Companion({ filePath, bookTitle, view, chapterLabel, onReveal, onOpenChange, onDone, onChanged }: ReaderCompanionsProps & {
+function Companion({ filePath, bookTitle, view, chapterLabel, onReveal, onReadCleanedUp, onOpenChange, onDone, onChanged }: ReaderCompanionsProps & {
   view: CompanionView;
   onDone: () => void;
   onChanged: () => void;
@@ -117,7 +119,7 @@ function Companion({ filePath, bookTitle, view, chapterLabel, onReveal, onOpenCh
       {view.kind === "checkIn" && <CheckInModal {...base} chapterIndex={view.chapterIndex} chapterLabel={chapterLabel} onReveal={reveal} onChanged={onChanged} />}
       {view.kind === "story" && <StoryModal {...base} entity={view.entity} chapterLabel={chapterLabel} onReveal={reveal} />}
       {view.kind === "series" && <SeriesCatchupModal {...base} />}
-      {view.kind === "simplify" && <SimplifyModal open={base.open} onClose={base.onClose} bookTitle={bookTitle} selection={view.selection} />}
+      {view.kind === "simplify" && <SimplifyModal open={base.open} onClose={base.onClose} bookTitle={bookTitle} selection={view.selection} onReadCleanedUp={onReadCleanedUp} />}
       <CornerPill
         filePath={filePath}
         show={state === "aside"}

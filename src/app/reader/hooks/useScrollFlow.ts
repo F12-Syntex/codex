@@ -12,8 +12,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { useReducedMotion } from "motion/react";
 import { OverscrollGate, scrollPageAt, type ScrollMetrics } from "@shared/reader-comfort";
+import { scaleOffset } from "@shared/pipeline/source-selection";
 import { shouldIgnoreShortcut } from "@/lib/shortcuts";
-import { firstPointBelow, parasBetween, topOf } from "../lib/page-geometry";
+import { firstPointBelow, paraLength, parasBetween, topOf } from "../lib/page-geometry";
 import type { PositionControl } from "./usePageAnchor";
 
 interface UseScrollFlowOptions {
@@ -93,7 +94,7 @@ export function useScrollFlow({
     const start = firstPointBelow(slider, y);
     const a = anchorRef.current;
     const kept = keep && a?.chapterId === chapterId;
-    if (!kept) anchorRef.current = start ? { chapterId, paraId: start.paraId, offset: start.offset, page, atStart: y <= 1 } : null;
+    if (!kept) anchorRef.current = start ? { chapterId, paraId: start.paraId, offset: start.offset, length: start.length, page, atStart: y <= 1 } : null;
     shownPage.current = page;
     onPageInfo({ chapterId, page, start, end: firstPointBelow(slider, y + viewHeight), cause: kept ? "reflow" : "turn" });
     reportRange();
@@ -128,7 +129,7 @@ export function useScrollFlow({
         return;
       }
       const el = slider.querySelector<HTMLElement>(`[data-para-idx="${index}"]`);
-      y = topOf(slider, index, el?.dataset.paraId === a.paraId ? a.offset : 0);
+      y = topOf(slider, index, el?.dataset.paraId === a.paraId ? scaleOffset(a.offset, a.length, paraLength(el)) : 0);
       if (y < 0) return;
     }
     go(y, { smooth: false, keep: true });

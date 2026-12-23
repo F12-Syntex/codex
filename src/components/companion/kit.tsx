@@ -102,7 +102,7 @@ export function JobState({ job, loading, onRetry, className }: {
   );
 }
 
-function NoKey({ invalid, onReady, className }: { invalid: boolean; onReady: () => void; className?: string }) {
+export function NoKey({ invalid = false, onReady, className }: { invalid?: boolean; onReady: () => void; className?: string }) {
   const [open, setOpen] = React.useState(false);
   const { hasKey } = useAIHealth();
   return (

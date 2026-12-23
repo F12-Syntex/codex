@@ -22,6 +22,7 @@ export const SHORTCUT_REGISTRY: ShortcutDefinition[] = [
   { id: "reader-goto", label: "Go to chapter or %", keys: "Ctrl+G", category: "Reading", scope: "reader" },
   { id: "reader-back", label: "Back after a jump", keys: "Alt+Left", category: "Reading", scope: "reader" },
   { id: "reader-forward", label: "Forward", keys: "Alt+Right", category: "Reading", scope: "reader" },
+  { id: "reader-original", label: "Show the Original Text", keys: "O", category: "Reading", scope: "reader" },
   { id: "reader-ruler", label: "Reading Ruler", keys: "Shift+R", category: "Reading", scope: "reader" },
   { id: "reader-ruler-move", label: "Move Ruler Line by Line", keys: "↑+↓", category: "Reading", scope: "reader" },
   { id: "reader-auto-turn", label: "Auto Page Turn", keys: "Shift+T", category: "Reading", scope: "reader" },

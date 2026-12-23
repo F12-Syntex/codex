@@ -32,6 +32,7 @@ import type { KnowledgeReader } from "../shared/knowledge/types";
 import type {
   BookContentV2, ChapterId, FormatEntry, FormatLayer, ParaId, RewriteLayer, RewriteMode, SourceChapter,
 } from "../shared/pipeline/types";
+import { REWRITE_MODES } from "../shared/pipeline/reading-modes";
 import type { ArtifactMeta, SqlArtifactStore, SqlPrefsStore } from "./artifacts";
 import { buildStyleContext, type SqlStyleStore } from "./style";
 import { formatRenamedTitle, isStructuralTitle, needsTitle, TITLE_BATCH_MAX, TITLE_PREVIEW_CHARS } from "./prompts/title";
@@ -350,7 +351,7 @@ export class ChapterOrchestrator {
         if (!this.eligible(ch, k)) continue;
         totals[k].total++;
         if (k === "rewrite" && prefs.rewrite === "off") {
-          if (this.validRewrite(ch, "concise", idx) || this.validRewrite(ch, "polish", idx)) totals[k].ready++;
+          if (REWRITE_MODES.some((m) => this.validRewrite(ch, m, idx))) totals[k].ready++;
         } else if (this.artifactState(ch, k, prefs, idx) === "ready") {
           totals[k].ready++;
         }
@@ -803,7 +804,7 @@ export class ChapterOrchestrator {
   // ── Clear ────────────────────────────────────────────────────────────────
 
   /** Per chapter and per kind ("all" = every artifact kind). Cancels matching in-flight work first. */
-  clear(filePath: string, kind: ChapterKind | "all" | "recap", chapterIndex?: number): number {
+  clear(filePath: string, kind: ChapterKind | "all" | "recap" | "voice", chapterIndex?: number): number {
     for (const e of [...this.inflight.values()]) {
       if (e.filePath !== filePath) continue;
       if (kind !== "all" && e.kind !== kind) continue;
