@@ -22,7 +22,7 @@ import { SHORTCUT_REGISTRY } from "@/lib/shortcuts";
 import type { ThemeConfig } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
-type DockModal = "theme" | "shortcuts" | null;
+export type DockModal = "theme" | "shortcuts" | null;
 
 interface DockProps {
   theme: ThemeConfig;
@@ -32,6 +32,9 @@ interface DockProps {
   /** Optional: show a sidebar toggle in the dock. */
   sidebarVisible?: boolean;
   onToggleSidebar?: () => void;
+  /** Which panel is open; owned by the shell so other surfaces can open one. */
+  activeModal: DockModal;
+  onActiveModalChange: (modal: DockModal) => void;
 }
 
 const SHEET_SPRING = { type: "spring", stiffness: 420, damping: 34, mass: 0.9 } as const;
@@ -261,17 +264,16 @@ function DockItem({
 
 const DOCK_SPRING = { type: "spring", stiffness: 260, damping: 26 } as const;
 
-export function Dock({ theme, onThemeChange, hidden = false, sidebarVisible, onToggleSidebar }: DockProps) {
-  const [activeModal, setActiveModal] = useState<DockModal>(null);
+export function Dock({ theme, onThemeChange, hidden = false, sidebarVisible, onToggleSidebar, activeModal, onActiveModalChange: setActiveModal }: DockProps) {
   const reduce = useReducedMotion();
 
-  const toggle = (modal: DockModal) => setActiveModal((v) => (v === modal ? null : modal));
+  const toggle = (modal: DockModal) => setActiveModal(activeModal === modal ? null : modal);
   const close = () => setActiveModal(null);
 
   // A sunk dock can't own an open panel.
   useEffect(() => {
     if (hidden) setActiveModal(null);
-  }, [hidden]);
+  }, [hidden, setActiveModal]);
 
   useEffect(() => {
     if (!activeModal) return;
@@ -283,7 +285,7 @@ export function Dock({ theme, onThemeChange, hidden = false, sidebarVisible, onT
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [activeModal]);
+  }, [activeModal, setActiveModal]);
 
   return (
     <>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 import {
   Folder,
@@ -27,6 +27,7 @@ import { SpotlightCard } from "@/components/ui/spotlight-card";
 import { GlassModal } from "@/components/ui/glass-modal";
 import { APP_VERSION } from "@/lib/version";
 import { ThemePanel } from "@/components/theme-panel";
+import { ReadingStatusGroup } from "@/components/settings/reading-status-group";
 import { IntelligencePane, AICacheGroup } from "@/components/settings/intelligence-pane";
 import { chapters, hasRpc } from "@/lib/ai/bridge";
 import type { ThemeConfig } from "@/lib/theme";
@@ -93,17 +94,22 @@ export function SettingsPage({ onImportItems, activeSection, theme, onThemeChang
   const hasApi = !!api && "getSetting" in api && "setSetting" in api && "scanFolder" in api;
 
   // Load saved settings on mount
-  useState(() => {
+  useEffect(() => {
     if (!hasApi) return;
+    let live = true;
     Promise.all([
       api!.getSetting("libraryPath"),
       api!.getSetting("autoScan"),
     ]).then(([path, scan]) => {
+      if (!live) return;
       if (path) setLibraryPath(path);
       if (scan) setAutoScan(scan === "true");
     });
-    loadReplacements().then(setWordReplacements);
-  });
+    loadReplacements().then((r) => live && setWordReplacements(r));
+    return () => {
+      live = false;
+    };
+  }, [api, hasApi]);
 
   const handleSelectFolder = async () => {
     const folder = await api?.selectFolder?.();
@@ -401,6 +407,8 @@ export function SettingsPage({ onImportItems, activeSection, theme, onThemeChang
                   )}
                 </ListGroup>
               )}
+
+              {activeTab === "library" && <ReadingStatusGroup />}
 
               {activeTab === "appearance" && theme && onThemeChange && (
                 <ThemePanel theme={theme} onThemeChange={onThemeChange} />

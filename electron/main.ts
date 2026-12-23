@@ -36,7 +36,8 @@ import { registerAll } from "./ipc/registry";
 import { getAIRuntime, peekAIRuntime } from "./ai/runtime";
 import { PROTECTED_SETTINGS, readLegacySetting, writeLegacySetting } from "./ai/legacy";
 import { safeExternalUrl } from "./shared/pipeline/links";
-import { configureReaderOpener, trackReaderWindow } from "./book/windows";
+import { getLibraryReading } from "./library/ipc";
+import { configureReaderOpener, onBookLastWindowClosed, trackReaderWindow } from "./book/windows";
 import { configureNotesIO } from "./book/notes";
 
 const SUPPORTED_EXTENSIONS = [".epub", ".pdf", ".cbz", ".cbr", ".mobi"];
@@ -227,6 +228,7 @@ function createWindow() {
   };
   ipcMain.handle("reader:open", (_event, bookInfo: ReaderBookInfo) => {
     openReaderWindow(bookInfo);
+    getLibraryReading()?.opened(bookInfo.filePath);
   });
   configureReaderOpener((filePath, ref) => {
     let row: { id: number; title: string; author: string; cover: string | null; format: string } | undefined;
@@ -468,12 +470,14 @@ function createWindow() {
   // ── Library: move item (change view) ──────────────
 
   ipcMain.handle("library:move-item", (_event, id: number, targetView: string) => {
+    getLibraryReading()?.manualMove(id, targetView);
     return moveItem(id, targetView);
   });
 
   // ── Library: transfer item (change section + view) ─
 
   ipcMain.handle("library:transfer-item", (_event, id: number, targetSection: string, targetView: string) => {
+    getLibraryReading()?.manualMove(id, targetView);
     return transferItem(id, targetSection, targetView);
   });
 
@@ -494,7 +498,8 @@ function createWindow() {
   ipcMain.handle("library:set-setting", (_event, key: string, value: string) => {
     const rt = peekAIRuntime();
     if (rt && writeLegacySetting(rt.settings, (k) => rt.setApiKey(k), key, value)) return;
-    return setSetting(key, value);
+    setSetting(key, value);
+    if (key.startsWith("readProgress:")) getLibraryReading()?.progressSaved(key.slice("readProgress:".length), value);
   });
 
   ipcMain.handle("library:get-all-settings", () => {
@@ -660,6 +665,9 @@ function createWindow() {
   ipcMain.handle("installer:proxy-image", async (_event, url: string) => {
     return fetchImageAsDataUrl(url);
   });
+
+  // Library cards show the final position once a book's reader is closed.
+  onBookLastWindowClosed((filePath) => getLibraryReading()?.refresh(filePath));
 
   // Resume any interrupted downloads
   getDownloadManager().resumeOnStartup();

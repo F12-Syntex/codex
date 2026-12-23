@@ -34,7 +34,7 @@ import type {
 import type { FindRequest, FindResult } from "./find/types";
 
 export type { CancelSelector } from "./ai/types";
-import type { LibraryRpcMap } from "./library/types";
+import type { LibraryEvent, LibraryRpcMap } from "./library/types";
 import type { NoteItem, NotesExportRequest, SaveResult } from "./notes/types";
 
 /** `library:*` (smart tagging + series, WS-E Phase 2d) is declared in `./library/types.ts`. */
@@ -170,6 +170,8 @@ export type RpcResult<K extends RpcChannel> = Awaited<ReturnType<RpcMap[K]>>;
 /** Main → renderer broadcast channels and their payloads. */
 export interface EventMap {
   "ai:event": AIEvent;
+  /** Live reading progress and automatic shelf moves. */
+  "library:event": LibraryEvent;
 }
 
 export type EventChannel = keyof EventMap;
@@ -181,7 +183,7 @@ export type EventChannel = keyof EventMap;
 export const RPC_CHANNEL_RE = /^(ai|chapters|bulk|style|book|lexicon|knowledge|assistant|vocab|library):/;
 
 /** Events the preload lets a renderer subscribe to through `on`. */
-export const EVENT_CHANNELS: readonly EventChannel[] = ["ai:event"];
+export const EVENT_CHANNELS: readonly EventChannel[] = ["ai:event", "library:event"];
 
 export function isAllowedChannel(channel: unknown): channel is string {
   return typeof channel === "string" && channel.length <= 128 && RPC_CHANNEL_RE.test(channel);

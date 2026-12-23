@@ -5,10 +5,12 @@ export interface ShortcutDefinition {
   category: string;
   /** "reader": works in the book window only; listed in the panel, ignored by the library. */
   scope?: "reader";
+  /** Listed for reference; handled by the library grid, not by the window. */
+  grid?: boolean;
 }
 
 export const SHORTCUT_REGISTRY: ShortcutDefinition[] = [
-  { id: "search", label: "Open Search", keys: "Ctrl+K", category: "General" },
+  { id: "search", label: "Search and Commands", keys: "Ctrl+K", category: "General" },
   { id: "import", label: "Import", keys: "Ctrl+I", category: "General" },
   { id: "toggle-sidebar", label: "Toggle Sidebar", keys: "Ctrl+B", category: "Navigation" },
   { id: "switch-books", label: "Switch to Books", keys: "Ctrl+1", category: "Navigation" },
@@ -23,6 +25,9 @@ export const SHORTCUT_REGISTRY: ShortcutDefinition[] = [
   { id: "reader-ruler-move", label: "Move Ruler Line by Line", keys: "↑+↓", category: "Reading", scope: "reader" },
   { id: "reader-auto-turn", label: "Auto Page Turn", keys: "Shift+T", category: "Reading", scope: "reader" },
   { id: "reader-auto-turn-pause", label: "Pause Auto Page Turn", keys: "Space", category: "Reading", scope: "reader" },
+  { id: "grid-move", label: "Move Between Books", keys: "←+↑+↓+→", category: "Books", grid: true },
+  { id: "grid-quick-look", label: "Quick Look", keys: "Space", category: "Books", grid: true },
+  { id: "grid-open", label: "Open Book", keys: "Enter", category: "Books", grid: true },
 ];
 
 export interface ParsedKeys {

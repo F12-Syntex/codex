@@ -142,7 +142,8 @@ test("isAllowedChannel: new area prefixes only", () => {
   assert.equal(isAllowedChannel("ai:" + "x".repeat(200)), false);
 });
 
-test("isAllowedEvent: only ai:event", () => {
+test("isAllowedEvent: only the declared event channels", () => {
+  assert.equal(isAllowedEvent("library:event"), true);
   assert.equal(isAllowedEvent("ai:event"), true);
   for (const bad of ["window:maximized", "update:status", "ai:other", "", 1, null]) assert.equal(isAllowedEvent(bad), false);
 });

@@ -21,6 +21,8 @@ interface SavedPosition {
   chapter: number;
   page: number;
   totalChapters: number;
+  /** Pages in the chapter, for library progress. */
+  totalPages?: number;
   chapterId?: ChapterId;
   paraId?: ParaId;
   offset?: number;
@@ -33,6 +35,8 @@ interface UseReadingPositionOptions {
   chapterId: string | null;
   currentChapter: number;
   currentPage: number;
+  /** Undefined until the chapter is laid out. */
+  totalPages?: number;
   /** Open somewhere else (a citation) instead of the saved position. */
   skipRestore: boolean;
   onSkipRestore: () => void;
@@ -43,7 +47,7 @@ interface UseReadingPositionOptions {
 const samePoint = (a: PageInfo["start"], b: PageInfo["start"]) => a?.paraId === b?.paraId && a?.offset === b?.offset;
 
 export function useReadingPosition({
-  filePath, book, chapter, chapterId, currentChapter, currentPage, skipRestore, onSkipRestore, onRestore, onReflow,
+  filePath, book, chapter, chapterId, currentChapter, currentPage, totalPages, skipRestore, onSkipRestore, onRestore, onReflow,
 }: UseReadingPositionOptions): {
   /** For `TextContent`. */
   control: PositionControl;
@@ -94,10 +98,10 @@ export function useReadingPosition({
     if (!chapters) return;
     const id = chapters[currentChapter]?.id;
     const a = anchorRef.current;
-    const saved: SavedPosition = { chapter: currentChapter, page: currentPage, totalChapters: chapters.length };
+    const saved: SavedPosition = { chapter: currentChapter, page: currentPage, totalChapters: chapters.length, ...(totalPages !== undefined && { totalPages }) };
     if (id && a?.chapterId === id) Object.assign(saved, { chapterId: id, paraId: a.paraId, offset: a.offset });
     void window.electronAPI?.setSetting(key, JSON.stringify(saved));
-  }, [chapters, currentChapter, currentPage, key]);
+  }, [chapters, currentChapter, currentPage, totalPages, key]);
 
   const [held, setHeld] = useState(false);
   const flushRef = useRef<(() => void) | null>(null);

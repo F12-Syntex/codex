@@ -64,7 +64,7 @@ import { openAssistant } from "@/lib/assistant/open";
 import { createSelectionActions, type SelectionPayload } from "@/lib/assistant/selection";
 import { useBookAIPrefs, useChapterArtifacts, useChapterTitles } from "@/lib/ai/chapters";
 import { useAISettings } from "@/lib/ai/useAISettings";
-import { hasRpc } from "@/lib/ai/rpc";
+import { hasRpc, rpc } from "@/lib/ai/rpc";
 import { onAIEvent } from "@/lib/ai/events";
 import { knowledge } from "@/lib/knowledge/bridge";
 import { useEntityIndex, useFrontier } from "@/lib/knowledge/useKnowledge";
@@ -282,7 +282,8 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
     if (pos.via === "tts" || pos.via === "speed") savingRef.current.resume();
     if (!filePath || !hasRpc()) return;
     knowledge.reportPosition(filePath, pos).catch(() => undefined);
-  }, [filePath]);
+    if (pos.atChapterEnd && pos.via !== "jump" && pos.chapterIndex >= totalChapters - 1) rpc("library:reading:end", filePath).catch(() => undefined);
+  }, [filePath, totalChapters]);
 
   const markReadAt = useCallback((paraId: ParaId) => {
     const ch = chapter;
@@ -455,6 +456,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   // and kept on the same words when the text is laid out anew.
   const { control: position, pageInfo, restored, holdSaving, resumeSaving } = useReadingPosition({
     filePath, book, chapter, chapterId, currentChapter, currentPage,
+    totalPages: measuredChapter === currentChapter ? totalPages : undefined,
     // Opened by `book:reveal`: land on the cited paragraph, not the saved position.
     skipRestore: !!initialReveal,
     onSkipRestore: () => { if (initialReveal) navigateToRef(initialReveal, undefined, false, { quiet: true }); },

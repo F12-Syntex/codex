@@ -239,18 +239,21 @@ function DropdownMenuSubContent({
   children,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.SubContent>) {
+  // Portaled: the parent menu scrolls, so a nested panel would be cut off.
   return (
-    <DropdownMenuPrimitive.SubContent
-      data-slot="dropdown-menu-sub-content"
-      className={cn(
-        menuPanel,
-        "origin-(--radix-dropdown-menu-content-transform-origin)",
-        className
-      )}
-      {...props}
-    >
-      {children}
-    </DropdownMenuPrimitive.SubContent>
+    <DropdownMenuPrimitive.Portal>
+      <DropdownMenuPrimitive.SubContent
+        data-slot="dropdown-menu-sub-content"
+        className={cn(
+          menuPanel,
+          "origin-(--radix-dropdown-menu-content-transform-origin)",
+          className
+        )}
+        {...props}
+      >
+        {children}
+      </DropdownMenuPrimitive.SubContent>
+    </DropdownMenuPrimitive.Portal>
   )
 }
 

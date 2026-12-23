@@ -354,7 +354,7 @@ export function deleteItem(id: number): void {
   if (item) {
     db.prepare("INSERT OR IGNORE INTO excluded_paths (filePath) VALUES (?)").run(item.filePath);
     // Drop the book's library-AI rows (tags, series, AI results) — mirrors LibraryStore.forget.
-    for (const t of ["item_tags", "item_series", "item_series_dismissed", "item_ai"]) {
+    for (const t of ["item_tags", "item_series", "item_series_dismissed", "item_ai", "item_reading"]) {
       try {
         db.prepare(`DELETE FROM ${t} WHERE file_path = ?`).run(item.filePath);
       } catch { /* table not created yet (library migrations not run) */ }

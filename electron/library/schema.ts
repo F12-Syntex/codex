@@ -54,4 +54,26 @@ export const libraryMigrations: Migration[] = [
       );
     `,
   },
+  {
+    version: 2,
+    name: "last read time and automatic shelf flags",
+    up: (db) => {
+      db.exec(`
+        -- One row per book that was read or re-shelved. The position itself stays in settings
+        -- (readProgress:<path>). Flags: see shared/library/reading-status.ts.
+        CREATE TABLE IF NOT EXISTS item_reading (
+          file_path TEXT PRIMARY KEY,
+          last_read_at INTEGER,
+          hold_open INTEGER NOT NULL DEFAULT 0,
+          hold_finish INTEGER NOT NULL DEFAULT 0,
+          reached_end INTEGER NOT NULL DEFAULT 0
+        );
+      `);
+      if (!db.get("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'reading_activity'")) return;
+      db.exec(`
+        INSERT OR IGNORE INTO item_reading (file_path, last_read_at)
+        SELECT filePath, CAST(strftime('%s', MAX(timestamp)) AS INTEGER) * 1000 FROM reading_activity GROUP BY filePath;
+      `);
+    },
+  },
 ];
