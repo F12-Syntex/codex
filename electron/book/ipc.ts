@@ -22,7 +22,7 @@ import { getReadMarks, setReadMark } from "./read-marks";
 import { addAnnotation, deleteAnchor, deleteAnnotation, listAnchors, listAnnotations, setAnchor } from "./anchors";
 import { configureLegacyMigration, ensureBookMigrated } from "./legacy-migrate";
 import { revealInReader } from "./windows";
-import { comicManifest, comicSizes, getComicView, setComicView } from "./comic-store";
+import { comicManifest, comicSizes, getComicView, prepareComicPlaces, setComicView } from "./comic-store";
 import { peekAIRuntime } from "../ai/runtime";
 
 let lexiconStore: LexiconStore | null = null;
@@ -61,6 +61,7 @@ export function registerBook(ctx: AreaContext, opts?: { parse?: ContentCacheDeps
 
   ctx.handle("book:comic", async (_meta, filePath) => {
     if (typeof filePath !== "string" || !filePath) throw new Error("book:comic: filePath required");
+    await prepareComicPlaces(ctx.db, filePath);
     return { manifest: await comicManifest(filePath), ...(await getComicView(ctx.db, filePath)) };
   });
   ctx.handle("book:comic:sizes", (_meta, filePath) => comicSizes(filePath));

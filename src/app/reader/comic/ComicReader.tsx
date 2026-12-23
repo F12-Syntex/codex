@@ -76,10 +76,9 @@ export function ComicReader({ filePath, title, author }: ComicReaderProps) {
     let live = true;
     void (async () => {
       try {
-        const [opened, saved] = await Promise.all([
-          book.comic(filePath),
-          Promise.resolve(window.electronAPI?.getSetting(progressKey)).catch(() => null),
-        ]);
+        // In this order: opening converts places saved by earlier versions.
+        const opened = await book.comic(filePath);
+        const saved = await Promise.resolve(window.electronAPI?.getSetting(progressKey)).catch(() => null);
         if (!live) return;
         const m = opened.manifest;
         settled.current = opened.view !== null;

@@ -17,6 +17,7 @@ import { cleanFilename, guessSeries, seriesKey } from "../shared/library/series"
 import { bookIdOf } from "../shared/pipeline/ids";
 import type { BookContent } from "../book-parser";
 import { openComicArchive, type ComicArchive } from "./comic-archive";
+import { migrateComicPlaces } from "./comic-places";
 import { imageMime } from "./image-info";
 import { settingsKV } from "./lexicon-store";
 
@@ -97,6 +98,12 @@ function openComic(filePath: string): Promise<OpenComic> {
 
 export async function comicManifest(filePath: string): Promise<ComicManifest> {
   return (await openComic(filePath)).manifest;
+}
+
+/** Convert places saved by earlier versions. Must finish before a window reads them. */
+export async function prepareComicPlaces(db: SqlDb, filePath: string): Promise<void> {
+  const { archive, manifest } = await openComic(filePath);
+  migrateComicPlaces(db, filePath, { entries: archive.entries, names: archive.names, sections: manifest.sections });
 }
 
 export async function comicSizes(filePath: string): Promise<ComicPageSize[]> {

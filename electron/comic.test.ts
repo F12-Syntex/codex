@@ -9,7 +9,7 @@ import { parseBookContentV2 } from "./book-parser";
 import { extractMetadata } from "./metadata";
 import { detectContainer, openComicArchive, removeComicTemp } from "./book/comic-archive";
 import {
-  closeAllComics, comicCover, comicManifest, comicPageResponse, comicSeriesKey, comicSizes, getComicView, parseComicInfo, setComicView,
+  closeAllComics, comicCover, comicManifest, comicPageResponse, comicSeriesKey, comicSizes, getComicView, parseComicInfo, prepareComicPlaces, setComicView,
 } from "./book/comic-store";
 import { imageMime, imageSize } from "./book/image-info";
 import {
@@ -177,6 +177,33 @@ test("view settings are remembered for every volume of a series, not for others"
   assert.deepEqual(await getComicView(db, other), { view: null, lastDirection: "rtl" });
   assert.equal(comicSeriesKey(db, "/x/Lone Book.cbz"), "lone book");
   await assert.rejects(setComicView(db, v1, "nope"), /invalid/);
+});
+
+test("places saved by earlier versions keep their page, once", async () => {
+  const db = await openSqlJsDb();
+  db.exec("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT); CREATE TABLE bookmarks (id INTEGER PRIMARY KEY, filePath TEXT, chapterIndex INTEGER, paragraphIndex INTEGER)");
+  const files: Record<string, Buffer> = { "__MACOSX/a/._1.jpg": png(1) };
+  for (const ch of ["a", "b", "c"]) for (let i = 1; i <= 10; i++) files[`${ch}/${i}.png`] = png(1);
+  const f = zip("old places.cbz", files);
+  // What the old reader numbered: all images in text order, in runs of 20.
+  const old = Object.keys(files).sort((a, b) => a.localeCompare(b));
+  const at = (name: string) => [Math.floor(old.indexOf(name) / 20), old.indexOf(name) % 20];
+  const marked = ["a/2.png", "b/10.png", "c/5.png"];
+  marked.forEach((n, i) => db.run("INSERT INTO bookmarks VALUES (?, ?, ?, ?)", [i, f, ...at(n)]));
+  const [chapter, page] = at("c/3.png");
+  db.run("INSERT INTO settings VALUES (?, ?)", [`readProgress:${f}`, JSON.stringify({ chapter, page, totalChapters: 2 })]);
+
+  const { pages, sections } = await comicManifest(f);
+  const check = () => {
+    const rows = db.all<{ chapterIndex: number; paragraphIndex: number }>("SELECT * FROM bookmarks ORDER BY id");
+    assert.deepEqual(rows.map((r) => pages[sections[r.chapterIndex].start + r.paragraphIndex].name), marked);
+    const p = JSON.parse(db.get<{ value: string }>("SELECT value FROM settings WHERE key = ?", [`readProgress:${f}`])!.value);
+    assert.deepEqual(p, { chapter: 2, page: 2, totalChapters: 3 });
+  };
+  await prepareComicPlaces(db, f);
+  check();
+  await prepareComicPlaces(db, f); // already converted: new places must not move
+  check();
 });
 
 test("image headers: JPEG past its metadata, WebP, GIF; type from bytes", () => {

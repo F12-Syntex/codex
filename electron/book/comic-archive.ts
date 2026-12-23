@@ -22,6 +22,8 @@ import { readZipEntry, readZipEntryStart, readZipIndex, type ZipEntry } from "./
 export interface ComicArchive {
   /** Page paths in reading order. */
   readonly names: string[];
+  /** Every file in a ZIP; empty for RAR, which earlier versions couldn't open. */
+  readonly entries: readonly string[];
   /** Raw image bytes. */
   readPage(index: number): Promise<Buffer>;
   /** Pixel sizes; {0,0} for a page whose header can't be read. */
@@ -84,6 +86,7 @@ function openZip(filePath: string): ComicArchive {
   };
   return {
     names: pages.map((e) => e.name),
+    entries: entries.map((e) => e.name),
     slowSizes: false,
     readPage: (i) => readZipEntry(filePath, pages[i]),
     async sizes() {
@@ -212,6 +215,7 @@ async function openRar(filePath: string): Promise<ComicArchive> {
 
   return {
     names,
+    entries: [],
     slowSizes: true,
     async readPage(i) {
       if (state[i] === "todo" && !solid) await unpack((k) => k === i).catch(() => undefined);

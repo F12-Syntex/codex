@@ -13,11 +13,14 @@ const NONE: ReaderBookmark[] = [];
 export function useComicBookmarks(filePath: string, sections: ComicSection[]) {
   const [rows, setRows] = useState<ReaderBookmark[]>(NONE);
 
+  // Only once the comic is open: opening converts bookmarks saved by earlier versions.
+  const opened = sections.length > 0;
   useEffect(() => {
+    if (!opened) return;
     window.electronAPI?.getBookmarks(filePath)
       .then((list) => setRows(Array.isArray(list) ? list.filter(Boolean) : NONE))
       .catch(() => setRows(NONE));
-  }, [filePath]);
+  }, [filePath, opened]);
 
   const bookmarks = useMemo<ComicBookmark[]>(
     () => rows
