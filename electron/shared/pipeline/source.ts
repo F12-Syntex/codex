@@ -80,7 +80,7 @@ export function buildSourceChapter(input: {
 }
 
 /**
- * Legacy parser output → `BookContentV2`. Image books (CBZ) carry bare data URIs in the legacy
+ * Legacy parser output → `BookContentV2`. Image books (comics) carry bare page links in the legacy
  * arrays; their paras get `<img>` html and kind "image", and the legacy mirrors stay as they were.
  */
 export function toBookContentV2(filePath: string, legacy: LegacyBookLike): BookContentV2 {

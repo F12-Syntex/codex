@@ -4,6 +4,10 @@ import { Suspense, useMemo } from "react";
 import { useSearchParams } from "next/navigation";
 import { useAppTheme } from "@/lib/use-app-theme";
 import { Reader } from "./components/Reader";
+import { ComicReader } from "./comic/ComicReader";
+
+/** Image archives get the page reader; everything else is text. */
+const COMIC_RE = /^(cbz|cbr)$/i;
 
 function LoadingScreen() {
   return (
@@ -34,6 +38,10 @@ function ReaderPage() {
     () => (revealChapterId && revealParaId ? { chapterId: revealChapterId, paraId: revealParaId } : null),
     [revealChapterId, revealParaId],
   );
+
+  if (COMIC_RE.test(format) || COMIC_RE.test(filePath.split(".").pop() ?? "")) {
+    return <ComicReader filePath={filePath} title={title} author={author} />;
+  }
 
   return (
     <Reader

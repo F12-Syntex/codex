@@ -28,7 +28,10 @@ import {
   upsertBranch, getBranches, getBranchSegments, addSegment, deleteBranch,
 } from "./database";
 import { extractMetadata } from "./metadata";
-import { parseBookContent, parsePdfContent } from "./book-parser";
+import { parseAnyFormat } from "./book-parser";
+import { closeAllComics, comicCover, comicPageResponse } from "./book/comic-store";
+import { removeComicTemp, removeStaleComicTemp } from "./book/comic-archive";
+import { COMIC_PAGE_SCHEME } from "./shared/comic/types";
 import { EdgeTTS } from "@andresaya/edge-tts";
 import { searchNovels, getNovelInfo, getDownloadManager, fetchImageAsDataUrl, getAvailableSources, type NovelInfo } from "./installer";
 import { getDownloads, removeDownload, clearCompletedDownloads, getDownload } from "./database";
@@ -90,6 +93,14 @@ function enrichFile(fp: string): EnrichedFile {
   };
 }
 
+/** RAR comics can only be read asynchronously, so their covers are filled in after `enrichFile`. */
+async function fillComicCovers(files: EnrichedFile[]): Promise<EnrichedFile[]> {
+  for (const f of files) {
+    if (!f.coverBase64 && (f.format === "CBR" || f.format === "CBZ")) f.coverBase64 = await comicCover(f.filePath);
+  }
+  return files;
+}
+
 function scanDirectory(dirPath: string): EnrichedFile[] {
   const results: EnrichedFile[] = [];
   try {
@@ -123,6 +134,8 @@ protocol.registerSchemesAsPrivileged([
       stream: true,
     },
   },
+  // Comic pages, one image per request (electron/book/comic-store.ts).
+  { scheme: COMIC_PAGE_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
 ]);
 
 let mainWindow: BrowserWindow | null = null;
@@ -276,8 +289,7 @@ function createWindow() {
   // ── Reader: get book content ──────────────────────
   ipcMain.handle("reader:get-content", async (_event, filePath: string, format: string) => {
     try {
-      if (format.toUpperCase() === "PDF") return await parsePdfContent(filePath);
-      return parseBookContent(filePath, format);
+      return await parseAnyFormat(filePath, format);
     } catch (err) {
       console.error(`[main] reader:get-content — EXCEPTION:`, err);
       throw err;
@@ -368,7 +380,7 @@ function createWindow() {
     });
     if (result.canceled) return [];
 
-    const enriched = result.filePaths.map((fp) => enrichFile(fp));
+    const enriched = await fillComicCovers(result.filePaths.map((fp) => enrichFile(fp)));
 
     // Save to database
     const dbItems = enriched.map((f) => ({
@@ -410,12 +422,15 @@ function createWindow() {
 
   // ── Library: scan folder recursively ──────────────
 
-  ipcMain.handle("library:scan-folder", (_event, folderPath: string, section: string, view: string) => {
-    const enriched = scanDirectory(folderPath);
+  ipcMain.handle("library:scan-folder", async (_event, folderPath: string, section: string, view: string) => {
     const excluded = getExcludedPaths();
+    // Books already in the library are ignored by addItems: don't unpack their covers again.
+    const known = (f: EnrichedFile) => !!getDb().get("SELECT 1 AS x FROM items WHERE filePath = ?", [f.filePath]);
+    const enriched = await fillComicCovers(
+      scanDirectory(folderPath).filter((f) => !excluded.has(f.filePath) && !known(f)),
+    );
 
     const dbItems = enriched
-      .filter((f) => !excluded.has(f.filePath))
       .map((f) => ({
         title: f.title,
         author: f.author,
@@ -678,6 +693,12 @@ app.whenReady().then(() => {
     return net.fetch(pathToFileURL(fullPath).toString());
   });
 
+  protocol.handle(COMIC_PAGE_SCHEME, async (request) => {
+    const { status, body, headers } = await comicPageResponse(request.url);
+    return new Response(body ? new Uint8Array(body) : null, { status, headers });
+  });
+  removeStaleComicTemp();
+
   createWindow();
 
   // Restore reader window if one was open when the app last closed
@@ -703,6 +724,11 @@ app.whenReady().then(() => {
       }
     }
   } catch { /* ignore invalid JSON or missing file */ }
+});
+
+app.on("will-quit", () => {
+  closeAllComics();
+  removeComicTemp();
 });
 
 app.on("window-all-closed", () => {

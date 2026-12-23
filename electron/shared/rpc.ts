@@ -33,6 +33,7 @@ import type {
 
 export type { CancelSelector } from "./ai/types";
 import type { LibraryRpcMap } from "./library/types";
+import type { ComicOpenResult, ComicPageSize, ComicView } from "./comic/types";
 
 /** `library:*` (smart tagging + series, WS-E Phase 2d) is declared in `./library/types.ts`. */
 export interface RpcMap extends LibraryRpcMap {
@@ -79,6 +80,12 @@ export interface RpcMap extends LibraryRpcMap {
   // ── WS-C: book content, anchors, lexicon ──────────────────────────────────
   /** Parsed + sanitized + id-assigned content; the format is resolved in main. */
   "book:content": (filePath: string) => BookContentV2;
+  /** Comics: pages, sections and the series' saved view. Rejects with a readable message. */
+  "book:comic": (filePath: string) => ComicOpenResult;
+  /** Page sizes once a RAR is unpacked (see `ComicManifest.sizesPending`). */
+  "book:comic:sizes": (filePath: string) => ComicPageSize[];
+  /** Saves the view for every volume of the comic's series. */
+  "book:comic:view": (filePath: string, view: ComicView) => void;
   /** Focus (or open) the book's reader window and navigate to `ref`. */
   "book:reveal": (filePath: string, ref: ParaRef) => void;
   "book:readMarks:get": (filePath: string) => Record<ChapterId, ParaId>;
