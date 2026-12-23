@@ -5,8 +5,8 @@
  *
  * A slow, domain-warped fbm flow field ("ink diffusing in water") tinted by the
  * current accent. Rendered at half CSS resolution (never above) and ~20fps;
- * pauses while the window is hidden or not focused (`window` blur/focus —
- * every glass surface above re-blurs on each frame, so an idle window should
+ * pauses while the window is hidden or not focused, after 30s without input
+ * (every glass surface above re-blurs on each frame, so an idle window should
  * not animate) and when reduced-motion is requested. Texture comes from a full-resolution
  * `.grain` overlay on the wrapper, not from the shader (upsampled shader grain
  * reads as JPEG blocks).
@@ -130,6 +130,7 @@ const RADIUS_PX = 240;
 const MOUSE_LERP = 0.08;
 const FRAME_MS = 1000 / 20;
 const STILL_TIME = 12.0;
+const IDLE_MS = 30_000;
 
 function resolveColor(el: HTMLElement, cssVar: string, fallback: RGB): RGB {
   const probe = document.createElement("span");
@@ -240,6 +241,7 @@ export function InkCanvas({
     let refreshRaf = 0;
     // Window focus: an unfocused (but visible) window holds a still frame.
     let focused = document.hasFocus();
+    let lastInput = performance.now();
 
     const animating = () => !optsRef.current.still && !reducedMq.matches && focused;
     const cursorOn = () => optsRef.current.cursor && animating();
@@ -369,6 +371,11 @@ export function InkCanvas({
     };
 
     const loop = (now: number) => {
+      if (now - lastInput > IDLE_MS && !tween) {
+        raf = 0;
+        lastTick = null;
+        return;
+      }
       raf = requestAnimationFrame(loop);
       if (now - last < FRAME_MS) return;
       last = now;
@@ -423,6 +430,15 @@ export function InkCanvas({
     canvas.addEventListener("webglcontextlost", onLost);
     canvas.addEventListener("webglcontextrestored", onRestored);
 
+    /* Any input wakes an idle loop. */
+    const onInput = () => {
+      lastInput = performance.now();
+      if (raf === 0 && animating()) sync();
+    };
+    window.addEventListener("pointermove", onInput, { passive: true });
+    window.addEventListener("wheel", onInput, { passive: true });
+    window.addEventListener("keydown", onInput);
+
     /* Pointer → cursor light. The canvas itself is pointer-events-none. */
     const onMove = (e: PointerEvent) => {
       target.x = e.clientX;
@@ -439,6 +455,7 @@ export function InkCanvas({
     };
     const onFocus = () => {
       focused = true;
+      lastInput = performance.now();
       sync();
     };
     window.addEventListener("pointermove", onMove, { passive: true });
@@ -473,6 +490,9 @@ export function InkCanvas({
       mo.disconnect();
       document.removeEventListener("visibilitychange", onVis);
       reducedMq.removeEventListener("change", sync);
+      window.removeEventListener("pointermove", onInput);
+      window.removeEventListener("wheel", onInput);
+      window.removeEventListener("keydown", onInput);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerout", onOut);
       window.removeEventListener("blur", onBlur);

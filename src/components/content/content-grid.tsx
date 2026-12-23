@@ -18,6 +18,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { BLOOM_MASK, BookCard, coverRadius, extractDominantColor, SPINE_STYLE } from "./book-card";
+import { LazyCell } from "./lazy-cell";
 import { SelectionBar } from "./selection-bar";
 import { ToolbarScrollContext } from "./content-toolbar";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -99,6 +100,15 @@ const comicMoveTargets: { view: NavView; label: string; icon: typeof Clock }[] =
 /** Grid page rhythm (conventions §5): shared 32px gutter, clears the dock. */
 const COVER_GRID =
   "grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-6 gap-y-8";
+/* Stand-ins for off-screen items (LazyCell), with the exact height of a card, a row and a detail tile. */
+const CARD_SPACE = (
+  <div className="flex flex-col">
+    <div className="aspect-[2/3]" />
+    <div className="mt-3 h-9" />
+  </div>
+);
+const ROW_SPACE = <div className="h-14" />;
+const TILE_SPACE = <div className="h-36" />;
 const PAGE_PAD = "px-8 pt-3 pb-36";
 /* No `mask-image` on the scroller: a masked ancestor is a Backdrop Root and
    would kill the glass inside it (cards, badges). The pinned toolbar's Edge
@@ -642,39 +652,43 @@ export function ContentGrid({ items, viewMode, coverStyle, showFormatBadge, onMo
               const isSelected = selectedIds.has(item.id);
               const pct = getPct(item.filePath);
               return (
-                <BlurFade key={item.id} {...fade(i)} yOffset={4}>
-                  <ItemContextMenu itemId={item.id} filePath={item.filePath} {...ctxProps} onViewDetails={onViewDetails ? () => onViewDetails(item) : undefined}>
-                    <div
-                      onClick={(e) => handleItemClick(e, item)}
-                      onDoubleClick={() => handleItemDoubleClick(item)}
-                      className={cn(
-                        "relative flex h-14 cursor-default items-center gap-3 px-3 transition-colors duration-150 select-none",
-                        isSelected ? "bg-brand/15" : "hover:bg-fill-tertiary",
-                      )}
-                    >
-                      {i > 0 && (
+                <LazyCell key={item.id} index={i} placeholder={ROW_SPACE}>
+                  {() => (
+                    <BlurFade {...fade(i)} yOffset={4}>
+                      <ItemContextMenu itemId={item.id} filePath={item.filePath} {...ctxProps} onViewDetails={onViewDetails ? () => onViewDetails(item) : undefined}>
                         <div
-                          aria-hidden
-                          className={cn("absolute top-0 right-0 h-px bg-separator", hasSelection ? "left-20" : "left-13")}
-                        />
-                      )}
-                      {hasSelection && <SelectCheck selected={isSelected} />}
-                      <CoverThumb item={item} className={cn("h-10 w-7 shadow-xs", thumb)} />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-medium text-label">{item.title}</p>
-                        <p className="truncate text-xs text-label-secondary">{item.author}</p>
-                      </div>
-                      <div className="w-36 shrink-0">
-                        {pct != null && <ProgressBarInline pct={pct} />}
-                      </div>
-                      {showFormatBadge && (
-                        <span className="w-14 shrink-0 text-right text-2xs font-medium text-label-tertiary">
-                          {item.format}
-                        </span>
-                      )}
-                    </div>
-                  </ItemContextMenu>
-                </BlurFade>
+                          onClick={(e) => handleItemClick(e, item)}
+                          onDoubleClick={() => handleItemDoubleClick(item)}
+                          className={cn(
+                            "relative flex h-14 cursor-default items-center gap-3 px-3 transition-colors duration-150 select-none",
+                            isSelected ? "bg-brand/15" : "hover:bg-fill-tertiary",
+                          )}
+                        >
+                          {i > 0 && (
+                            <div
+                              aria-hidden
+                              className={cn("absolute top-0 right-0 h-px bg-separator", hasSelection ? "left-20" : "left-13")}
+                            />
+                          )}
+                          {hasSelection && <SelectCheck selected={isSelected} />}
+                          <CoverThumb item={item} className={cn("h-10 w-7 shadow-xs", thumb)} />
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-medium text-label">{item.title}</p>
+                            <p className="truncate text-xs text-label-secondary">{item.author}</p>
+                          </div>
+                          <div className="w-36 shrink-0">
+                            {pct != null && <ProgressBarInline pct={pct} />}
+                          </div>
+                          {showFormatBadge && (
+                            <span className="w-14 shrink-0 text-right text-2xs font-medium text-label-tertiary">
+                              {item.format}
+                            </span>
+                          )}
+                        </div>
+                      </ItemContextMenu>
+                    </BlurFade>
+                  )}
+                </LazyCell>
               );
             })}
             <div aria-hidden className="pointer-events-none absolute inset-0 rounded-lg hairline" />
@@ -694,46 +708,50 @@ export function ContentGrid({ items, viewMode, coverStyle, showFormatBadge, onMo
             const caption = progressCaption(readingProgress, item.filePath, finishedShelf);
             const done = pct != null && pct >= 100;
             return (
-              <BlurFade key={item.id} {...fade(i)}>
-                <ItemContextMenu itemId={item.id} filePath={item.filePath} {...ctxProps} onViewDetails={onViewDetails ? () => onViewDetails(item) : undefined}>
-                  <div
-                    onClick={(e) => handleItemClick(e, item)}
-                    onDoubleClick={() => handleItemDoubleClick(item)}
-                    className="cursor-default select-none"
-                  >
-                    <SpotlightCard
-                      className={cn(
-                        "flex h-full gap-4 rounded-lg p-3 transition-colors duration-150",
-                        isSelected
-                          ? "bg-brand/15 shadow-[inset_0_0_0_1.5px_var(--accent-brand)]"
-                          : "bg-fill-quaternary hairline hover:bg-fill-tertiary",
-                      )}
-                    >
-                      <CoverThumb item={item} className={cn("aspect-[2/3] w-20 shadow-cover", thumb)} />
-                      <div className="flex min-w-0 flex-1 flex-col py-0.5">
-                        <div className="flex items-start gap-2">
-                          <div className="min-w-0 flex-1">
-                            <p className="text-headline line-clamp-2 text-label">{item.title}</p>
-                            <p className="mt-0.5 truncate text-xs text-label-secondary">{item.author}</p>
+              <LazyCell key={item.id} index={i} placeholder={TILE_SPACE}>
+                {() => (
+                  <BlurFade {...fade(i)}>
+                    <ItemContextMenu itemId={item.id} filePath={item.filePath} {...ctxProps} onViewDetails={onViewDetails ? () => onViewDetails(item) : undefined}>
+                      <div
+                        onClick={(e) => handleItemClick(e, item)}
+                        onDoubleClick={() => handleItemDoubleClick(item)}
+                        className="cursor-default select-none"
+                      >
+                        <SpotlightCard
+                          className={cn(
+                            "flex h-full gap-4 rounded-lg p-3 transition-colors duration-150",
+                            isSelected
+                              ? "bg-brand/15 shadow-[inset_0_0_0_1.5px_var(--accent-brand)]"
+                              : "bg-fill-quaternary hairline hover:bg-fill-tertiary",
+                          )}
+                        >
+                          <CoverThumb item={item} className={cn("aspect-[2/3] w-20 shadow-cover", thumb)} />
+                          <div className="flex min-w-0 flex-1 flex-col py-0.5">
+                            <div className="flex items-start gap-2">
+                              <div className="min-w-0 flex-1">
+                                <p className="text-headline line-clamp-2 text-label">{item.title}</p>
+                                <p className="mt-0.5 truncate text-xs text-label-secondary">{item.author}</p>
+                              </div>
+                              {hasSelection && <SelectCheck selected={isSelected} />}
+                            </div>
+                            <div className="mt-auto flex flex-col gap-1.5">
+                              {pct != null && <ProgressBar value={pct} className="max-w-48" />}
+                              <div className="flex h-4 items-center gap-2 text-xs">
+                                <span className="min-w-0 flex-1 truncate text-label-secondary tabular-nums">
+                                  {done ? "Finished" : caption ?? "Not started"}
+                                </span>
+                                {showFormatBadge && (
+                                  <span className="shrink-0 text-2xs font-medium text-label-tertiary">{item.format}</span>
+                                )}
+                              </div>
+                            </div>
                           </div>
-                          {hasSelection && <SelectCheck selected={isSelected} />}
-                        </div>
-                        <div className="mt-auto flex flex-col gap-1.5">
-                          {pct != null && <ProgressBar value={pct} className="max-w-48" />}
-                          <div className="flex h-4 items-center gap-2 text-xs">
-                            <span className="min-w-0 flex-1 truncate text-label-secondary tabular-nums">
-                              {done ? "Finished" : caption ?? "Not started"}
-                            </span>
-                            {showFormatBadge && (
-                              <span className="shrink-0 text-2xs font-medium text-label-tertiary">{item.format}</span>
-                            )}
-                          </div>
-                        </div>
+                        </SpotlightCard>
                       </div>
-                    </SpotlightCard>
-                  </div>
-                </ItemContextMenu>
-              </BlurFade>
+                    </ItemContextMenu>
+                  </BlurFade>
+                )}
+              </LazyCell>
             );
           })}
         </div>
@@ -810,23 +828,27 @@ export function ContentGrid({ items, viewMode, coverStyle, showFormatBadge, onMo
             {items.map((item, i) => {
               const pct = getPct(item.filePath);
               return (
-                <BlurFade key={item.id} {...fade(i)}>
-                  <ItemContextMenu itemId={item.id} filePath={item.filePath} {...ctxProps} onViewDetails={onViewDetails ? () => onViewDetails(item) : undefined}>
-                    <div
-                      onClick={(e) => handleItemClick(e, item)}
-                      onDoubleClick={() => handleItemDoubleClick(item)}
-                      className="cursor-default select-none"
-                    >
-                      <BookCard
-                        {...item}
-                        coverStyle={coverStyle}
-                        showFormatBadge={showFormatBadge}
-                        selected={selectedIds.has(item.id)}
-                        progress={pct != null ? pct / 100 : undefined}
-                      />
-                    </div>
-                  </ItemContextMenu>
-                </BlurFade>
+                <LazyCell key={item.id} index={i} placeholder={CARD_SPACE}>
+                  {() => (
+                    <BlurFade {...fade(i)}>
+                      <ItemContextMenu itemId={item.id} filePath={item.filePath} {...ctxProps} onViewDetails={onViewDetails ? () => onViewDetails(item) : undefined}>
+                        <div
+                          onClick={(e) => handleItemClick(e, item)}
+                          onDoubleClick={() => handleItemDoubleClick(item)}
+                          className="cursor-default select-none"
+                        >
+                          <BookCard
+                            {...item}
+                            coverStyle={coverStyle}
+                            showFormatBadge={showFormatBadge}
+                            selected={selectedIds.has(item.id)}
+                            progress={pct != null ? pct / 100 : undefined}
+                          />
+                        </div>
+                      </ItemContextMenu>
+                    </BlurFade>
+                  )}
+                </LazyCell>
               );
             })}
           </div>
@@ -915,24 +937,28 @@ function GroupView({
   const renderBook = (item: MockItem, i: number) => {
     const pct = bookPct(readingProgress, item.filePath, isFinishedView(ctxProps.activeView));
     return (
-    <BlurFade key={item.id} {...fade(i)}>
-      <ItemContextMenu itemId={item.id} filePath={item.filePath} {...ctxProps} onViewDetails={onViewDetails ? () => onViewDetails(item) : undefined}>
-        <div
-          onClick={(e) => onItemClick(e, item)}
-          onDoubleClick={() => onItemDoubleClick(item)}
-          className="cursor-default select-none"
-        >
-          <BookCard
-            {...item}
-            coverStyle={coverStyle}
-            showFormatBadge={showFormatBadge}
-            selected={selectedIds.has(item.id)}
-            progress={pct != null ? pct / 100 : undefined}
-            badge={expandedGroup ? volumeBadge(item) : undefined}
-          />
-        </div>
-      </ItemContextMenu>
-    </BlurFade>
+    <LazyCell key={item.id} index={i} placeholder={CARD_SPACE}>
+      {() => (
+        <BlurFade {...fade(i)}>
+          <ItemContextMenu itemId={item.id} filePath={item.filePath} {...ctxProps} onViewDetails={onViewDetails ? () => onViewDetails(item) : undefined}>
+            <div
+              onClick={(e) => onItemClick(e, item)}
+              onDoubleClick={() => onItemDoubleClick(item)}
+              className="cursor-default select-none"
+            >
+              <BookCard
+                {...item}
+                coverStyle={coverStyle}
+                showFormatBadge={showFormatBadge}
+                selected={selectedIds.has(item.id)}
+                progress={pct != null ? pct / 100 : undefined}
+                badge={expandedGroup ? volumeBadge(item) : undefined}
+              />
+            </div>
+          </ItemContextMenu>
+        </BlurFade>
+      )}
+    </LazyCell>
     );
   };
 
@@ -984,21 +1010,25 @@ function GroupView({
             groupItems.length === 1 && !bySeries ? (
               renderBook(groupItems[0], i)
             ) : (
-              <BlurFade key={name} {...fade(i)}>
-                <button
-                  type="button"
-                  onClick={() => setExpandedGroup(name)}
-                  className="focus-ring block w-full cursor-default rounded-lg text-left"
-                >
-                  <GroupCard
-                    items={groupItems}
-                    author={name}
-                    coverStyle={coverStyle}
-                    unit={bySeries ? (groupItems.length === 1 ? "volume" : "volumes") : "books"}
-                    firstOnTop={bySeries}
-                  />
-                </button>
-              </BlurFade>
+              <LazyCell key={name} index={i} placeholder={CARD_SPACE}>
+                {() => (
+                  <BlurFade {...fade(i)}>
+                    <button
+                      type="button"
+                      onClick={() => setExpandedGroup(name)}
+                      className="focus-ring block w-full cursor-default rounded-lg text-left"
+                    >
+                      <GroupCard
+                        items={groupItems}
+                        author={name}
+                        coverStyle={coverStyle}
+                        unit={bySeries ? (groupItems.length === 1 ? "volume" : "volumes") : "books"}
+                        firstOnTop={bySeries}
+                      />
+                    </button>
+                  </BlurFade>
+                )}
+              </LazyCell>
             )
           )}
           {loose.map((item, i) => renderBook(item, groups.length + i))}

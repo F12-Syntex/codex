@@ -30,22 +30,26 @@ interface SearchOverlayProps {
 interface SearchResult {
   section: string;
   item: MockItem;
+  /** Lower-cased title and author. */
+  title: string;
+  author: string;
 }
+
+/** Results shown per section; more would only slow down typing. */
+const MAX_PER_SECTION = 50;
 
 function getAllItems(bookData: LibraryData, comicData: LibraryData): SearchResult[] {
   const results: SearchResult[] = [];
-  for (const items of Object.values(bookData)) {
-    if (items) items.forEach((item) => results.push({ section: "Books", item }));
-  }
-  for (const items of Object.values(comicData)) {
-    if (items) items.forEach((item) => results.push({ section: "Comics", item }));
-  }
-  const seen = new Set<string>();
-  return results.filter((r) => {
-    if (seen.has(r.item.title)) return false;
-    seen.add(r.item.title);
-    return true;
-  });
+  const add = (section: string, data: LibraryData) => {
+    for (const items of Object.values(data)) {
+      for (const item of items ?? []) {
+        results.push({ section, item, title: item.title.toLowerCase(), author: item.author.toLowerCase() });
+      }
+    }
+  };
+  add("Books", bookData);
+  add("Comics", comicData);
+  return results;
 }
 
 function highlightMatch(text: string, query: string, onAccent: boolean) {
@@ -78,25 +82,22 @@ export function SearchOverlay({ open, onClose, bookData, comicData, onOpenItem }
 
   const allItems = useMemo(() => getAllItems(bookData, comicData), [bookData, comicData]);
 
-  const filtered = useMemo(() => {
-    if (!query.trim()) return [];
+  const { total, grouped, shown } = useMemo(() => {
+    const grouped = new Map<string, { total: number; items: SearchResult[] }>();
     const q = query.toLowerCase();
-    return allItems.filter(
-      (r) =>
-        r.item.title.toLowerCase().includes(q) ||
-        r.item.author.toLowerCase().includes(q)
-    );
-  }, [query, allItems]);
-
-  const grouped = useMemo(() => {
-    const map = new Map<string, SearchResult[]>();
-    for (const r of filtered) {
-      const arr = map.get(r.section) || [];
-      arr.push(r);
-      map.set(r.section, arr);
+    let total = 0;
+    if (q.trim()) {
+      for (const r of allItems) {
+        if (!r.title.includes(q) && !r.author.includes(q)) continue;
+        total++;
+        let group = grouped.get(r.section);
+        if (!group) grouped.set(r.section, (group = { total: 0, items: [] }));
+        group.total++;
+        if (group.items.length < MAX_PER_SECTION) group.items.push(r);
+      }
     }
-    return map;
-  }, [filtered]);
+    return { total, grouped, shown: [...grouped.values()].flatMap((g) => g.items) };
+  }, [query, allItems]);
 
   // Reset when the overlay closes (not on open) so keys typed right after
   // Ctrl+K are never wiped; focus synchronously as soon as the input mounts.
@@ -138,7 +139,7 @@ export function SearchOverlay({ open, onClose, bookData, comicData, onOpenItem }
       }
       if (e.key === "ArrowDown") {
         e.preventDefault();
-        setSelectedIndex((i) => Math.min(i + 1, filtered.length - 1));
+        setSelectedIndex((i) => Math.min(i + 1, Math.max(shown.length - 1, 0)));
       }
       if (e.key === "ArrowUp") {
         e.preventDefault();
@@ -146,15 +147,15 @@ export function SearchOverlay({ open, onClose, bookData, comicData, onOpenItem }
       }
       if (e.key === "Enter") {
         e.preventDefault();
-        openResult(filtered[selectedIndex]);
+        openResult(shown[selectedIndex]);
       }
     },
-    [onClose, filtered, selectedIndex, openResult]
+    [onClose, shown, selectedIndex, openResult]
   );
 
   if (!mounted) return null;
 
-  const hasResults = filtered.length > 0;
+  const hasResults = total > 0;
   const hasQuery = query.trim().length > 0;
   let flatIndex = 0;
 
@@ -232,11 +233,11 @@ export function SearchOverlay({ open, onClose, bookData, comicData, onOpenItem }
                       </div>
                     )}
 
-                    {Array.from(grouped.entries()).map(([section, items]) => (
+                    {Array.from(grouped.entries()).map(([section, { total: sectionTotal, items }]) => (
                       <div key={section} role="group" aria-label={section} className="pb-1">
                         <div className="flex h-7 items-center justify-between px-2.5">
                           <span className="text-section">{section}</span>
-                          <span className="text-2xs tabular-nums text-label-quaternary">{items.length}</span>
+                          <span className="text-2xs tabular-nums text-label-quaternary">{sectionTotal}</span>
                         </div>
 
                         {items.map((r) => {
@@ -244,7 +245,7 @@ export function SearchOverlay({ open, onClose, bookData, comicData, onOpenItem }
                           const isSelected = idx === selectedIndex;
                           return (
                             <div
-                              key={r.item.title}
+                              key={r.item.id}
                               role="option"
                               aria-selected={isSelected}
                               data-selected={isSelected}
@@ -314,7 +315,8 @@ export function SearchOverlay({ open, onClose, bookData, comicData, onOpenItem }
                   {/* Footer */}
                   <div className="flex h-10 items-center justify-between border-t border-separator px-4 text-2xs text-label-tertiary">
                     <span className="tabular-nums">
-                      {filtered.length} result{filtered.length !== 1 ? "s" : ""}
+                      {shown.length < total ? `Top ${shown.length} of ` : ""}
+                      {total} result{total !== 1 ? "s" : ""}
                     </span>
                     <div className="flex items-center gap-3.5">
                       <span className="flex items-center gap-1.5">
