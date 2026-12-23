@@ -19,6 +19,8 @@ export interface WordBoundary {
 }
 
 export type ReadingTheme = "dark" | "light" | "sepia" | "sage" | "dusk";
+/** "pages": turn a page at a time. "scroll": the chapter is one scrolling column. */
+export type PageFlow = "pages" | "scroll";
 export type TTSHighlightMode = "word" | "paragraph" | "both" | "none";
 export type TTSProvider = "edge";
 
@@ -42,6 +44,7 @@ export interface ReaderSettings {
   paraSpacing: number;
   textPadding: number;
   maxTextWidth: number;
+  pageFlow: PageFlow;
   animatedPageTurn: boolean;
   immersiveMode: boolean;
   /** em added between letters / words. */

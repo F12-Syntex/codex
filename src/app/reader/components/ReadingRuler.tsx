@@ -41,10 +41,12 @@ interface ReadingRulerProps extends RulerSettings {
   paper: string;
   /** ↓ on the last line / ↑ on the first. */
   onTurn: (dir: "next" | "prev") => void;
+  /** The arrow keys moved the band to this height (scrolling pages bring it into view). */
+  onBand?: (top: number) => void;
 }
 
 export function ReadingRuler({
-  lines: count, dim, sliderRef, pageRef, currentPage, stride, pageWidth, columnPitch, columnGap, linePx, fontSize, layoutKey, content, paper, onTurn,
+  lines: count, dim, sliderRef, pageRef, currentPage, stride, pageWidth, columnPitch, columnGap, linePx, fontSize, layoutKey, content, paper, onTurn, onBand,
 }: ReadingRulerProps) {
   const reduce = useReducedMotion();
   const [textLines, setTextLines] = useState<TextLine[]>([]);
@@ -103,6 +105,7 @@ export function ReadingRuler({
       if (next >= 0 && next < textLines.length) {
         landOn.current = "first";
         setIndex(next);
+        onBand?.(textLines[next].top);
         return;
       }
       landOn.current = next < 0 ? "last" : "first";
@@ -115,7 +118,7 @@ export function ReadingRuler({
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("keydown", onKey);
     };
-  }, [index, indexAt, onTurn, pageRef, textLines]);
+  }, [index, indexAt, onTurn, onBand, pageRef, textLines]);
 
   const band = useMemo(() => rulerBand(textLines, Math.min(index, textLines.length - 1), count, linePx), [textLines, index, count, linePx]);
   if (!band) return null;

@@ -29,9 +29,9 @@ function textNodes(root: HTMLElement): { nodes: Text[]; length: number } {
   return { nodes, length };
 }
 
-/** Left edge of the character at `offset` in slider space (the next drawn one, if it is a
- *  collapsed space). Null when nothing is drawn from there on. */
-function charLeft(nodes: Text[], offset: number, originX: number): number | null {
+/** Box of the character at `offset` (the next drawn one, if it is a collapsed space). Null when
+ *  nothing is drawn from there on. */
+function charRect(nodes: Text[], offset: number): DOMRect | null {
   const range = document.createRange();
   let base = 0;
   let tries = 0;
@@ -40,13 +40,26 @@ function charLeft(nodes: Text[], offset: number, originX: number): number | null
       range.setStart(n, i);
       range.setEnd(n, i + 1);
       const r = range.getClientRects()[0];
-      if (r) return r.left - originX;
+      if (r) return r;
       if (++tries > 40) return null;
     }
     base += n.length;
   }
   return null;
 }
+
+/** Its left edge in slider space. */
+function charLeft(nodes: Text[], offset: number, originX: number): number | null {
+  const r = charRect(nodes, offset);
+  return r ? r.left - originX : null;
+}
+
+const pointIn = (el: HTMLElement, offset: number, length: number): TextPoint => ({
+  index: parseInt(el.dataset.paraIdx ?? "0", 10),
+  paraId: el.dataset.paraId ?? "",
+  offset,
+  frac: length > 0 ? offset / length : 0,
+});
 
 /** The first visible character at or after the start of `page`. Null past the last paragraph. */
 export function firstPointFrom(slider: HTMLElement, page: number, stride: number): TextPoint | null {
@@ -61,12 +74,6 @@ export function firstPointFrom(slider: HTMLElement, page: number, stride: number
     if (list[mid].offsetLeft >= x0) hi = mid;
     else lo = mid + 1;
   }
-  const point = (el: HTMLElement, offset: number, length: number): TextPoint => ({
-    index: parseInt(el.dataset.paraIdx ?? "0", 10),
-    paraId: el.dataset.paraId ?? "",
-    offset,
-    frac: length > 0 ? offset / length : 0,
-  });
   // The paragraph before it may still be running when the page starts.
   const before = list[lo - 1];
   if (before) {
@@ -83,10 +90,10 @@ export function firstPointFrom(slider: HTMLElement, page: number, stride: number
         if (left === null || left >= x0) b = mid;
         else a = mid + 1;
       }
-      if (a < length && charLeft(nodes, a, originX) !== null) return point(before, a, length);
+      if (a < length && charLeft(nodes, a, originX) !== null) return pointIn(before, a, length);
     }
   }
-  return lo < list.length ? point(list[lo], 0, 1) : null;
+  return lo < list.length ? pointIn(list[lo], 0, 1) : null;
 }
 
 /** The page showing a character of the paragraph at `index`; -1 when it isn't rendered. */
@@ -128,4 +135,57 @@ export function pageBoxes(slider: HTMLElement, page: number, stride: number, pag
     for (const img of child.querySelectorAll("img, svg.book-image")) add(img.getClientRects());
   }
   return out;
+}
+
+// ── Scrolling: one tall column, so a place in the text is a y offset in slider space ──────────
+
+/** The first character whose line starts at or below `y` (a line counts from its middle). */
+export function firstPointBelow(slider: HTMLElement, y: number): TextPoint | null {
+  const list = paragraphs(slider);
+  const y0 = y - 1;
+  let lo = 0;
+  let hi = list.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (list[mid].offsetTop >= y0) hi = mid;
+    else lo = mid + 1;
+  }
+  const before = list[lo - 1];
+  if (before && before.offsetTop + before.offsetHeight > y0) {
+    const originY = slider.getBoundingClientRect().top;
+    const { nodes, length } = textNodes(contentOf(before));
+    let a = 0;
+    let b = length;
+    while (a < b) {
+      const mid = (a + b) >> 1;
+      const r = charRect(nodes, mid);
+      if (!r || r.top + r.height / 2 - originY >= y0) b = mid;
+      else a = mid + 1;
+    }
+    if (a < length && charRect(nodes, a)) return pointIn(before, a, length);
+  }
+  return lo < list.length ? pointIn(list[lo], 0, 1) : null;
+}
+
+/** Top of the line showing a character of the paragraph at `index`; -1 when it isn't rendered. */
+export function topOf(slider: HTMLElement, index: number, offset: number): number {
+  const el = slider.querySelector<HTMLElement>(`[data-para-idx="${index}"]`);
+  if (!el) return -1;
+  if (offset <= 0) return el.offsetTop;
+  const { nodes, length } = textNodes(contentOf(el));
+  const r = charRect(nodes, Math.min(offset, Math.max(0, length - 1)));
+  return r ? Math.max(0, r.top - slider.getBoundingClientRect().top - 2) : el.offsetTop;
+}
+
+/** First and last paragraph index drawn between two heights. */
+export function parasBetween(slider: HTMLElement, top: number, bottom: number): [number, number] {
+  let first = -1;
+  let last = -1;
+  for (const el of slider.querySelectorAll<HTMLElement>("[data-para-idx]")) {
+    if (el.offsetTop >= bottom) break;
+    if (el.offsetTop + el.offsetHeight <= top) continue;
+    last = parseInt(el.dataset.paraIdx ?? "0", 10);
+    if (first < 0) first = last;
+  }
+  return [Math.max(0, first), Math.max(0, last)];
 }

@@ -653,10 +653,33 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
     if (currentPage > 0) {
       navViaRef.current = "page";
       setCurrentPage(currentPage - 1);
+      return;
+    }
+    // Scrolled part way down the first page: its top comes before the last chapter.
+    const scroller = settings.pageFlow === "scroll" ? document.querySelector(".reader-content") : null;
+    if (scroller && scroller.scrollTop > 2) {
+      scroller.scrollTo({ top: 0, behavior: settings.animatedPageTurn ? "smooth" : "instant" });
     } else if (currentChapter > 0) {
       handleChapterChange(currentChapter - 1, { lastPage: true });
     }
-  }, [currentPage, currentChapter, handleChapterChange, resumeSaving, onPageTurn]);
+  }, [currentPage, currentChapter, handleChapterChange, resumeSaving, onPageTurn, settings.pageFlow, settings.animatedPageTurn]);
+
+  // Scrolling flow: the scroll position decides the page.
+  const handleScrolled = useCallback((p: number, byHand: boolean) => {
+    if (byHand) {
+      navViaRef.current = "page";
+      resumeSaving();
+      onPageTurn();
+    }
+    setCurrentPage(p);
+  }, [resumeSaving, onPageTurn]);
+  const handlePastEdge = useCallback((dir: "next" | "prev") => {
+    if (sim.active) return;
+    if (dir === "next" ? currentChapter >= totalChapters - 1 : currentChapter <= 0) return;
+    resumeSaving();
+    onPageTurn();
+    handleChapterChange(currentChapter + (dir === "next" ? 1 : -1), { lastPage: dir === "prev" });
+  }, [sim.active, currentChapter, totalChapters, handleChapterChange, resumeSaving, onPageTurn]);
 
   // ── Reading aids: ruler and auto page turn ───────────────────────────────────────
   const typography = useMemo<Typography>(() => ({
@@ -1118,6 +1141,8 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
             textPadding={settings.textPadding} maxTextWidth={settings.maxTextWidth}
             animatedPageTurn={settings.animatedPageTurn} immersiveMode={settings.immersiveMode}
             customFonts={customFonts}
+            pageFlow={settings.pageFlow}
+            onPageFlowChange={(f) => updateSetting("pageFlow", f)}
             onFontFamilyChange={(f) => updateSetting("fontFamily", f)}
             onFontSizeChange={(s) => updateSetting("fontSize", s)}
             onLineHeightChange={(lh) => updateSetting("lineHeight", lh)}
@@ -1254,6 +1279,10 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
               position={position}
               ruler={ruler}
               animated={settings.animatedPageTurn}
+              flow={settings.pageFlow}
+              onScrolled={handleScrolled}
+              onPastEdge={handlePastEdge}
+              nextChapterTitle={currentChapter < totalChapters - 1 ? navTitleOf(currentChapter + 1) : null}
               currentPage={currentPage}
               totalPages={totalPages}
               onMeasure={handleMeasure}
