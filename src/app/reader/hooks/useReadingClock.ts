@@ -3,7 +3,8 @@
 /**
  * useReadingClock — records active reading time for the Stats page. The rules for what counts live
  * in `@shared/stats/clock`; this hook feeds it focus, input, page and read-aloud changes and
- * sends the result to main every half minute, and whenever the window is hidden, left or closed.
+ * sends the result to main every few seconds. Closing a reader destroys its window without any
+ * unload event (`window:close` in main), so the interval is what bounds the time lost.
  */
 
 import { useEffect, useRef } from "react";
@@ -12,8 +13,7 @@ import { dayKey } from "@shared/stats/compute";
 import { hasRpc } from "@/lib/ai/rpc";
 import { statsApi } from "@/lib/stats/bridge";
 
-const TICK_MS = 5_000;
-const FLUSH_MS = 30_000;
+const FLUSH_MS = 5_000;
 /** A page flipped past faster than this wasn't read. */
 const PAGE_DWELL_MS = 2_000;
 const INPUT_EVENTS = ["pointermove", "pointerdown", "keydown", "wheel"] as const;
@@ -61,12 +61,10 @@ export function useReadingClock({ filePath, title, ready, page, listening, activ
     window.addEventListener("pagehide", flush);
     document.addEventListener("visibilitychange", onVisibility);
     for (const e of INPUT_EVENTS) window.addEventListener(e, onInput, { passive: true, capture: true });
-    const tickId = setInterval(tick, TICK_MS);
     const flushId = setInterval(flush, FLUSH_MS);
 
     return () => {
       flush();
-      clearInterval(tickId);
       clearInterval(flushId);
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("blur", onBlur);
