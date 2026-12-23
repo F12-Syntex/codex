@@ -34,6 +34,11 @@ export const isWikiTable = (t: string): boolean => WIKI_RE.test(t);
 
 const q = (name: string): string => `"${name.replace(/"/g, '""')}"`;
 
+/** Row numbers that point at another table without a declared foreign key. */
+const UNDECLARED_PARENTS: Record<string, TableInfo["parents"]> = {
+  collection_items: [{ table: "collections", from: ["collection_id"], to: ["id"] }],
+};
+
 /** Parents before children, so references can be followed while copying. */
 export function dataTables(db: SqlDb): TableInfo[] {
   const names = db
@@ -56,7 +61,7 @@ export function dataTables(db: SqlDb): TableInfo[] {
       pk: pk.map((c) => c.name),
       pathCol: cols.find((c) => c.name === "file_path" || c.name === "filePath")?.name ?? null,
       rowIdKey: pk.length === 1 && /^INTEGER$/i.test(pk[0].type),
-      parents: [...parents.values()],
+      parents: [...parents.values(), ...(UNDECLARED_PARENTS[name] ?? [])],
     };
   });
   const byName = new Map(infos.map((t) => [t.name, t]));

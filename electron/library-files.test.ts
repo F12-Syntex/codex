@@ -347,6 +347,23 @@ test("rows whose numbers clash are added under new numbers", async () => {
   assert.equal(y.db.all("PRAGMA foreign_key_check").length, 0);
 });
 
+test("collections keep their own books when their numbers clash", async () => {
+  const x = lib(), y = lib();
+  for (const [l, name] of [[x, "Winter"], [y, "Summer"]] as const) {
+    l.db.exec("CREATE TABLE IF NOT EXISTS collections (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL); CREATE TABLE IF NOT EXISTS collection_items (collection_id INTEGER NOT NULL, file_path TEXT NOT NULL, PRIMARY KEY (collection_id, file_path))");
+    l.db.run("INSERT INTO collections (name) VALUES (?)", [name]);
+    l.db.run("INSERT INTO collection_items VALUES (1, ?)", [`/${name}.epub`]);
+  }
+  await backupFor(x).create(target(x), { includeBooks: false });
+  const s = backupFor(y);
+  await s.pick(target(x));
+  await s.restore("merge");
+  assert.deepEqual(
+    y.db.all("SELECT c.name, i.file_path FROM collection_items i JOIN collections c ON c.id = i.collection_id ORDER BY c.name"),
+    [{ name: "Summer", file_path: "/Summer.epub" }, { name: "Winter", file_path: "/Winter.epub" }],
+  );
+});
+
 test("replace swaps the library at the next start and keeps the old one", async () => {
   const l = lib();
   const a = file(l.dir, "a.epub", "book a");
