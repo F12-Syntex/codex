@@ -116,6 +116,21 @@ test("task: only the paragraphs that failed are sent again, with the reason", as
   assert.deepEqual(out.paras[ch.paras[4].id], { html: ch.paras[4].html });
 });
 
+test("task: everything drawn as a game card stays word for word, in books that use them", async () => {
+  const card = ["Quest: The Drowned Bell", "Objective: Bring the bell back to the harbour master before the winter fleet sails", "Reward: 400 gold, a favour", "Title: Warden of the Low Tide"];
+  const ch = makeSourceChapter(0, [CHAPTER[0], ...card, CHAPTER[1]]);
+  const run = async (game: RewriteInput["game"]) => {
+    const { ctx, provider } = createTaskContext({ task: "chapter.condense" });
+    provider.respondTo("chapter.condense", (req) => JSON.stringify({ paras: isRewrite(req) ? parasOf(req) : {} }));
+    const out = await runRewrite({ ...inputOf(ch, "clean"), game }, ctx);
+    return { sent: provider.calls.filter(isRewrite).flatMap((c) => Object.values(parasOf(c))), out };
+  };
+  const on = await run({ active: true });
+  assert.deepEqual(on.sent, [CHAPTER[0], CHAPTER[1]]);
+  for (const p of ch.paras.slice(1, 5)) assert.deepEqual(on.out.paras[p.id], { html: p.html });
+  assert.ok((await run({ active: false })).sent.length > 2, "an ordinary book is reworded as before");
+});
+
 test("voice: noted once per book, stored, and given to every rewrite", async () => {
   const long = (n: number) => makeSourceChapter(n, Array.from({ length: 12 }, (_, k) => `${CHAPTER[0]} Number ${n} ${k}.`));
   const chapters = [makeSourceChapter(9, ["Copyright."]), long(1), long(2), long(3), long(4)];

@@ -6,6 +6,7 @@
  */
 
 import type { ChapterId, SourceChapter } from "../../shared/pipeline/types";
+import { gameProfile, type GameProfile } from "../../shared/pipeline/game";
 import { verbatimParaIds } from "../../shared/pipeline/protected";
 import { VOICE_MAX_NOTES, VOICE_NOTE_MAX_CHARS, buildVoiceMessages } from "../prompts/voice";
 import { hashOf } from "../prompts/util";
@@ -25,8 +26,8 @@ export interface VoiceNotes {
 }
 
 /** Running text from a fifth of the way in (chapter openings are often untypical). */
-function passageOf(ch: SourceChapter): string {
-  const skip = verbatimParaIds(ch.paras);
+function passageOf(ch: SourceChapter, game: GameProfile): string {
+  const skip = verbatimParaIds(ch.paras, game);
   const paras = ch.paras.filter((p) => !skip.has(p.id));
   const total = paras.reduce((n, p) => n + p.text.length, 0);
   let before = 0;
@@ -45,7 +46,8 @@ export function voicePassages(chapters: readonly SourceChapter[]): string[] {
   const typical = chapters.filter((c) => size(c) >= TYPICAL_CHARS);
   const from = typical.length ? typical : [...chapters].sort((a, b) => size(b) - size(a)).slice(0, 1);
   const at = Array.from({ length: Math.min(PASSAGES, from.length) }, (_, i, all = Math.min(PASSAGES, from.length)) => Math.floor((i * from.length) / all));
-  return at.map((i) => passageOf(from[i])).filter(Boolean);
+  const game = gameProfile(chapters);
+  return at.map((i) => passageOf(from[i], game)).filter(Boolean);
 }
 
 export function cleanNotes(value: unknown): string[] {

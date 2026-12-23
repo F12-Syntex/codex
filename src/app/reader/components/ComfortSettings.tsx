@@ -92,6 +92,9 @@ export function TypographyRows({ settings, onChange }: ComfortSettingsProps) {
       <Row label="Hyphenation" hint="Break long English words at line ends">
         <Switch checked={settings.hyphenate} onCheckedChange={(hyphenate) => onChange({ hyphenate })} aria-label="Hyphenation" />
       </Row>
+      <Row label="Game elements" hint="Show stat screens, quests and level-ups as cards">
+        <Switch checked={settings.gameElements} onCheckedChange={(gameElements) => onChange({ gameElements })} aria-label="Game elements" />
+      </Row>
     </>
   );
 }

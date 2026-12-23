@@ -35,12 +35,14 @@ export function findTimeCue(paras: readonly ScenePara[]): SceneTimeCue | null {
 
 // ── Stats ───────────────────────────────────────────────────────────────────
 
-const ROW_RE = /<span class="[^"]*ai-fmt-(?:stat|window)-label[^"]*">([\s\S]*?)<\/span>\s*<span class="[^"]*ai-fmt-(?:stat|window)-value[^"]*">([\s\S]*?)<\/span>\s*(?=<|$)/g;
+const ROW_RE = /<span class="[^"]*ai-fmt-(?:stat|window|game)-label[^"]*">([\s\S]*?)<\/span>\s*<span class="[^"]*ai-fmt-(?:stat|window|game)-value[^"]*">([\s\S]*?)<\/span>\s*(?=<|$)/g;
 /** "Strength: 12", "[HP: 450/500]", "Level – 25 (+1)". The value has to start with a number. */
 const LINE_RE = /^[[【<(]?\s*([A-Z][\p{L} .'’/-]{1,23}?)\s*[:：–]\s*(\+?\d[\d,./%]*(?:\s*(?:\([^)]{1,16}\)|→\s*\d[\d,./%]*|\/\s*\d[\d,]*))?)\s*[\]】>)]?$/u;
 /** Clock times and references look like stats but aren't. */
 const NOT_STAT = /^(?:chapter|part|volume|book|page|date|time|year|day|note)\b/i;
-const GAME_RE = /ai-fmt-(?:system-msg|notification|stat-block|window|skill-activate|quest-card)/;
+const GAME_RE = /ai-fmt-(?:system-msg|notification|stat-block|window|skill-activate|quest-card|game-(?:status|levelup|skill|quest|item|notice))/;
+/** A whole paragraph drawn as a game card (`pipeline/game.ts`). */
+const CARD_RE = /<div class="ai-fmt-game /;
 
 const strip = (h: string) => decodeEntities(h.replace(/<[^>]*>/g, "")).replace(/\s+/g, " ").trim();
 
@@ -53,8 +55,8 @@ export function findStats(paras: readonly ScenePara[]): SceneStat[] {
   for (const p of paras) {
     const before = rows.size;
     if (p.html.includes("-label")) {
-      // Labels may hold an icon span: drop empty spans so the label/value pair is flat.
-      const flat = p.html.replace(/<span class="ai-fmt-icon[^"]*"><\/span>/g, "");
+      // Drop empty icon spans and the hidden colon of a game card, so the label/value pair is flat.
+      const flat = p.html.replace(/<span class="ai-fmt-icon[^"]*"><\/span>|<span class="ai-fmt-game-mark">[^<]*<\/span>/g, "");
       for (const m of flat.matchAll(ROW_RE)) add(strip(m[1]), strip(m[2]));
     }
     if (rows.size > before) continue;
@@ -133,7 +135,8 @@ export function findNames(paras: readonly ScenePara[], first: number, last: numb
   interface Hit { name: string; key: string; count: number; mid: boolean; said: boolean; placed: number; onPage: number }
   const seen = new Map<string, Hit>();
   for (let i = 0; i <= Math.min(last, paras.length - 1); i++) {
-    const { text } = paras[i];
+    const { text, html } = paras[i];
+    if (CARD_RE.test(html)) continue; // "Daily Quest", "Fire Resistance": labels, not people
     for (const m of text.matchAll(NAME_RE)) {
       const words = m[0].split(" ");
       let from = m.index;

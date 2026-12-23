@@ -92,7 +92,7 @@ export function extractRules(formatted: string[]): StyleRule[] {
     if (!html) continue;
     for (const m of html.matchAll(/class="([^"]*)"/g)) {
       for (const cls of m[1].split(/\s+/)) {
-        if (!cls.startsWith("ai-fmt-") || cls.startsWith("ai-fmt-icon") || SUB_COMPONENTS.has(cls) || seen.has(cls)) continue;
+        if (!cls.startsWith("ai-fmt-") || cls.startsWith("ai-fmt-icon") || cls.startsWith("ai-fmt-game") || SUB_COMPONENTS.has(cls) || seen.has(cls)) continue;
         seen.add(cls);
         rules.push({
           id: `r${fnv1a64(cls).slice(0, 12)}`,

@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { TypingDots } from "@/components/ui/typing-dots";
 import type { SelectionActions } from "@/lib/assistant/selection";
 import { AI_FORMATTING_STYLES } from "@/lib/ai-formatting-css";
+import { GAME_ELEMENT_STYLES } from "@/lib/game-elements-css";
 import { CommentInput } from "./CommentInput";
 import { CommentAvatar, ImageParagraph, Paragraph } from "./Paragraph";
 import type { PageFlow, ThemeClasses, ReadingTheme, TTSStatus, TTSHighlightMode } from "../lib/types";
@@ -512,6 +513,7 @@ export function TextContent({
       if (h === "<p></p>" || h.trim() === "" || p.kind === "image") continue;
       if (h.includes("<img ") && !h.includes("<p")) continue;
       if (/<h[1-6][^>]*>/i.test(h)) continue;
+      if (h.startsWith('<div class="ai-fmt-game ')) continue; // a card takes no drop cap
       const text = p.text.trim();
       if (text.length < 80 && /^(chapter|part|story|book|prologue|epilogue|volume)\s/i.test(text)) continue;
       return i;
@@ -1025,6 +1027,7 @@ export function TextContent({
         }}
       >
         {hasAiFormatting && <style>{AI_FORMATTING_STYLES}</style>}
+        {hasAiFormatting && <style>{GAME_ELEMENT_STYLES}</style>}
         {/* Slider: absolutely positioned, CSS transition handles page animation */}
         <div
           ref={sliderRef}

@@ -15,6 +15,7 @@
  */
 
 import type { ParaId, RewriteEntry, RewriteMode, SourceParaKind } from "../../shared/pipeline/types";
+import type { GameProfile } from "../../shared/pipeline/game";
 import { verbatimParaIds } from "../../shared/pipeline/protected";
 import {
   RETENTION, RETENTION_MIN_WORDS, REWRITE_CHUNK_CHARS, buildRetryMessages, buildRewriteMessages, type RewritePrompt,
@@ -51,6 +52,8 @@ export interface RewriteInput {
   /** Part of the cache key; the paras are not hashed again. */
   sourceHash: string;
   paras: RewriteParaInput[];
+  /** Whether the book uses game elements: those paragraphs keep their words. */
+  game?: GameProfile | null;
 }
 
 export interface RewriteStats {
@@ -233,7 +236,7 @@ function tail(paras: readonly { text: string }[]): string {
 export async function runRewrite(input: RewriteInput, ctx: ChapterTaskContext): Promise<RewriteOutput> {
   const { mode } = input;
   const stats: RewriteStats = { sent: 0, rewritten: 0, kept: 0, dropped: 0, rejectedChunks: 0, splits: 0 };
-  const verbatim = verbatimParaIds(input.paras);
+  const verbatim = verbatimParaIds(input.paras, input.game);
   // Concise leaves speech alone, so there is nothing to do in a line that is only speech.
   const sendable = input.paras
     .filter((p) => !verbatim.has(p.id) && !(mode === "concise" && isDialogueOnly(p.text)))
@@ -302,7 +305,7 @@ export const rewriteTask: ChapterTaskDefinition<RewriteInput, RewriteOutput> = {
   maxTokens: 4096,
   maxConcurrency: 2,
   cacheable: true,
-  key: (input) => hashOf("rewrite", input.mode, input.sourceHash, input.paras.length),
+  key: (input) => hashOf("rewrite", input.mode, input.sourceHash, input.paras.length, !!input.game?.active),
   run: runRewrite,
   // Offline demo output under CODEX_AI_PROVIDER=fake (QA-P2-3).
   fakeResponse: fakeRewrite,

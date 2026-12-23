@@ -1,11 +1,12 @@
 /**
  * Paragraphs a reading mode must leave exactly as they are: never sent to the model, never
- * reworded, never dropped. System messages, stat lines, tables, verse and scene breaks carry their
+ * reworded, never dropped. Game elements shown as cards, system messages, stat lines, tables, verse and scene breaks carry their
  * meaning in their exact wording or layout.
  *
  * PURE: no `electron`, Node or DOM imports.
  */
 
+import { gameParaIds, type GameProfile } from "./game";
 import type { ParaId, SourceParaKind } from "./types";
 
 interface ProtectablePara {
@@ -37,7 +38,10 @@ function isProtected(p: ProtectablePara): boolean {
   return LAYOUT_RE.test(p.html) || MESSAGE_RE.test(p.text) || STAT_RE.some((re) => re.test(p.text));
 }
 
-/** Ids of the paragraphs of a chapter that every reading mode shows word for word. */
-export function verbatimParaIds(paras: readonly ProtectablePara[]): Set<ParaId> {
-  return new Set(paras.filter(isProtected).map((p) => p.id));
+/** Ids of the paragraphs of a chapter that every reading mode shows word for word. `game`: the book's
+ *  profile, which says whether it uses game elements at all. */
+export function verbatimParaIds(paras: readonly ProtectablePara[], game?: GameProfile | null): Set<ParaId> {
+  const out = gameParaIds(paras, game);
+  for (const p of paras) if (isProtected(p)) out.add(p.id);
+  return out;
 }

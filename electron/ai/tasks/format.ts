@@ -9,10 +9,13 @@
  *  3. text preservation: visible text (badges excluded) vs the base text of the paragraph and
  *     everything merged into it must have similarity ≥ 0.97, else the paragraph (and its merges)
  *     keep their originals.
+ * `{game, through}` names a run of paragraphs that is one game element; the reader's own renderer
+ * draws it (`shared/pipeline/game.ts`), so the AI never retypes its words.
  * Merges must point at an EARLIER key of the same chunk that is itself kept as html.
  */
 
 import type { FormatEntry, ParaId } from "../../shared/pipeline/types";
+import { gameCard, GAME_KINDS, type GameKind } from "../../shared/pipeline/game";
 import { sanitizeHtml } from "../../shared/pipeline/sanitize";
 import { FORMAT_CHUNK_CHARS, buildFormatMessages, type FormatSpeaker } from "../prompts/format";
 import { chunkBySize, hashOf, textSimilarity, visibleText } from "../prompts/util";
@@ -28,6 +31,9 @@ export interface FormatParaInput {
   id: ParaId;
   /** Base html: the rewrite layer's html when `base === "rewrite"`, else the source html. */
   html: string;
+  /** Something the AI doesn't see (a picture, a game card) sits right before this paragraph, so
+   *  it can't be merged with the ones above. */
+  gap?: boolean;
 }
 
 export interface FormatInput {
@@ -105,10 +111,14 @@ export function cleanFormattedHtml(html: string): string {
   return sanitizeFormatted(normalizeSpeakerBadges(html));
 }
 
+const numbersIn = (s: string) => (s.match(/\d+/g) ?? []).join(" ");
+
 /** True when `formatted` shows the same text as the base paragraphs it replaces. */
 export function preservesText(baseHtmls: string[], formatted: string): boolean {
   const expected = baseHtmls.map(visibleText).join(" ");
-  return textSimilarity(expected, visibleText(formatted)) >= TEXT_PRESERVATION_MIN;
+  const shown = visibleText(formatted);
+  // One wrong digit in a long stat screen is far above the similarity limit, and matters most.
+  return numbersIn(expected) === numbersIn(shown) && textSimilarity(expected, shown) >= TEXT_PRESERVATION_MIN;
 }
 
 async function formatChunk(
@@ -150,6 +160,14 @@ async function formatChunk(
   return mapFormatReply(chunk, raw, byAlias, stats);
 }
 
+const GAME_CARD_MAX = 60;
+
+function isGameReply(v: unknown): v is { game: GameKind; through?: string } {
+  if (!v || typeof v !== "object") return false;
+  const { game, through } = v as { game?: unknown; through?: unknown };
+  return (GAME_KINDS as readonly unknown[]).includes(game) && (through === undefined || typeof through === "string");
+}
+
 /**
  * Turn a parsed `{alias: html | {mergedInto}}` reply into validated FormatEntries keyed by ParaId.
  * Exported for tests.
@@ -161,6 +179,9 @@ export function mapFormatReply(
   stats: FormatStats = { sent: 0, changed: 0, merged: 0, rejected: 0, splits: 0 },
 ): Record<ParaId, FormatEntry> {
   const html = new Map<number, string>();
+  const cards = new Map<number, FormatEntry>();
+  const runs: number[] = [];
+  chunk.forEach((p, i) => runs.push(i > 0 && !p.gap ? runs[i - 1] : i));
   const mergedInto = new Map<number, number>();
   const blanks: number[] = [];
   for (const [alias, value] of Object.entries(raw)) {
@@ -169,14 +190,32 @@ export function mapFormatReply(
     if (typeof value === "string") {
       if (value.trim() === "") blanks.push(i);
       else html.set(i, value);
+    } else if (isGameReply(value)) {
+      const end = value.through === undefined ? i : byAlias.get(value.through) ?? -1;
+      if (end < i || end - i >= GAME_CARD_MAX || runs[end] !== runs[i]) continue;
+      const card = gameCard(value.game, chunk.slice(i, end + 1));
+      const drawn = card && sanitizeFormatted(card.html);
+      if (!drawn || cards.has(i) || !preservesText(chunk.slice(i, end + 1).map((p) => p.html), drawn)) {
+        stats.rejected++;
+        continue;
+      }
+      if (chunk.slice(i, end + 1).some((_, k) => cards.has(i + k))) continue;
+      cards.set(i, { html: drawn });
+      for (let k = i + 1; k <= end; k++) cards.set(k, { mergedInto: chunk[i].id });
     } else if (value && typeof value === "object" && typeof (value as { mergedInto?: unknown }).mergedInto === "string") {
       const t = byAlias.get((value as { mergedInto: string }).mergedInto);
-      if (t !== undefined && t < i) mergedInto.set(i, t);
+      if (t !== undefined && t < i && runs[t] === runs[i]) mergedInto.set(i, t);
     }
+  }
+  // A paragraph belongs to one element only: the card wins, as it can't have lost any words.
+  for (const i of cards.keys()) {
+    html.delete(i);
+    mergedInto.delete(i);
   }
   // Legacy "consumed" marker (""): merge into the nearest earlier paragraph that has html.
   for (const i of blanks.sort((a, b) => a - b)) {
-    for (let j = i - 1; j >= 0; j--) {
+    if (cards.has(i)) continue;
+    for (let j = i - 1; j >= 0 && runs[j] === runs[i]; j--) {
       if (html.has(j)) {
         mergedInto.set(i, j);
         break;
@@ -192,6 +231,11 @@ export function mapFormatReply(
   for (const i of mergedInto.keys()) html.delete(i);
 
   const out: Record<ParaId, FormatEntry> = {};
+  for (const [i, entry] of [...cards].sort((a, b) => a[0] - b[0])) {
+    out[chunk[i].id] = entry;
+    if ("html" in entry) stats.changed++;
+    else stats.merged++;
+  }
   for (const [i, rawHtml] of [...html].sort((a, b) => a[0] - b[0])) {
     const members = [i, ...[...mergedInto].filter(([, t]) => t === i).map(([m]) => m).sort((a, b) => a - b)];
     const cleaned = cleanFormattedHtml(rawHtml);
@@ -233,7 +277,7 @@ export const formatTask: ChapterTaskDefinition<FormatInput, FormatOutput> = {
   maxTokens: 8192,
   maxConcurrency: 3,
   cacheable: true,
-  key: (input) => hashOf("format", input.base, input.baseHash, input.speakers, input.styleRules),
+  key: (input) => hashOf("format", input.base, input.baseHash, input.speakers, input.styleRules, input.paras.length),
   run: runFormat,
   // Offline demo output under CODEX_AI_PROVIDER=fake (QA-P2-3).
   fakeResponse: fakeFormat,
