@@ -33,9 +33,10 @@ import type {
 
 export type { CancelSelector } from "./ai/types";
 import type { LibraryRpcMap } from "./library/types";
+import type { LibraryEvent, LibraryFilesRpcMap } from "./library/files";
 
 /** `library:*` (smart tagging + series, WS-E Phase 2d) is declared in `./library/types.ts`. */
-export interface RpcMap extends LibraryRpcMap {
+export interface RpcMap extends LibraryRpcMap, LibraryFilesRpcMap {
   // ── WS-A: AI core ─────────────────────────────────────────────────────────
   /** Queue a job. Dedupes onto an identical in-flight job (raising its priority if needed). */
   "ai:submit": (spec: JobSpec) => JobTicket;
@@ -156,6 +157,8 @@ export type RpcResult<K extends RpcChannel> = Awaited<ReturnType<RpcMap[K]>>;
 /** Main → renderer broadcast channels and their payloads. */
 export interface EventMap {
   "ai:event": AIEvent;
+  /** Import and backup progress, and what watched folders brought in. */
+  "library:event": LibraryEvent;
 }
 
 export type EventChannel = keyof EventMap;
@@ -167,7 +170,7 @@ export type EventChannel = keyof EventMap;
 export const RPC_CHANNEL_RE = /^(ai|chapters|bulk|style|book|lexicon|knowledge|assistant|vocab|library):/;
 
 /** Events the preload lets a renderer subscribe to through `on`. */
-export const EVENT_CHANNELS: readonly EventChannel[] = ["ai:event"];
+export const EVENT_CHANNELS: readonly EventChannel[] = ["ai:event", "library:event"];
 
 export function isAllowedChannel(channel: unknown): channel is string {
   return typeof channel === "string" && channel.length <= 128 && RPC_CHANNEL_RE.test(channel);

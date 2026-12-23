@@ -4,10 +4,10 @@ import fs from "fs";
 import { pathToFileURL } from "url";
 import { initUpdater } from "./updater";
 import {
-  initDatabase, getDb, getAllItems, addItems, deleteItem, moveItem, transferItem, updateItemMeta,
+  initDatabase, getDb, openDatabaseFile, getAllItems, deleteItem, moveItem, transferItem, updateItemMeta,
   getSetting, setSetting, getAllSettings, getBookmarks, addBookmark, deleteBookmark,
   getQuotes, getAllQuotes, addQuote, updateQuote, deleteQuote,
-  getExcludedPaths, recordPageView, getReadingActivity, getReadingStats,
+  recordPageView, getReadingActivity, getReadingStats,
   // Wiki
   upsertWikiEntry, getWikiEntries, getWikiEntry, deleteWikiEntry, purgeNullWikiEntries,
   addWikiAliases, getWikiAliases,
@@ -33,83 +33,10 @@ import { EdgeTTS } from "@andresaya/edge-tts";
 import { searchNovels, getNovelInfo, getDownloadManager, fetchImageAsDataUrl, getAvailableSources, type NovelInfo } from "./installer";
 import { getDownloads, removeDownload, clearCompletedDownloads, getDownload } from "./database";
 import { registerAll } from "./ipc/registry";
+import { registerLibraryFiles, type FileFilter, type LibraryFiles } from "./library/files/ipc";
 import { getAIRuntime, peekAIRuntime } from "./ai/runtime";
 import { PROTECTED_SETTINGS, readLegacySetting, writeLegacySetting } from "./ai/legacy";
 import { configureReaderOpener, trackReaderWindow } from "./book/windows";
-
-const SUPPORTED_EXTENSIONS = [".epub", ".pdf", ".cbz", ".cbr", ".mobi"];
-
-function getFormat(ext: string): string {
-  return ext.slice(1).toUpperCase(); // ".epub" -> "EPUB"
-}
-
-// Gradient palette for imported items (cycles through these)
-const GRADIENTS = [
-  "linear-gradient(135deg, #667eea, #764ba2)",
-  "linear-gradient(135deg, #f093fb, #f5576c)",
-  "linear-gradient(135deg, #4facfe, #00f2fe)",
-  "linear-gradient(135deg, #43e97b, #38f9d7)",
-  "linear-gradient(135deg, #fa709a, #fee140)",
-  "linear-gradient(135deg, #a18cd1, #fbc2eb)",
-  "linear-gradient(135deg, #ff9a9e, #fad0c4)",
-  "linear-gradient(135deg, #84fab0, #8fd3f4)",
-];
-let gradientIndex = 0;
-
-function nextGradient(): string {
-  const g = GRADIENTS[gradientIndex % GRADIENTS.length];
-  gradientIndex++;
-  return g;
-}
-
-interface EnrichedFile {
-  id?: number;
-  name: string;
-  filePath: string;
-  format: string;
-  size: number;
-  title: string;
-  author: string;
-  coverBase64: string;
-  gradient: string;
-}
-
-function enrichFile(fp: string): EnrichedFile {
-  const ext = path.extname(fp).toLowerCase();
-  const stat = fs.statSync(fp);
-  const meta = extractMetadata(fp);
-  return {
-    name: path.basename(fp, ext),
-    filePath: fp,
-    format: getFormat(ext),
-    size: stat.size,
-    title: meta.title,
-    author: meta.author,
-    coverBase64: meta.cover,
-    gradient: nextGradient(),
-  };
-}
-
-function scanDirectory(dirPath: string): EnrichedFile[] {
-  const results: EnrichedFile[] = [];
-  try {
-    const entries = fs.readdirSync(dirPath, { withFileTypes: true });
-    for (const entry of entries) {
-      const fullPath = path.join(dirPath, entry.name);
-      if (entry.isDirectory()) {
-        results.push(...scanDirectory(fullPath));
-      } else {
-        const ext = path.extname(entry.name).toLowerCase();
-        if (SUPPORTED_EXTENSIONS.includes(ext)) {
-          results.push(enrichFile(fullPath));
-        }
-      }
-    }
-  } catch {
-    // permission error or inaccessible directory — skip
-  }
-  return results;
-}
 
 const isDev = process.env.NODE_ENV === "development";
 
@@ -127,6 +54,40 @@ protocol.registerSchemesAsPrivileged([
 
 let mainWindow: BrowserWindow | null = null;
 let isQuitting = false;
+let libraryFiles: LibraryFiles | null = null;
+
+/** Import, watched folders, duplicates and backups, with this app's dialogs and folders. */
+function startLibraryFiles(ctx: ReturnType<typeof registerAll>): LibraryFiles {
+  const parent = () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null);
+  const open = async (options: Electron.OpenDialogOptions): Promise<string[]> => {
+    const win = parent();
+    const r = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+    return r.canceled ? [] : r.filePaths;
+  };
+  return registerLibraryFiles(ctx, {
+    readMetadata: extractMetadata,
+    chooseFiles: (title: string, filters: FileFilter[], many: boolean) => open({ title, filters, properties: many ? ["openFile", "multiSelections"] : ["openFile"] }),
+    chooseFolder: async (title) => (await open({ title, properties: ["openDirectory"] }))[0] ?? null,
+    chooseSave: async (title, name, filters) => {
+      const options = { title, filters, defaultPath: path.join(app.getPath("documents"), name) };
+      const win = parent();
+      const r = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
+      return r.canceled || !r.filePath ? null : r.filePath;
+    },
+    showFolder: (dir) => {
+      fs.mkdirSync(dir, { recursive: true });
+      void shell.openPath(dir);
+    },
+    relaunch: () => {
+      app.relaunch();
+      app.exit(0);
+    },
+    dataDir: app.getPath("userData"),
+    booksDir: path.join(app.getPath("documents"), "Codex Library"),
+    appVersion: app.getVersion(),
+    openFile: openDatabaseFile,
+  });
+}
 
 function createAppWindow(
   route: string,
@@ -161,7 +122,15 @@ function createWindow() {
   // Initialize database before setting up IPC
   initDatabase();
   // New RPC areas (ai:*, chapters:*, knowledge:*, book:*, assistant:*). Idempotent.
-  registerAll({ db: getDb(), getWindows: () => BrowserWindow.getAllWindows(), ipcMain });
+  const areas = registerAll({ db: getDb(), getWindows: () => BrowserWindow.getAllWindows(), ipcMain });
+  if (!libraryFiles) {
+    libraryFiles = startLibraryFiles(areas);
+    // After the first paint: look for new files, then fingerprint books from earlier versions.
+    setTimeout(() => {
+      libraryFiles?.watcher.start();
+      void libraryFiles?.importer.rememberExisting();
+    }, 3000);
+  }
   // Phase 2a: the new AI settings become the single source; the legacy key moves into safeStorage.
   try {
     const migrated = getAIRuntime().settings.activateMigration();
@@ -355,37 +324,6 @@ function createWindow() {
     }
   });
 
-  // ── Library: import files via dialog ──────────────
-
-  ipcMain.handle("library:import-files", async (_event, section: string, view: string) => {
-    if (!mainWindow) return [];
-    const result = await dialog.showOpenDialog(mainWindow, {
-      title: "Import files",
-      filters: [
-        { name: "Books & Comics", extensions: ["epub", "pdf", "cbz", "cbr", "mobi"] },
-      ],
-      properties: ["openFile", "multiSelections"],
-    });
-    if (result.canceled) return [];
-
-    const enriched = result.filePaths.map((fp) => enrichFile(fp));
-
-    // Save to database
-    const dbItems = enriched.map((f) => ({
-      title: f.title,
-      author: f.author,
-      cover: f.coverBase64,
-      gradient: f.gradient,
-      format: f.format,
-      filePath: f.filePath,
-      size: f.size,
-      section,
-      view,
-    }));
-
-    return addItems(dbItems);
-  });
-
   // ── Shell: open external URL ─────────────────────
 
   ipcMain.handle("shell:open-external", (_event, url: string) => {
@@ -394,41 +332,6 @@ function createWindow() {
 
   ipcMain.handle("shell:show-item-in-folder", (_event, filePath: string) => {
     return shell.showItemInFolder(filePath);
-  });
-
-  // ── Library: select folder ────────────────────────
-
-  ipcMain.handle("library:select-folder", async () => {
-    if (!mainWindow) return null;
-    const result = await dialog.showOpenDialog(mainWindow, {
-      title: "Select library folder",
-      properties: ["openDirectory"],
-    });
-    if (result.canceled || result.filePaths.length === 0) return null;
-    return result.filePaths[0];
-  });
-
-  // ── Library: scan folder recursively ──────────────
-
-  ipcMain.handle("library:scan-folder", (_event, folderPath: string, section: string, view: string) => {
-    const enriched = scanDirectory(folderPath);
-    const excluded = getExcludedPaths();
-
-    const dbItems = enriched
-      .filter((f) => !excluded.has(f.filePath))
-      .map((f) => ({
-        title: f.title,
-        author: f.author,
-        cover: f.coverBase64,
-        gradient: f.gradient,
-        format: f.format,
-        filePath: f.filePath,
-        size: f.size,
-        section,
-        view,
-      }));
-
-    return addItems(dbItems);
   });
 
   // ── Library: get items from database ──────────────
@@ -610,29 +513,17 @@ function createWindow() {
     return clearCompletedDownloads();
   });
 
-  ipcMain.handle("installer:import-completed", (_event, id: number) => {
+  ipcMain.handle("installer:import-completed", async (_event, id: number) => {
     const row = getDownload(id);
     if (!row?.epub_path) return null;
-    const enriched = enrichFile(row.epub_path);
-    const dbItems = [{
-      title: enriched.title,
-      author: enriched.author,
-      cover: enriched.coverBase64,
-      gradient: enriched.gradient,
-      format: enriched.format,
-      filePath: enriched.filePath,
-      size: enriched.size,
-      section: "books",
-      view: "bookshelf",
-    }];
-    const imported = addItems(dbItems);
+    await libraryFiles?.importer.importPaths([row.epub_path], { section: "books", view: "bookshelf" });
     // Notify all windows so the bookshelf refreshes
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed()) {
         win.webContents.send("library:items-changed");
       }
     }
-    return imported;
+    return getAllItems("books").filter((item) => item.filePath === row.epub_path);
   });
 
   ipcMain.handle("installer:proxy-image", async (_event, url: string) => {
