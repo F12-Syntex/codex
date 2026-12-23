@@ -411,7 +411,7 @@ export function SettingsPage({ onImportItems, activeSection, theme, onThemeChang
                   <SpotlightCard className="glass grain relative overflow-hidden rounded-2xl p-5">
                     <div aria-hidden className="pointer-events-none absolute -top-16 -right-10 size-48 rounded-full bg-brand/25 blur-3xl" />
                     <div className="relative flex items-center gap-4">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      { }
                       <img src="/codex-logo.svg" alt="" className="size-14 shrink-0 select-none" draggable={false} />
                       <p className="min-w-0 flex-1 truncate text-sm text-label-secondary">
                         <span className="font-display text-lg font-semibold text-label tabular-nums">Codex {APP_VERSION}</span>

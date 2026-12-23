@@ -226,14 +226,13 @@ export function ReaderFooter({
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
 
   // Live countdown — syncs to estimatedSeconds on paragraph transitions, ticks independently
-  const [displaySeconds, setDisplaySeconds] = useState(0);
-  const prevEstimateRef = useRef(0);
-
-  useEffect(() => {
-    // Resync whenever the estimate changes (new paragraph) or TTS starts/stops
+  const [displaySeconds, setDisplaySeconds] = useState(() => Math.round(estimatedSeconds));
+  const [syncedEstimate, setSyncedEstimate] = useState(estimatedSeconds);
+  // Resync whenever the estimate changes (new paragraph) or TTS starts/stops
+  if (!Object.is(syncedEstimate, estimatedSeconds)) {
+    setSyncedEstimate(estimatedSeconds);
     setDisplaySeconds(Math.round(estimatedSeconds));
-    prevEstimateRef.current = estimatedSeconds;
-  }, [estimatedSeconds]);
+  }
 
   useEffect(() => {
     if (ttsStatus !== "playing") return;

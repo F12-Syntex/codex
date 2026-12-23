@@ -268,9 +268,7 @@ export function Dock({ theme, onThemeChange, hidden = false, sidebarVisible, onT
   const close = () => setActiveModal(null);
 
   // A sunk dock can't own an open panel.
-  useEffect(() => {
-    if (hidden) setActiveModal(null);
-  }, [hidden]);
+  if (hidden && activeModal) setActiveModal(null);
 
   useEffect(() => {
     if (!activeModal) return;
