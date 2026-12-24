@@ -63,6 +63,8 @@ export interface TTSPlaybackState extends TTSState {
   currentParaId: ParaId | null;
   /** Cast member being heard (null = the narrator). */
   speaker: string | null;
+  /** Why reading aloud stopped by itself, in plain words. */
+  error?: string;
 }
 
 /** Returns true if the text has no speakable content (empty, whitespace, or punctuation-only) */
@@ -387,7 +389,8 @@ export function useTTS({
       if (session === sessionRef.current) {
         stopWordTracking();
         prefetchCache.current.clear();
-        setState({ status: "idle", currentParagraph: it.index, currentParaId: null, speaker: null });
+        const error = navigator.onLine ? "The voice didn’t answer. Try again, or choose another voice." : "Reading aloud needs the internet. It stopped here.";
+        setState({ status: "idle", currentParagraph: it.index, currentParaId: null, speaker: null, error });
         setPlaying(null);
       }
     }
@@ -501,3 +504,5 @@ export function useTTS({
     },
   };
 }
+
+export type TTSActions = ReturnType<typeof useTTS>["actions"];
