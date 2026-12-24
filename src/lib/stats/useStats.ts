@@ -1,10 +1,11 @@
 "use client";
 
-/** Data hooks for the Stats page. Reading happens in other windows, so they re-read on focus and
+/** Data hooks for the Stats page. They re-read after a visit to the reader, on focus and
  *  once a minute while the page is visible. */
 
 import * as React from "react";
 import type { BookTotal, StatsOverview, StatsRange, YearReview } from "@shared/stats/types";
+import { onReturn } from "@/lib/shell/reader-session";
 import { statsApi } from "./bridge";
 
 const REFRESH_MS = 60_000;
@@ -27,11 +28,11 @@ function useStatsQuery<T>(load: () => Promise<T>) {
     };
     run();
     const id = setInterval(() => { if (document.visibilityState === "visible") run(); }, REFRESH_MS);
-    window.addEventListener("focus", run);
+    const off = onReturn(run);
     return () => {
       live = false;
       clearInterval(id);
-      window.removeEventListener("focus", run);
+      off();
     };
   }, [load]);
   return [state, setState] as const;

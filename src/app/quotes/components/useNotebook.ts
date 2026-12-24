@@ -9,6 +9,7 @@ import { useLibrary } from "@/components/shell/library-context";
 import { hasRpc } from "@/lib/ai/rpc";
 import { book } from "@/lib/book/bridge";
 import { classifySavedQuote } from "@/lib/quotes/classify";
+import { onReturn } from "@/lib/shell/reader-session";
 
 /** What a saved quote has beyond its text. */
 export interface QuoteInfo { kind: string; speaker: string; identified: boolean }
@@ -38,8 +39,8 @@ export function useNotebook(filePath: string | undefined) {
       }, () => alive && setFailed(true));
     };
     run();
-    window.addEventListener("focus", run);
-    return () => { alive = false; window.removeEventListener("focus", run); };
+    const off = onReturn(run);
+    return () => { alive = false; off(); };
   }, [filePath, version]);
 
   const current = loaded && loaded.scope === filePath ? loaded : null;

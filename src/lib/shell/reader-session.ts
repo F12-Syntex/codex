@@ -61,6 +61,11 @@ export function openBook(book: OpenBook, opts: { mode?: ReaderMode; autoplay?: b
   if (!again) void window.electronAPI?.readerAttach?.(book);
 }
 
+/** Bring a parked book back on screen, as it was. */
+export function showReader(): void {
+  if (session && !session.shown) set({ ...session, shown: true });
+}
+
 /** Back to the library. `keep` (it is reading aloud) parks the book instead of closing it. */
 export function leaveReader(keep: boolean): void {
   if (!session) return;
@@ -76,6 +81,31 @@ export function closeBook(): void {
 
 export const currentSession = () => session;
 export const useReaderSession = (): ReaderSession | null => useSyncExternalStore(subscribe, currentSession, () => null);
+
+/** Leaves the reader time to save its last changes before a page reads them. */
+const SETTLE_MS = 250;
+
+/**
+ * Runs `listener` when someone comes back to a page: from the reader, or from another app. Pages
+ * stay mounted under the reader, so they use this to pick up what reading changed.
+ */
+export function onReturn(listener: () => void): () => void {
+  let shown = readerShown();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const off = subscribe(() => {
+    const left = shown && !readerShown();
+    shown = readerShown();
+    if (!left) return;
+    clearTimeout(timer);
+    timer = setTimeout(listener, SETTLE_MS);
+  });
+  window.addEventListener("focus", listener);
+  return () => {
+    off();
+    clearTimeout(timer);
+    window.removeEventListener("focus", listener);
+  };
+}
 
 /** True while the book is behind the library: its window-level shortcuts must stand down. */
 export const readerParked = () => session !== null && !session.shown;

@@ -7,6 +7,7 @@
  */
 
 import * as React from "react";
+import { onReturn } from "@/lib/shell/reader-session";
 import {
   collectionPaths, parseDbTime, shelfOf,
   type Collection, type CollectionInput, type ShelfOverview, type ShelfPatch,
@@ -69,13 +70,12 @@ export function useShelves(input: {
     setState({ shelf, collections, now: Date.now() });
   }, []);
 
-  // Re-read after any library change (a move may have written a finish date) and when the window
+  // Re-read after any library change (a move may have written a finish date) and when someone
   // comes back from the reader.
   React.useEffect(() => {
     const read = () => void refresh().catch((e) => console.error("[shelves] could not read collections", e));
     read();
-    window.addEventListener("focus", read);
-    return () => window.removeEventListener("focus", read);
+    return onReturn(read);
   }, [refresh, bookData]);
 
   const books = React.useMemo(() => {

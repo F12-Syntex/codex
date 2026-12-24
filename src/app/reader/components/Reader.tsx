@@ -46,7 +46,7 @@ import { buildChapterLabels, fmtCh, type ChapterLabels } from "@/lib/chapter-lab
 import { bookProgress, placeLabel } from "@/lib/reading-progress";
 import { navigate, type Route } from "@/lib/shell/nav";
 import { isListening } from "@/lib/shell/player";
-import { leaveReader, type ReaderMode, type ReaderSession } from "@/lib/shell/reader-session";
+import { leaveReader, showReader, type ReaderMode, type ReaderSession } from "@/lib/shell/reader-session";
 import { setTheme, useAppAppearance, usePaper } from "@/lib/use-app-theme";
 import { flippedPaper, paperAppearance, paperTokens } from "../lib/papers";
 import { selectedSegments, type SelectedSegment } from "../lib/highlight-selection";
@@ -475,9 +475,11 @@ function OpenReader({ session }: ReaderProps) {
     setReveal({ ...extra, chapterIndex: target, paraId: ref.paraId, mark: ref.mark });
   }, [chapters, currentChapter, handleChapterChange, recordJump]);
 
-  // `book:reveal` from another window (citation chips in Buddy / Wiki): main focused this window.
+  // `book:reveal` (citation chips in Buddy / Wiki): the book may be parked behind that page.
   useEffect(() => onAIEvent("reveal", (e) => {
-    if (e.filePath === filePath) navigateToRef(e.ref);
+    if (e.filePath !== filePath) return;
+    showReader();
+    navigateToRef(e.ref);
   }), [filePath, navigateToRef]);
 
   const revealParaIndex = reveal && reveal.chapterIndex === currentChapter && chapter
