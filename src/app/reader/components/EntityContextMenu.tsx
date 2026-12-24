@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { Sparkles, ExternalLink, MessageCircle } from "lucide-react";
+import { Sparkles, ExternalLink, MessageCircle } from "@/components/icons";
 import { motion, useReducedMotion } from "motion/react";
 import { Badge } from "@/components/ui/badge";
 import { MenuHighlightScope, useMenuHighlight } from "@/components/ui/menu-highlight";

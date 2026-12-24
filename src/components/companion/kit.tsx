@@ -4,7 +4,7 @@
 
 import * as React from "react";
 import { motion } from "motion/react";
-import { ArrowUpRight, KeyRound, RotateCw, Settings } from "lucide-react";
+import { ArrowUpRight, KeyRound, RotateCw, Settings } from "@/components/icons";
 import { applyLexiconText } from "@shared/pipeline/lexicon";
 import { Button } from "@/components/ui/button";
 import { GlassModal } from "@/components/ui/glass-modal";

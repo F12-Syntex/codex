@@ -10,7 +10,7 @@
 
 import * as React from "react";
 import { Tooltip as TooltipPrimitive } from "radix-ui";
-import { BookOpen } from "lucide-react";
+import { BookOpen } from "@/components/icons";
 import type { Citation } from "@shared/assistant/types";
 import { cn } from "@/lib/utils";
 import { useAssistantUI } from "./context";

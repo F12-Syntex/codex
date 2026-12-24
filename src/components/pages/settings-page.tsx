@@ -17,7 +17,7 @@ import {
   ArrowRight,
   Check,
   Palette,
-} from "lucide-react";
+} from "@/components/icons";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -317,7 +317,7 @@ export function SettingsPage({ theme, onThemeChange, onLibraryCleared }: Setting
               {activeTab === "library" && <ReadingStatusGroup />}
 
               {activeTab === "appearance" && theme && onThemeChange && (
-                <ThemePanel theme={theme} onThemeChange={onThemeChange} />
+                <ThemePanel />
               )}
 
               {activeTab === "updates" && (

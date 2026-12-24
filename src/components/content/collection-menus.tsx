@@ -2,7 +2,7 @@
 
 /** "Add to Collection" for the book context menu and the selection bar. */
 
-import { Check, FolderPlus, Plus } from "lucide-react";
+import { Check, FolderPlus, Plus } from "@/components/icons";
 import {
   ContextMenuItem,
   ContextMenuPortal,

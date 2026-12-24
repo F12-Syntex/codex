@@ -40,7 +40,7 @@ import {
   AlertTriangle,
   Compass,
   CircleSlash,
-} from "lucide-react";
+} from "@/components/icons";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";

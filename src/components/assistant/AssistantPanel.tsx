@@ -18,7 +18,7 @@
 
 import * as React from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { PictureInPicture2, ShieldCheck, SquarePen, X, Quote } from "lucide-react";
+import { PictureInPicture2, ShieldCheck, SquarePen, X, Quote } from "@/components/icons";
 import type { AssistantMode, AssistantSeed } from "@shared/assistant/types";
 import type { ParaRef } from "@shared/pipeline/types";
 import type { QuickActionDef } from "@shared/assistant/quick-actions";

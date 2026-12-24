@@ -1,73 +1,56 @@
 import type { AccentId } from "./accent";
 
-export type AppearanceMode = "dark" | "light" | "dim";
-export type FontFamily = "geist" | "inter" | "mono" | "system";
+export type AppearanceMode = "dark" | "light";
 export type CoverStyle = "rounded" | "sharp";
 export type CursorStyle = "default" | "modern" | "classic" | "dark";
 
 export interface ThemeConfig {
   accent: AccentId;
-  customAccentColor: string;    // hex color for custom accent
+  /** Hex colour for `accent: "custom"`. */
+  customAccentColor: string;
   appearance: AppearanceMode;
-  backgroundImage: string | null;
-  backgroundBlur: number;       // 0–20
-  backgroundOpacity: number;    // 0–100 (overlay darkness %)
-  surfaceOpacity: number;       // 50–100 (how opaque surfaces are)
-  fontFamily: FontFamily;
   coverStyle: CoverStyle;
   cursorStyle: CursorStyle;
-  borderRadius: number;         // 0–16px
   showFormatBadge: boolean;
-  sidebarWidth: number;         // default panel % (15–35)
-  tintSurfaces: boolean;        // tint surfaces with accent color
-  ambientBackground: boolean;   // animated "ink" shader behind the glass
+  /** The design these choices were made in; a theme saved by an earlier one keeps only what still applies. */
+  design: "studio";
 }
 
 export const DEFAULT_THEME: ThemeConfig = {
-  accent: "blue",
-  customAccentColor: "#0a84ff",
+  accent: "studio",
+  customAccentColor: "#ff5a78",
   appearance: "dark",
-  backgroundImage: null,
-  backgroundBlur: 0,
-  backgroundOpacity: 70,
-  surfaceOpacity: 100,
-  fontFamily: "system",
   coverStyle: "rounded",
   cursorStyle: "default",
-  borderRadius: 12,
-  showFormatBadge: true,
-  sidebarWidth: 20,
-  tintSurfaces: false,
-  ambientBackground: true,
+  showFormatBadge: false,
+  design: "studio",
 };
 
 export const APPEARANCE_OPTIONS: { id: AppearanceMode; label: string }[] = [
-  { id: "dark", label: "Dark" },
-  { id: "dim", label: "Dim" },
   { id: "light", label: "Light" },
+  { id: "dark", label: "Dark" },
 ];
 
-export const FONT_OPTIONS: { id: FontFamily; label: string; preview: string }[] = [
-  { id: "geist", label: "Geist Sans", preview: "Aa" },
-  { id: "inter", label: "Inter", preview: "Aa" },
-  { id: "mono", label: "Geist Mono", preview: "Aa" },
-  { id: "system", label: "System", preview: "Aa" },
-];
+const HEX = /^#[0-9a-f]{6}$/i;
 
-/**
- * CSS `font-family` for each typeface choice. The main window writes the
- * chosen one into `--font-ui` on <html> (which `font-sans` resolves to), and
- * the Appearance previews use them directly — so none may reference
- * `--font-ui` itself. `system` mirrors the default `--font-ui` stack in
- * globals.css: the platform UI face, with Inter where there's no SF.
- */
-export const FONT_FAMILY_CSS: Record<FontFamily, string> = {
-  geist: "var(--font-geist-sans, system-ui), sans-serif",
-  inter: "var(--font-inter, 'Inter'), sans-serif",
-  mono: "var(--font-geist-mono, ui-monospace), monospace",
-  system:
-    "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', var(--font-inter, 'Inter'), var(--font-geist-sans, system-ui), system-ui, sans-serif",
-};
-
-/** The five corner-radius stops offered in Appearance (px). */
-export const RADIUS_STOPS = [0, 4, 8, 12, 16] as const;
+/** The saved `theme` setting as a full theme. Anything unreadable falls back to the defaults. */
+export function readTheme(raw: string | null | undefined): ThemeConfig {
+  let saved: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = JSON.parse(raw || "{}");
+    if (parsed && typeof parsed === "object") saved = parsed as Record<string, unknown>;
+  } catch { /* defaults */ }
+  const base: ThemeConfig = {
+    ...DEFAULT_THEME,
+    appearance: saved.appearance === "light" ? "light" : "dark",
+    ...(saved.coverStyle === "sharp" ? { coverStyle: "sharp" as const } : {}),
+    ...(typeof saved.cursorStyle === "string" ? { cursorStyle: saved.cursorStyle as CursorStyle } : {}),
+  };
+  if (saved.design !== "studio") return base;
+  return {
+    ...base,
+    ...(typeof saved.accent === "string" ? { accent: saved.accent as AccentId } : {}),
+    ...(typeof saved.customAccentColor === "string" && HEX.test(saved.customAccentColor) ? { customAccentColor: saved.customAccentColor } : {}),
+    showFormatBadge: saved.showFormatBadge === true,
+  };
+}

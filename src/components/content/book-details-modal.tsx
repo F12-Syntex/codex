@@ -1,10 +1,10 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { Sparkles, Loader2, BookOpen, Globe, Check, AlertCircle, Pencil, X, Library } from "lucide-react";
+import { Sparkles, Loader2, BookOpen, Globe, Check, AlertCircle, Pencil, X, Library } from "@/components/icons";
 import { GlassModal } from "@/components/ui/glass-modal";
 import { BookShelfPanel } from "./book-shelf-panel";
-import type { NavView } from "@/components/sidebar/app-sidebar";
+import type { NavView } from "@/lib/shell/nav";
 import { Tilt } from "@/components/ui/tilt";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";

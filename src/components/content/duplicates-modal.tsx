@@ -6,7 +6,7 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
-import { Check, CopyCheck, Loader2 } from "lucide-react";
+import { Check, CopyCheck, Loader2 } from "@/components/icons";
 import type { DuplicateGroup, DuplicateItem } from "@shared/library/files";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";

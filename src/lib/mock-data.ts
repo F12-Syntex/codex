@@ -1,4 +1,4 @@
-import type { NavView } from "@/components/sidebar/app-sidebar";
+import type { NavView } from "@/lib/shell/nav";
 
 export type BookFormat = "EPUB" | "PDF" | "CBZ" | "CBR" | "MOBI" | "AZW3" | "FB2" | "TXT" | "HTML";
 

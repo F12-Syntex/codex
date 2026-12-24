@@ -14,7 +14,7 @@
 
 import { useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { AlertTriangle, Check, ChevronDown, ChevronUp, Square, X } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, ChevronUp, Square, X } from "@/components/icons";
 import type { BulkStatus } from "@shared/ai/types";
 import { cn } from "@/lib/utils";
 import { ProgressRing } from "@/components/ui/progress-ring";

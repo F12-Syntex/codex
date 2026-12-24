@@ -2,21 +2,14 @@
 
 ## Project
 
-Codex is an Electron + Next.js 16 desktop app for organizing books and manga. Dark theme, modern UI.
+Codex is an Electron + Next.js 16 desktop app for reading and organizing books. Light and dark, modern UI. Comics are switched off for now (`COMICS_ENABLED` in `electron/shared/features.ts`).
 
-## Design System — "Glass"
+## Design System: "Studio"
 
-Desktop-only app. Apple macOS (Tahoe) design language — glass materials, semantic
-colors, continuous radii, spring motion — with a Codex twist (ink shader canvas,
-serif display type, paper grain, cursor light).
+A desktop reading player in one window: flat solid planes, big grotesque titles, one accent, and the
+book's cover colour filling its own page. Sidebar, page, side panel, player bar.
 
-**Always read `conventions.md` before making any UI changes.** It defines:
-- Semantic color tokens (`text-label*`, `bg-fill*`, `border-separator*`, `bg-brand`, status colors)
-- Glass materials (`glass-thin`, `glass`, `glass-thick`, `glass-chrome`, `hairline`, `grain`)
-- Radius scale (`rounded-xs` → `rounded-3xl`, concentric rule)
-- Type scale (`text-2xs`…`text-2xl`, `text-large-title`, `text-title`, `text-headline`, `text-section`, `font-display`)
-- Motion (`motion/react`, `ease-apple`, `ease-spring`, `animate-*`)
-- Shared primitives (`GlassModal`, `SegmentedControl`, `ListGroup`, `InkCanvas`, `Tilt`, `SpotlightCard`, …)
+**Always read `conventions.md` before making any UI changes.** Tokens live in `src/app/globals.css`.
 
 ## Rules
 
@@ -24,6 +17,8 @@ serif display type, paper grain, cursor light).
 - Only use the radius scale (`rounded-xs|sm|md|lg|xl|2xl|3xl|full`). Never `rounded-[Npx]`.
 - Only use the type scale. Never `text-[Npx]`.
 - Centered modals use `GlassModal`; tab-like choices use `SegmentedControl`; settings use `ListGroup`.
+- Pages use `Page`/`PageHeader`/`SidePanel` from `src/components/shell/page.tsx`. Nothing floats over content; everything opens in the one window.
+- Icons come from `@/components/icons`.
 - Animate with `motion/react` (not framer-motion); respect reduced motion.
 - Prefer adapting 21st.dev components to the tokens over hand-rolling.
 - Run `npx next build` to verify after changes.
@@ -47,8 +42,9 @@ Also update `APP_VERSION` in `src/lib/version.ts` (drives the version badge) to 
 
 ## Key Files
 
-- `src/app/globals.css` — all design tokens & glass utilities
-- `src/components/ui/` — primitives (incl. `glass-modal`, `segmented-control`, `list-group`, `ink-canvas`)
+- `src/app/globals.css` — all design tokens
+- `src/components/ui/` — primitives (incl. `glass-modal`, `segmented-control`, `list-group`)
+- `src/components/shell/`, `src/lib/shell/` — the window: pages, navigation, the open book, the player
 - `src/lib/accent.ts` — accent color definitions
 - `src/lib/shortcuts.ts` — keyboard shortcut registry
 - `conventions.md` — design conventions (READ BEFORE UI CHANGES)

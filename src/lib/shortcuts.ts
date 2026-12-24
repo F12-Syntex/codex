@@ -10,14 +10,13 @@ export interface ShortcutDefinition {
 }
 
 export const SHORTCUT_REGISTRY: ShortcutDefinition[] = [
-  { id: "search", label: "Search and Commands", keys: "Ctrl+K", category: "General" },
+  { id: "search", label: "Search and commands", keys: "Ctrl+K", category: "General" },
   { id: "text-search", label: "Search Inside Books", keys: "Ctrl+Shift+F", category: "General" },
   { id: "import", label: "Import", keys: "Ctrl+I", category: "General" },
   { id: "toggle-sidebar", label: "Toggle Sidebar", keys: "Ctrl+B", category: "Navigation" },
-  { id: "switch-books", label: "Switch to Books", keys: "Ctrl+1", category: "Navigation" },
-  { id: "switch-comic", label: "Switch to Comics", keys: "Ctrl+2", category: "Navigation" },
-  { id: "grid-view", label: "Grid View", keys: "Ctrl+Shift+G", category: "View" },
-  { id: "list-view", label: "List View", keys: "Ctrl+Shift+L", category: "View" },
+  { id: "switch-books", label: "All Books", keys: "Ctrl+1", category: "Navigation" },
+  { id: "grid-view", label: "Covers", keys: "Ctrl+Shift+G", category: "View" },
+  { id: "list-view", label: "List", keys: "Ctrl+Shift+L", category: "View" },
   { id: "reader-find", label: "Find in book", keys: "Ctrl+F", category: "Reading", scope: "reader" },
   { id: "reader-goto", label: "Go to chapter or %", keys: "Ctrl+G", category: "Reading", scope: "reader" },
   { id: "reader-back", label: "Back after a jump", keys: "Alt+Left", category: "Reading", scope: "reader" },

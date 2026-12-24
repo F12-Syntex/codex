@@ -8,7 +8,7 @@
  */
 
 import * as React from "react";
-import { Star } from "lucide-react";
+import { Star } from "@/components/icons";
 import { cn } from "@/lib/utils";
 
 const MAX = 5;

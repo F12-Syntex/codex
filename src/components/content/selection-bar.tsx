@@ -17,7 +17,7 @@
 
 import * as React from "react";
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "motion/react";
-import { ArrowRightLeft, FolderPlus, PencilLine, Trash2, X } from "lucide-react";
+import { ArrowRightLeft, FolderPlus, PencilLine, Trash2, X } from "@/components/icons";
 import {
   DropdownMenu,
   DropdownMenuContent,

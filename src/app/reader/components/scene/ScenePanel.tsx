@@ -5,7 +5,7 @@
 
 import { useMemo } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { Pin, PinOff } from "lucide-react";
+import { Pin, PinOff } from "@/components/icons";
 import type { SceneModel } from "@shared/scene/types";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";

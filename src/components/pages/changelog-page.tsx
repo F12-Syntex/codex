@@ -23,7 +23,7 @@ import {
   Loader2,
   ArrowDownToLine,
   ExternalLink,
-} from "lucide-react";
+} from "@/components/icons";
 import { cn } from "@/lib/utils";
 import { APP_VERSION } from "@/lib/version";
 import { Badge } from "@/components/ui/badge";

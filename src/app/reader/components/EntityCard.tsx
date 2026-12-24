@@ -15,10 +15,11 @@
  * AI/wiki text passes through the display lexicon (AI_AUDIT §4.5 contracts).
  */
 
+import { navigate } from "@/lib/shell/nav";
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { BookOpen, GitBranch, MessageCircle, Milestone, Plus, X } from "lucide-react";
+import { BookOpen, GitBranch, MessageCircle, Milestone, Plus, X } from "@/components/icons";
 import type { EntitySnapshot, Frontier, WikiEntryType } from "@shared/knowledge/types";
 import { applyLexiconText } from "@shared/pipeline/lexicon";
 import { Badge } from "@/components/ui/badge";
@@ -141,7 +142,7 @@ export function EntityCard({
 
   const openWiki = (id: string) => {
     if (onOpenWiki) onOpenWiki(id);
-    else void window.electronAPI?.openWiki?.({ filePath, title: bookTitle ?? "", entryId: id });
+    else navigate({ view: "wiki", book: filePath, entryId: id });
   };
 
   const [added, setAdded] = React.useState<string | null>(null);

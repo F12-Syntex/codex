@@ -15,7 +15,7 @@
 import { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, useId } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useIsPresent, useReducedMotion, type HTMLMotionProps } from "motion/react";
-import { Search, CornerDownLeft, BookOpen, Check, ChevronLeft, MoreHorizontal } from "lucide-react";
+import { Search, CornerDownLeft, BookOpen, Check, ChevronLeft, MoreHorizontal } from "@/components/icons";
 import type { MockItem, LibraryData } from "@/lib/mock-data";
 import { actionTitle, type PaletteAction } from "@/lib/library/palette-actions";
 import { Kbd, Keys } from "@/components/ui/kbd";
@@ -25,8 +25,7 @@ import { rank, recencyBoost, type MatchRange } from "@shared/library/palette";
 interface SearchOverlayProps {
   open: boolean;
   onClose: () => void;
-  bookData: LibraryData;
-  comicData: LibraryData;
+  books: readonly MockItem[];
   onOpenItem: (item: MockItem) => void;
   actions: PaletteAction[];
   bookActions: (item: MockItem) => PaletteAction[];
@@ -50,17 +49,16 @@ const RECENT_LIMIT = 5;
 const BOOK_LIMIT = 30;
 const ACTION_LIMIT = 8;
 
-const all = (data: LibraryData): MockItem[] => Object.values(data).flatMap((l) => l ?? []);
 const bookFields = (i: MockItem) => [{ text: i.title }, { text: i.author, weight: 0.8 }];
 
-function buildGroups(query: string, books: MockItem[], comics: MockItem[], actions: PaletteAction[], lastRead: SearchOverlayProps["lastRead"], now: number): RowGroup[] {
+function buildGroups(query: string, books: readonly MockItem[], actions: PaletteAction[], lastRead: SearchOverlayProps["lastRead"], now: number): RowGroup[] {
   // ">" lists commands only.
   const onlyActions = query.trimStart().startsWith(">");
   const q = (onlyActions ? query.trimStart().slice(1) : query).trim();
   const actionRow = (action: PaletteAction, ranges: MatchRange[][] = []): Row => ({ kind: "action", key: `a:${action.id}`, action, title: actionTitle(action, q), ranges });
 
   if (!q && !onlyActions) {
-    const recent = [...books, ...comics]
+    const recent = [...books]
       .filter((i) => lastRead(i))
       .sort((a, b) => (lastRead(b) ?? 0) - (lastRead(a) ?? 0))
       .slice(0, RECENT_LIMIT)
@@ -74,14 +72,12 @@ function buildGroups(query: string, books: MockItem[], comics: MockItem[], actio
 
   const groups: RowGroup[] = [];
   if (!onlyActions) {
-    for (const [label, items] of [["Books", books], ["Comics", comics]] as const) {
-      const hits = rank(q, items, bookFields, { boost: (i) => recencyBoost(lastRead(i), now) });
-      if (hits.length) {
-        groups.push({
-          label, total: hits.length, score: hits[0].score,
-          rows: hits.slice(0, BOOK_LIMIT).map((h) => ({ kind: "book", key: `b:${h.item.id}`, item: h.item, ranges: h.ranges })),
-        });
-      }
+    const hits = rank(q, books, bookFields, { boost: (i) => recencyBoost(lastRead(i), now) });
+    if (hits.length) {
+      groups.push({
+        label: "Books", total: hits.length, score: hits[0].score,
+        rows: hits.slice(0, BOOK_LIMIT).map((h) => ({ kind: "book", key: `b:${h.item.id}`, item: h.item, ranges: h.ranges })),
+      });
     }
   }
   const always = q ? actions.filter((a) => a.anyQuery) : [];
@@ -117,7 +113,7 @@ function Panel(props: HTMLMotionProps<"div">) {
   return <motion.div role="dialog" aria-modal={useIsPresent() || undefined} aria-label="Search and commands" {...props} />;
 }
 
-export function SearchOverlay({ open, onClose, bookData, comicData, onOpenItem, actions, bookActions, lastRead }: SearchOverlayProps) {
+export function SearchOverlay({ open, onClose, books, onOpenItem, actions, bookActions, lastRead }: SearchOverlayProps) {
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [mounted, setMounted] = useState(false);
@@ -140,8 +136,8 @@ export function SearchOverlay({ open, onClose, bookData, comicData, onOpenItem, 
         .map((h): Row => ({ kind: "action", key: `a:${h.item.id}`, action: h.item, title: actionTitle(h.item, query), ranges: h.ranges }));
       return rows.length ? [{ label: "", total: rows.length, rows, score: 0 }] : [];
     }
-    return buildGroups(query, all(bookData), all(comicData), actions, lastRead, now);
-  }, [open, target, query, bookActions, bookData, comicData, actions, lastRead, now]);
+    return buildGroups(query, books, actions, lastRead, now);
+  }, [open, target, query, bookActions, books, actions, lastRead, now]);
   const rows = useMemo(() => groups.flatMap((g) => g.rows), [groups]);
 
   // Reset when the overlay closes (not on open) so keys typed right after

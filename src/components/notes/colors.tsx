@@ -3,7 +3,7 @@
 /** Highlight colour swatches, shared by the selection pill, the highlight popover and filters. */
 
 import { useCallback, useSyncExternalStore } from "react";
-import { Check } from "lucide-react";
+import { Check } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import { DEFAULT_HIGHLIGHT_COLOR, HIGHLIGHT_COLORS, HIGHLIGHT_COLOR_LABELS, isHighlightColor, type HighlightColor } from "@shared/notes/types";
 

@@ -8,7 +8,7 @@
 import * as React from "react";
 import { Popover as PopoverPrimitive } from "radix-ui";
 import { motion, useReducedMotion } from "motion/react";
-import { BookOpenText, ChevronDown, MessageCircle, Search, SquarePen, Sparkles, Trash2 } from "lucide-react";
+import { BookOpenText, ChevronDown, MessageCircle, Search, SquarePen, Sparkles, Trash2 } from "@/components/icons";
 import type { AssistantMode, AssistantThread } from "@shared/assistant/types";
 import { cn } from "@/lib/utils";
 

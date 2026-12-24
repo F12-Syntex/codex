@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion, useReducedMotion } from "motion/react";
-import { Check, Copy, Image as ImageIcon, Trash2 } from "lucide-react";
+import { Check, Copy, Image as ImageIcon, Trash2 } from "@/components/icons";
 import type { HighlightColor, NoteItem } from "@shared/notes/types";
 import { Button } from "@/components/ui/button";
 import { ColorSwatches } from "@/components/notes/colors";

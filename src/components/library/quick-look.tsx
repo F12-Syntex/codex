@@ -6,7 +6,7 @@
  */
 
 import * as React from "react";
-import { BookOpen, Info } from "lucide-react";
+import { BookOpen, Info } from "@/components/icons";
 import { GlassModal } from "@/components/ui/glass-modal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";

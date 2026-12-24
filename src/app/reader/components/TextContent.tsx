@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useEffect, useLayoutEffect, useState, useCallback, useMemo } from "react";
-import { MessageCircle, X, Sparkles, ArrowRight } from "lucide-react";
+import { MessageCircle, X, Sparkles, ArrowRight } from "@/components/icons";
 import type { RenderedPara } from "@shared/pipeline/types";
 import type { BranchChoice } from "@shared/assistant/types";
 import { BLOCK_ELEMENTS } from "@shared/pipeline/html";

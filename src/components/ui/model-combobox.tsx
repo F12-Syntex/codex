@@ -3,7 +3,7 @@
 import { useState, useRef, useCallback } from "react";
 import { Popover } from "radix-ui";
 import { cn } from "@/lib/utils";
-import { ChevronDown, Search } from "lucide-react";
+import { ChevronDown, Search } from "@/components/icons";
 import type { ModelInfo } from "@shared/ai/types";
 import { useAIModels } from "@/lib/ai/useAISettings";
 

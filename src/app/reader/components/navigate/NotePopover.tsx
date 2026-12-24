@@ -5,7 +5,7 @@
 import { useMemo } from "react";
 import { Popover } from "radix-ui";
 import { motion, useReducedMotion } from "motion/react";
-import { ArrowRight, X } from "lucide-react";
+import { ArrowRight, X } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { stopNavKeys } from "../chrome";
 

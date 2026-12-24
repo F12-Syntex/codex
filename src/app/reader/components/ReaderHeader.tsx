@@ -4,7 +4,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   Maximize2, Minimize2, PanelLeft, ALargeSmall,
   Bookmark, BookmarkCheck, Drama, AudioLines, Sparkles, Zap, Quote, NotebookPen, Search, BookOpenText,
-} from "lucide-react";
+} from "@/components/icons";
 import { cn } from "@/lib/utils";
 import { ShimmerText } from "@/components/ui/shimmer-text";
 import { WindowControls } from "@/components/window-controls";

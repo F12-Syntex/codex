@@ -6,12 +6,12 @@
  */
 
 import * as React from "react";
-import { Plus, X } from "lucide-react";
+import { Plus, X } from "@/components/icons";
 import { SHELVES, shelfOf, viewOf, type Shelf } from "@shared/library/collections";
 import { Button } from "@/components/ui/button";
 import { MenuSelect } from "@/components/ui/menu-select";
 import { StarRating } from "@/components/ui/star-rating";
-import type { NavView } from "@/components/sidebar/app-sidebar";
+import type { NavView } from "@/lib/shell/nav";
 import { useShelvesContext } from "@/lib/library/useShelves";
 import { AddToCollectionMenu } from "./collection-menus";
 

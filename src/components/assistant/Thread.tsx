@@ -10,7 +10,7 @@
 
 import * as React from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { AlertCircle, ChevronDown, Quote, RotateCcw, UserRound } from "lucide-react";
+import { AlertCircle, ChevronDown, Quote, RotateCcw, UserRound } from "@/components/icons";
 import type { AssistantMessage, Citation, MessageBlock } from "@shared/assistant/types";
 import { ChatBubble } from "@/components/ui/chat-bubble";
 import { ShimmerText } from "@/components/ui/shimmer-text";

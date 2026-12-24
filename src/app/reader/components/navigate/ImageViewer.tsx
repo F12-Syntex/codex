@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Dialog } from "radix-ui";
 import { motion, useReducedMotion } from "motion/react";
-import { ChevronLeft, ChevronRight, Minus, Plus, Scan, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Minus, Plus, Scan, X } from "@/components/icons";
 import { clampView, FIT, fittedSize, MAX_SCALE, zoomAt, type Size, type View } from "@shared/find/zoom";
 import { ChromeButton, PillDivider } from "../chrome";
 

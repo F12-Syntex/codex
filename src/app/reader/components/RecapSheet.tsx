@@ -18,7 +18,7 @@
 
 import * as React from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { Headphones, RotateCw, Square } from "lucide-react";
+import { Headphones, RotateCw, Square } from "@/components/icons";
 import { escapeText } from "@shared/pipeline/html";
 import { applyLexiconText } from "@shared/pipeline/lexicon";
 import { buildSpeech } from "@shared/pipeline/speech";

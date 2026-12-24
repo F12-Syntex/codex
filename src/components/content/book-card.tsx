@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef, useCallback, memo } from "react";
-import { Check } from "lucide-react";
+import { Check } from "@/components/icons";
 import { Tilt } from "@/components/ui/tilt";
 import type { BookFormat } from "@/lib/mock-data";
 import type { CoverStyle } from "@/lib/theme";

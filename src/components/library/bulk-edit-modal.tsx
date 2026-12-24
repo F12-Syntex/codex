@@ -6,7 +6,7 @@
  */
 
 import * as React from "react";
-import { ChevronDown, Minus } from "lucide-react";
+import { ChevronDown, Minus } from "@/components/icons";
 import { GlassModal } from "@/components/ui/glass-modal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,7 +16,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { sectionNavItems, type NavView, type Section } from "@/components/sidebar/app-sidebar";
+import { BOOK_SHELVES, type Section } from "@/lib/shell/nav";
 import type { MockItem } from "@/lib/mock-data";
 import { cn } from "@/lib/utils";
 import { GENRE_TAXONOMY, type BulkEditRequest, type LibraryOverview } from "@shared/library/types";
@@ -215,7 +215,7 @@ function BulkEditForm({ onClose, items, section, overview, onApply }: Omit<BulkE
               label="Shelf"
               value={toView}
               onChange={setToView}
-              options={[{ value: KEEP, label: "Leave as is" }, ...sectionNavItems[targetSection].map((n: { id: NavView; label: string }) => ({ value: n.id, label: n.label }))]}
+              options={[{ value: KEEP, label: "Leave as is" }, ...BOOK_SHELVES.map((n) => ({ value: n.id, label: n.label }))]}
             />
           </ListRow>
         </ListGroup>

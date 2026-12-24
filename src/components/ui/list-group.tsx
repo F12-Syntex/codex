@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * ListGroup / ListRow — macOS System Settings style inset grouped lists.
+ * ListGroup / ListRow — plain rows under a heading, split by thin lines. No box.
  *
  *   <ListGroup title="Library" footer="Scans run in the background.">
  *     <ListRow icon={<Folder />} iconColor="blue" label="Library folder" description="~/Books">
@@ -14,31 +14,27 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 
 const ICON_TINTS = {
-  blue: "bg-[var(--system-blue)]",
-  indigo: "bg-[var(--system-indigo)]",
-  purple: "bg-[var(--system-purple)]",
-  pink: "bg-[var(--system-pink)]",
-  red: "bg-[var(--system-red)]",
-  orange: "bg-[var(--system-orange)]",
-  yellow: "bg-[var(--system-yellow)]",
-  green: "bg-[var(--system-green)]",
-  teal: "bg-[var(--system-teal)]",
-  // `--system-gray` is not a token yet; the fallback is macOS systemGray.
-  gray: "bg-[var(--system-gray,#8e8e93)]",
-  accent: "bg-brand",
+  blue: "text-info",
+  indigo: "text-label-secondary",
+  purple: "text-label-secondary",
+  pink: "text-brand",
+  red: "text-danger",
+  orange: "text-warning",
+  yellow: "text-warning",
+  green: "text-success",
+  teal: "text-label-secondary",
+  gray: "text-label-secondary",
+  accent: "text-brand",
 } as const;
 
 export type ListIconTint = keyof typeof ICON_TINTS;
 
-/**
- * Coloured navigation tile. The glyph is white on every system hue (like the
- * macOS Settings tiles), so it is a fixed colour by design (conventions §1).
- */
+/** A row's glyph. Colour only says something: danger, success, warning, or the accent. */
 export function ListIcon({ tint = "accent", children, className }: { tint?: ListIconTint; children: React.ReactNode; className?: string }) {
   return (
     <span
       className={cn(
-        "inline-flex size-6 shrink-0 items-center justify-center rounded-sm text-white shadow-xs [&_svg]:size-3.5 [&_svg]:stroke-[2.25]",
+        "inline-flex size-6 shrink-0 items-center justify-center [&_svg]:size-5",
         ICON_TINTS[tint],
         className,
       )}
@@ -60,12 +56,10 @@ export function ListGroup({
   children: React.ReactNode;
 }) {
   return (
-    <section className={cn("flex flex-col gap-1.5", className)}>
-      {title && <h3 className="px-3 text-headline text-label-secondary">{title}</h3>}
-      <div className="overflow-hidden rounded-lg bg-fill-quaternary hairline [&>*+*]:border-t [&>*+*]:border-separator">
-        {children}
-      </div>
-      {footer && <p className="px-3 text-xs text-label-secondary">{footer}</p>}
+    <section className={cn("flex flex-col", className)}>
+      {title && <h3 className="text-title mb-1 text-label">{title}</h3>}
+      <div className="[&>*+*]:border-t [&>*+*]:border-separator">{children}</div>
+      {footer && <p className="mt-2 text-xs text-label-secondary">{footer}</p>}
     </section>
   );
 }
@@ -95,8 +89,8 @@ export function ListRow({
       type={onClick ? "button" : undefined}
       onClick={onClick}
       className={cn(
-        "flex min-h-11 w-full items-center gap-3 px-3 py-2 text-left",
-        onClick && "focus-ring cursor-pointer transition-colors hover:bg-fill-quaternary active:bg-fill-tertiary",
+        "flex min-h-13 w-full items-center gap-4 py-2 text-left",
+        onClick && "focus-ring cursor-pointer transition-colors hover:text-brand",
         className,
       )}
     >
@@ -108,7 +102,7 @@ export function ListRow({
           <span className="inline-flex size-6 shrink-0 items-center justify-center text-label-secondary [&_svg]:size-4">{icon}</span>
         ))}
       <div className="min-w-0 flex-1">
-        <div className={cn("text-sm", destructive ? "text-danger" : "text-label")}>{label}</div>
+        <div className={cn("text-base", destructive ? "text-danger" : "text-label")}>{label}</div>
         {description && <div className="mt-0.5 text-xs text-label-secondary">{description}</div>}
       </div>
       {children && <div className="flex shrink-0 items-center gap-2">{children}</div>}

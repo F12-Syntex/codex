@@ -11,7 +11,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { AlertCircle, Loader2 } from "@/components/icons";
 import { buildSpreads, initialComicView, sectionIndexOf, spreadIndexOf, STRIP_WIDTH } from "@shared/comic/layout";
 import type { ComicManifest, ComicPageSize, ComicView } from "@shared/comic/types";
 import { book } from "@/lib/book/bridge";

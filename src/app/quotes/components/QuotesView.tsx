@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useSyncExternalStore } from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { Trash2, MessageSquare, BookOpen, Eye, Feather, Quote as QuoteIcon, Loader2, ChevronDown, Sparkles, Layers, Highlighter } from "lucide-react";
+import { Trash2, MessageSquare, BookOpen, Eye, Feather, Quote as QuoteIcon, Loader2, ChevronDown, Sparkles, Layers, Highlighter } from "@/components/icons";
 import { WindowChrome, WindowShell } from "@/components/ui/window-chrome";
 import { SearchField } from "@/components/ui/search-field";
 import { SegmentedControl } from "@/components/ui/segmented-control";

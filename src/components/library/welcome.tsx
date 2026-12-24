@@ -3,7 +3,7 @@
 /** Welcome — shown once, on an empty library: what Codex does, and the two things to set up. */
 
 import * as React from "react";
-import { BookOpen, ExternalLink, Loader2, MessageCircleQuestion, Plus, UsersRound } from "lucide-react";
+import { BookOpen, ExternalLink, Loader2, MessageCircleQuestion, Plus, UsersRound } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { GlassModal } from "@/components/ui/glass-modal";
 import { ListGroup, ListRow } from "@/components/ui/list-group";

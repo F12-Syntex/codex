@@ -5,7 +5,7 @@ import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 import {
   Loader2, RefreshCw, BarChart3, Tag, MessageCircle, Package,
   Monitor, Wand2, ArrowUp, Plus, Layers, Sparkles, BookOpen, Paintbrush,
-} from "lucide-react";
+} from "@/components/icons";
 import { WindowChrome, WindowShell } from "@/components/ui/window-chrome";
 import { SearchField } from "@/components/ui/search-field";
 import { Badge } from "@/components/ui/badge";

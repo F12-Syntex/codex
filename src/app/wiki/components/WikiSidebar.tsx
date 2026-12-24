@@ -13,7 +13,7 @@
 
 import { useCallback, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { BarChart2, BookOpen, Network, LayoutGrid } from "lucide-react";
+import { BarChart2, BookOpen, Network, LayoutGrid } from "@/components/icons";
 import type { WikiEntryType } from "@shared/knowledge/types";
 import { cn } from "@/lib/utils";
 import { tintOf } from "@/lib/wiki-type-meta";

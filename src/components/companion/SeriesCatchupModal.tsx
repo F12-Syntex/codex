@@ -6,7 +6,7 @@
  */
 
 import * as React from "react";
-import { BookOpenCheck, Library } from "lucide-react";
+import { BookOpenCheck, Library } from "@/components/icons";
 import type { SeriesCatchupInput, SeriesCatchupOutput, SeriesPlan, SeriesPlanVolume } from "@shared/assistant/types";
 import { Priority } from "@shared/ai/types";
 import { Badge } from "@/components/ui/badge";

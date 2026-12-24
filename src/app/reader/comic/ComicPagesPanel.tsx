@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { Bookmark, LayoutGrid, X } from "lucide-react";
+import { Bookmark, LayoutGrid, X } from "@/components/icons";
 import type { ComicPageInfo, ComicSection } from "@shared/comic/types";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useClickOutside } from "@/hooks/useClickOutside";

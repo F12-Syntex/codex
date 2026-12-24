@@ -8,7 +8,7 @@
 
 import { useMemo, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { Bookmark, Image as ImageIcon, MessageSquareText, NotebookPen, Quote, Share, X } from "lucide-react";
+import { Bookmark, Image as ImageIcon, MessageSquareText, NotebookPen, Quote, Share, X } from "@/components/icons";
 import { filterNotes, groupByChapter, type NoteFilter } from "@shared/notes/format";
 import { HIGHLIGHT_COLOR_LABELS, type HighlightColor, type NoteItem } from "@shared/notes/types";
 import { ColorSwatches, highlightVar } from "@/components/notes/colors";

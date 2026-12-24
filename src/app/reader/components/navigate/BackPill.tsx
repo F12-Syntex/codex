@@ -3,7 +3,7 @@
 /** After following a link, a note, a search result or Go to: one click returns to the old page. */
 
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { CornerUpLeft, X } from "lucide-react";
+import { CornerUpLeft, X } from "@/components/icons";
 import { ChromeButton } from "../chrome";
 
 export function BackPill({ visible, onBack, onDismiss }: { visible: boolean; onBack: () => void; onDismiss: () => void }) {

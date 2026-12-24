@@ -9,7 +9,7 @@
  */
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { Sparkles } from "lucide-react";
+import { Sparkles } from "@/components/icons";
 import { motion, useReducedMotion } from "motion/react";
 import type { Frontier } from "@shared/knowledge/types";
 import { AssistantPanel } from "@/components/assistant";

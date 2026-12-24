@@ -7,7 +7,7 @@
 
 import { useRef } from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { Check, RotateCw } from "lucide-react";
+import { Check, RotateCw } from "@/components/icons";
 import type { AIErrorInfo, KindState } from "@shared/ai/types";
 import { READING_MODES, readingModeInfo, type ReadingMode } from "@shared/pipeline/reading-modes";
 import { Button } from "@/components/ui/button";

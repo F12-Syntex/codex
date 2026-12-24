@@ -13,7 +13,7 @@ import {
 } from "@shared/library/collections";
 import type { HomeBook } from "@shared/library/home";
 import type { LibraryOverview, LibraryProgress } from "@shared/library/types";
-import type { NavView, Section } from "@/components/sidebar/app-sidebar";
+import type { NavView, Section } from "@/lib/shell/nav";
 import type { LibraryData, MockItem } from "@/lib/mock-data";
 import { hasRpc, rpc } from "@/lib/ai/rpc";
 import { bookProgress } from "@/lib/reading-progress";

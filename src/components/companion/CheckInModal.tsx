@@ -8,7 +8,7 @@
 
 import * as React from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { Check, CheckCheck, ListChecks, X } from "lucide-react";
+import { Check, CheckCheck, ListChecks, X } from "@/components/icons";
 import type { NewQuizCard, QuizCard, QuizInput, QuizOutput, QuizQuestion } from "@shared/assistant/types";
 import type { ParaRef } from "@shared/pipeline/types";
 import { Priority } from "@shared/ai/types";

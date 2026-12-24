@@ -8,7 +8,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BookOpenText, ChevronDown, Loader2, SearchX, TextSearch, TriangleAlert } from "lucide-react";
+import { BookOpenText, ChevronDown, Loader2, SearchX, TextSearch, TriangleAlert } from "@/components/icons";
 import type { SnippetPart, TextHit, TextSearchBook } from "@shared/search/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";

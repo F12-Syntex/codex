@@ -17,7 +17,7 @@
 
 import * as React from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { Sparkles } from "lucide-react";
+import { Sparkles } from "@/components/icons";
 import type { ParaRef } from "@shared/pipeline/types";
 import { cn } from "@/lib/utils";
 import { onOpenAssistant, type OpenAssistantRequest } from "@/lib/assistant/open";

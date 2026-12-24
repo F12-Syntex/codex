@@ -4,7 +4,7 @@
 
 import * as React from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { ArrowDown, ArrowUp, Check, ListFilter, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ListFilter, X } from "@/components/icons";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,

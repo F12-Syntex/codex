@@ -9,7 +9,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { Sparkles } from "lucide-react";
+import { Sparkles } from "@/components/icons";
 import { AssistantPanel } from "@/components/assistant/AssistantPanel";
 import { onOpenAssistant, type OpenAssistantRequest } from "@/lib/assistant/open";
 

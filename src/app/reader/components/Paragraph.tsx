@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useMemo } from "react";
-import { Plus, Sparkles, User } from "lucide-react";
+import { Plus, Sparkles, User } from "@/components/icons";
 
 /*
  * One paragraph of the page. Memoised, and the `{ __html }` object is kept while the html is the

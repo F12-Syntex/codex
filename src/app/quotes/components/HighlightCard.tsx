@@ -2,7 +2,7 @@
 
 /** A coloured highlight in the Quotes gallery, plus the row of actions every card there shares. */
 
-import { BookOpen, Image as ImageIcon, Trash2 } from "lucide-react";
+import { BookOpen, Image as ImageIcon, Trash2 } from "@/components/icons";
 import { HIGHLIGHT_COLOR_LABELS, type NoteItem } from "@shared/notes/types";
 import { chapterNameOf } from "@shared/notes/format";
 import { ColorDot, highlightVar } from "@/components/notes/colors";

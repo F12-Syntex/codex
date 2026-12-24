@@ -6,7 +6,7 @@
  */
 
 import * as React from "react";
-import { X } from "lucide-react";
+import { X } from "@/components/icons";
 import { cn } from "@/lib/utils";
 
 export const PANEL_SPRING = { type: "spring", stiffness: 420, damping: 34 } as const;

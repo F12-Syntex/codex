@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { fmtCh } from "@/lib/chapter-labels";
-import { X, Search, List, Bookmark } from "lucide-react";
+import { X, Search, List, Bookmark } from "@/components/icons";
 import { bookProgress } from "@/lib/reading-progress";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";

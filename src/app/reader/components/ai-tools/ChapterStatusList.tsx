@@ -8,7 +8,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { AlertTriangle, Check, Minus, RefreshCw, RotateCw, Trash2 } from "lucide-react";
+import { AlertTriangle, Check, Minus, RefreshCw, RotateCw, Trash2 } from "@/components/icons";
 import type { ChapterKind, ChapterStatus, KindState } from "@shared/ai/types";
 import { cn } from "@/lib/utils";
 import { ProgressRing } from "@/components/ui/progress-ring";

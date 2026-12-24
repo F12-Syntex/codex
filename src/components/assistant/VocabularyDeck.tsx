@@ -11,7 +11,7 @@
 
 import * as React from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { BookOpen, Check, Trash2 } from "lucide-react";
+import { BookOpen, Check, Trash2 } from "@/components/icons";
 import type { VocabItem } from "@shared/assistant/types";
 import { formatInterval, previewIntervals, SRS_GRADES, type SrsGrade } from "@shared/srs";
 import { GlassModal } from "@/components/ui/glass-modal";

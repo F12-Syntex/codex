@@ -6,7 +6,7 @@
  */
 
 import * as React from "react";
-import { BookMarked, FastForward, History, MessageCircle, Paintbrush, Type } from "lucide-react";
+import { BookMarked, FastForward, History, MessageCircle, Paintbrush, Type } from "@/components/icons";
 import type { AISettings, BookAIPrefs, PublicAISettings } from "@shared/ai/types";
 import { ListGroup, ListRow } from "@/components/ui/list-group";
 import { Switch } from "@/components/ui/switch";

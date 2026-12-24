@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, useRef, useEffect } from "react";
-import { Search, X, ChevronRight } from "lucide-react";
+import { Search, X, ChevronRight } from "@/components/icons";
 import type { TocEntry } from "@shared/pipeline/types";
 import type { ThemeClasses } from "../lib/types";
 import { cn } from "@/lib/utils";

@@ -4,7 +4,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, ChevronDown, Loader2, Search, Sparkles, Square, Volume2 } from "lucide-react";
+import { Check, ChevronDown, Loader2, Search, Sparkles, Square, Volume2 } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import type { EdgeVoice } from "../lib/types";
 

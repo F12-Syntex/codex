@@ -1,6 +1,6 @@
 "use client";
 
-import { Bookmark, BookmarkCheck, Columns2, Languages, LayoutGrid, Maximize2, Minimize2, RectangleVertical, ScrollText, SlidersHorizontal } from "lucide-react";
+import { Bookmark, BookmarkCheck, Columns2, Languages, LayoutGrid, Maximize2, Minimize2, RectangleVertical, ScrollText, SlidersHorizontal } from "@/components/icons";
 import type { ComicLayout } from "@shared/comic/types";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { WindowControls } from "@/components/window-controls";

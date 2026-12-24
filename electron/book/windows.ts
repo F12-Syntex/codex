@@ -1,5 +1,6 @@
 /**
- * Which reader windows are open for which book (owner: WS-C after Phase 0).
+ * Which window shows which book. The reader lives in the main window, so in the app there is at most
+ * one entry; the map also serves tests and any future second window.
  *
  * `revealInReader` serves `book:reveal` (QA-P1-4): it focuses the reader showing the book and
  * sends it a `{type:"reveal"}` event, or opens a reader at the cited paragraph when none is open.
@@ -51,25 +52,47 @@ export function onBookLastWindowClosed(listener: (filePath: string) => void): ()
   };
 }
 
-/** Register a reader window for `filePath`; it is forgotten automatically when closed. */
+function bookClosed(filePath: string, webContentsId: number): void {
+  if (isBookOpen(filePath, webContentsId)) return;
+  for (const l of Array.from(lastClosedListeners)) {
+    try {
+      l(filePath);
+    } catch (err) {
+      console.warn("[book] last-window listener failed", err);
+    }
+  }
+}
+
+/** Windows whose `closed` event is already watched (one window can show several books in turn). */
+const watched = new WeakSet<object>();
+
+/**
+ * `win` now shows `filePath`. A book it showed before counts as closed. Forgotten automatically
+ * when the window closes.
+ */
 export function trackReaderWindow<W extends ReaderWindowLike>(win: W, filePath: string): void {
   if (win.isDestroyed()) return;
   // Capture the id now: `webContents` is not accessible after the window is destroyed.
   const webContentsId = win.webContents.id;
+  const before = byWebContents.get(webContentsId);
   byWebContents.set(webContentsId, { win, filePath, webContentsId });
+  if (before && before.win === win && before.filePath !== filePath) bookClosed(before.filePath, webContentsId);
+  if (watched.has(win)) return;
+  watched.add(win);
   win.once("closed", () => {
     const e = byWebContents.get(webContentsId);
-    if (e && e.win === win) byWebContents.delete(webContentsId);
-    if (!isBookOpen(filePath, webContentsId)) {
-      for (const l of Array.from(lastClosedListeners)) {
-        try {
-          l(filePath);
-        } catch (err) {
-          console.warn("[book] last-window listener failed", err);
-        }
-      }
-    }
+    if (!e || e.win !== win) return;
+    byWebContents.delete(webContentsId);
+    bookClosed(e.filePath, webContentsId);
   });
+}
+
+/** The window went back to the library. */
+export function untrackReaderWindow(webContentsId: number): void {
+  const e = byWebContents.get(webContentsId);
+  if (!e) return;
+  byWebContents.delete(webContentsId);
+  bookClosed(e.filePath, webContentsId);
 }
 
 /** Live reader windows, optionally only those showing `filePath`. */

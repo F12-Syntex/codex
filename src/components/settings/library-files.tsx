@@ -3,7 +3,7 @@
 /** Settings › Library "Watched folders" and Settings › Storage "Backup". */
 
 import { useEffect, useState } from "react";
-import { AlertTriangle, Archive, Check, FolderOpen, Loader2, Plus, RefreshCw, X } from "lucide-react";
+import { AlertTriangle, Archive, Check, FolderOpen, Loader2, Plus, RefreshCw, X } from "@/components/icons";
 import type { BackupPreview, RestoreMode, WatchState } from "@shared/library/files";
 import { Button } from "@/components/ui/button";
 import { GlassModal } from "@/components/ui/glass-modal";

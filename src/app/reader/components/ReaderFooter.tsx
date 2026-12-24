@@ -12,7 +12,7 @@ import {
   AudioLines,
   Loader2,
   Zap,
-} from "lucide-react";
+} from "@/components/icons";
 import { cn } from "@/lib/utils";
 import type { ThemeClasses, TTSStatus } from "../lib/types";
 import { fmtCh } from "@/lib/chapter-labels";

@@ -3,7 +3,7 @@
  * inset field + round accent send button that wakes up when there is text.
  * Lives inside a glass-thick popover, so it uses fills, not glass. */
 
-import { ArrowUp } from "lucide-react";
+import { ArrowUp } from "@/components/icons";
 import { cn } from "@/lib/utils";
 
 interface CommentInputProps {

@@ -3,7 +3,7 @@
 /** AI Tools → "Memory": the check-in, saved questions, the end-of-chapter offer and the series catch-up. */
 
 import { useEffect, useState } from "react";
-import { BellRing, History, ListChecks, RotateCcw } from "lucide-react";
+import { BellRing, History, ListChecks, RotateCcw } from "@/components/icons";
 import type { QuizOverview, SeriesPosition } from "@shared/assistant/types";
 import { ListGroup, ListRow } from "@/components/ui/list-group";
 import { Button } from "@/components/ui/button";

@@ -17,7 +17,7 @@ import {
   ListFilter,
   Plus,
   Sparkles,
-} from "lucide-react";
+} from "@/components/icons";
 import { BLOOM_MASK, BookCard, coverRadius, extractDominantColor, SPINE_STYLE } from "./book-card";
 import { LazyCell } from "./lazy-cell";
 import { SelectionBar } from "./selection-bar";
@@ -42,7 +42,7 @@ import {
 import type { ViewMode } from "./content-toolbar";
 import type { CoverStyle } from "@/lib/theme";
 import type { MockItem } from "@/lib/mock-data";
-import type { Section, NavView } from "@/components/sidebar/app-sidebar";
+import type { Section, NavView } from "@/lib/shell/nav";
 import { cn } from "@/lib/utils";
 import { bookProgress, placeLabel } from "@/lib/reading-progress";
 import { gridItemProps } from "@/lib/library/useGridNavigation";

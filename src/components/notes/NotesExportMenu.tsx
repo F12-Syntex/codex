@@ -6,7 +6,7 @@
  */
 
 import * as React from "react";
-import { Braces, ClipboardCopy, FileText, Sheet, Share } from "lucide-react";
+import { Braces, ClipboardCopy, FileText, Sheet, Share } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,

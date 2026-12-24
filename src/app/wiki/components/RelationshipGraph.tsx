@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useMemo, useRef } from "react";
 import { motion, AnimatePresence, useReducedMotion } from "motion/react";
-import { ChevronRight, ArrowLeft, Home, Network } from "lucide-react";
+import { ChevronRight, ArrowLeft, Home, Network } from "@/components/icons";
 import { EmptyState } from "@/components/ui/empty-state";
 import type { WikiEntryType } from "@shared/knowledge/types";
 import type { ChapterLabels } from "@/lib/chapter-labels";

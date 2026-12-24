@@ -17,7 +17,7 @@
 
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, useSyncExternalStore } from "react";
 import { AnimatePresence } from "motion/react";
-import { AlertCircle, Loader2, Quote } from "lucide-react";
+import { AlertCircle, Loader2, Quote } from "@/components/icons";
 import type { Annotation, ParaId, ParaRef, RenderedChapter } from "@shared/pipeline/types";
 import type { EntityIndexItem, WikiEntryType } from "@shared/knowledge/types";
 import type { HighlightColor } from "@shared/notes/types";
@@ -29,6 +29,9 @@ import { getThemeClasses, isLightPaper } from "../lib/theme";
 import type { CustomFont } from "../lib/types";
 import { useReaderSettings } from "../hooks/useReaderSettings";
 import { useAppAppearance } from "@/lib/use-app-theme";
+import { navigate, type Route } from "@/lib/shell/nav";
+import { isListening } from "@/lib/shell/player";
+import { leaveReader, type ReaderSession } from "@/lib/shell/reader-session";
 import type { ReadingTheme } from "../lib/types";
 import { useBookmarks } from "../hooks/useBookmarks";
 import { useTTS, isSpeakable, type TTSItem } from "../hooks/useTTS";
@@ -101,13 +104,13 @@ interface EntityCardState {
 }
 
 interface ReaderProps {
-  filePath: string;
-  /** Kept for the URL contract; main resolves the format itself (`book:content`). */
-  format: string;
-  title: string;
-  author: string;
-  /** Open at this paragraph instead of the saved position (`book:reveal` with no reader open). */
-  initialReveal?: { chapterId: string; paraId: ParaId; mark?: string } | null;
+  session: ReaderSession;
+}
+
+/** Go to a page of the app; the book goes on in the player bar when it is reading aloud. */
+function leaveTo(route: Route) {
+  navigate(route);
+  leaveReader(isListening());
 }
 
 const NO_ANNOTATIONS: Annotation[] = [];
@@ -121,7 +124,9 @@ const subscribePin = (cb: () => void) => {
   return () => mq.removeEventListener("change", cb);
 };
 
-export function Reader({ filePath, title, author, initialReveal = null }: ReaderProps) {
+export function Reader({ session }: ReaderProps) {
+  const { filePath, title, author } = session.book;
+  const initialReveal = session.reveal;
   const [chapterLabels, setChapterLabels] = useState<ChapterLabels>({});
   const [currentChapter, setCurrentChapter] = useState(0);
   const [customFonts] = useState<CustomFont[]>([]);
@@ -935,7 +940,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   }, [refAt, sim, tts.actions]);
 
   const openWiki = useCallback((entryId?: string) => {
-    window.electronAPI?.openWiki({ filePath, title, ...(entryId ? { entryId } : {}) });
+    leaveTo({ view: "wiki", book: filePath, ...(entryId ? { entryId } : {}) });
   }, [filePath, title]);
 
   const handleEntityClick = useCallback((id: string, rect: DOMRect, paraIndex: number) => {
@@ -1009,7 +1014,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
       // Ctrl/Cmd+W closes the reader, like every desktop app (Esc never does).
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "w") {
         e.preventDefault();
-        window.electronAPI?.close();
+        leaveReader(isListening());
         return;
       }
       if (e.key === "Escape") {
@@ -1127,7 +1132,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
 
   return (
     <div
-      className={`relative flex h-screen flex-col ${theme.bg} transition-colors duration-500 ease-apple`}
+      className={`relative flex h-full flex-col ${theme.bg} transition-colors duration-500 ease-apple`}
       data-appearance={isLightPaper(paper) ? "light" : undefined}
       // Light papers (White, Sepia, Sage) take the light appearance, which also brings its
       // paper-weight elevation (--elev-*), so panels never cast a grey slab.
@@ -1163,7 +1168,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
           speedReaderActive={speedReaderActive}
           onSpeedReaderToggle={handleSpeedReaderToggle}
           playbackInFooter={!settings.immersiveMode}
-          onOpenQuotes={() => window.electronAPI?.openQuotes({ filePath, title })}
+          onOpenQuotes={() => leaveTo({ view: "notebook", book: filePath })}
           showNotebook={showNotebook}
           onNotebookToggle={toggleNotebook}
         />
@@ -1261,7 +1266,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
           onClose={() => setShowAI(false)}
           onOpenReadingMode={toggleReadingMode}
           onOpenWiki={() => openWiki()}
-          onOpenStyleDictionary={() => window.electronAPI?.openStyleDictionary({ filePath, title })}
+          onOpenStyleDictionary={() => leaveTo({ view: "style-dictionary", book: filePath })}
           onOpenCompanion={isImageBook ? undefined : (v) => { setShowAI(false); setCompanion(v); }}
         />
       )}
@@ -1438,7 +1443,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
             frontierLabel={frontierLabel}
             material="glass-thick"
             onOpenChange={handleAssistantOpenChange}
-            onDetach={() => window.electronAPI?.openBuddy({ filePath, title, currentChapter, totalChapters })}
+            onDetach={() => leaveTo({ view: "buddy", book: filePath })}
             onOpenEntity={showEntityFromAssistant}
             onReveal={(ref) => navigateToRef(ref)}
             hidePill={speedReaderActive}

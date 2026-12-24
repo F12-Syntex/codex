@@ -3,7 +3,7 @@
 /** The collection editor (hand-picked or smart) and the delete confirmation. */
 
 import * as React from "react";
-import { Loader2, Plus, Trash2, X } from "lucide-react";
+import { Loader2, Plus, Trash2, X } from "@/components/icons";
 import {
   matchesCollection, MAX_RULES, normalizeRules, RULE_FIELD_ORDER, RULE_FIELDS, ruleNeedsValue, ruleOpLabel,
   type Collection, type CollectionRule, type RuleField, type RuleMatch, type RuleOp,

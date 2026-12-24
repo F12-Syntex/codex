@@ -4,7 +4,7 @@
 
 import * as React from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { GitBranch, History, Network, Users } from "lucide-react";
+import { GitBranch, History, Network, Users } from "@/components/icons";
 import type { AssistantQuickAction } from "@shared/assistant/types";
 import { QUICK_ACTIONS, type QuickActionDef } from "@shared/assistant/quick-actions";
 import { cn } from "@/lib/utils";

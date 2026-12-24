@@ -8,7 +8,7 @@
  */
 
 import { useEffect, useMemo, useState } from "react";
-import { Check, Library, Loader2, Sparkles, X } from "lucide-react";
+import { Check, Library, Loader2, Sparkles, X } from "@/components/icons";
 import type { SeriesSuggestion } from "@shared/library/types";
 import { GlassModal } from "@/components/ui/glass-modal";
 import { Button } from "@/components/ui/button";

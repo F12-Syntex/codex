@@ -6,7 +6,7 @@
  * button stays on the page.
  */
 
-import { Minus, Pause, Play, Plus, X } from "lucide-react";
+import { Minus, Pause, Play, Plus, X } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import { AUTO_TURN_MAX_WPM, AUTO_TURN_MIN_WPM } from "@shared/reading-pace";
 import type { AutoPageTurn } from "../hooks/useAutoPageTurn";

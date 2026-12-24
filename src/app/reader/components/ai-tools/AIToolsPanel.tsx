@@ -13,7 +13,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { BookOpen, FastForward, History, KeyRound, Layers, Palette, Settings } from "lucide-react";
+import { BookOpen, FastForward, History, KeyRound, Layers, Palette, Settings } from "@/components/icons";
 import type { BookAIPrefs, ChapterKind } from "@shared/ai/types";
 import { readingModeInfo } from "@shared/pipeline/reading-modes";
 import { cn } from "@/lib/utils";

@@ -8,7 +8,7 @@
 
 import * as React from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { X } from "lucide-react";
+import { X } from "@/components/icons";
 import type { Frontier } from "@shared/knowledge/types";
 import type { QuizOverview, SeriesPosition } from "@shared/assistant/types";
 import type { ParaRef } from "@shared/pipeline/types";

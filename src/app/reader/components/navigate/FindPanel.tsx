@@ -7,7 +7,7 @@
 
 import { useCallback, useEffect, useRef } from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { CaseSensitive, ChevronDown, ChevronUp, EyeOff, History, WholeWord } from "lucide-react";
+import { CaseSensitive, ChevronDown, ChevronUp, EyeOff, History, WholeWord } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { SearchField } from "@/components/ui/search-field";
 import { cn } from "@/lib/utils";

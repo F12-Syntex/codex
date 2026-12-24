@@ -7,7 +7,7 @@
  */
 
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { MapPin } from "lucide-react";
+import { MapPin } from "@/components/icons";
 import type { SceneModel } from "@shared/scene/types";
 import { useBulkRun } from "@/lib/ai/chapters";
 import { cn } from "@/lib/utils";

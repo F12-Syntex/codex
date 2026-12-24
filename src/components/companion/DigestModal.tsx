@@ -3,7 +3,7 @@
 /** Highlights digest: themes and takeaways from the reader's own quotes, highlights and comments. */
 
 import * as React from "react";
-import { Highlighter } from "lucide-react";
+import { Highlighter } from "@/components/icons";
 import { DIGEST_MIN_PASSAGES, type DigestInput, type DigestOutput, type DigestSource, type DigestSources } from "@shared/assistant/types";
 import type { ParaRef } from "@shared/pipeline/types";
 import { Priority } from "@shared/ai/types";

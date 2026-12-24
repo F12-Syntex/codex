@@ -4,7 +4,7 @@
 
 import * as React from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { Milestone } from "lucide-react";
+import { Milestone } from "@/components/icons";
 import type { TimelineInput, TimelineOutput } from "@shared/assistant/types";
 import type { ParaRef } from "@shared/pipeline/types";
 import { Priority } from "@shared/ai/types";

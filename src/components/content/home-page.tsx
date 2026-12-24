@@ -3,14 +3,14 @@
 /** Home: Continue, Next in series and Recently added, across books and comics. */
 
 import * as React from "react";
-import { BookOpen, ChevronLeft, ChevronRight, Flame, Plus } from "lucide-react";
+import { BookOpen, ChevronLeft, ChevronRight, Flame, Plus } from "@/components/icons";
 import { buildHome, type SeriesRef } from "@shared/library/home";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ProgressRing } from "@/components/ui/progress-ring";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { BlurFade, blurFadeDelay } from "@/components/ui/blur-fade";
-import type { NavView, Section } from "@/components/sidebar/app-sidebar";
+import type { NavView, Section } from "@/lib/shell/nav";
 import type { MockItem } from "@/lib/mock-data";
 import type { CoverStyle } from "@/lib/theme";
 import { hasRpc } from "@/lib/ai/rpc";

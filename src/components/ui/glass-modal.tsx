@@ -2,7 +2,7 @@
 
 /**
  * GlassModal — the one centered modal for Codex.
- * Scrim + glass-thick panel with a spring "sheet" entrance (motion).
+ * Scrim and a solid panel that rises into place (motion).
  * Inspired by 21st.dev "Animated Dialog" (rmahammad) choreography.
  *
  * Built on Radix Dialog: focus is trapped inside the panel, the panel itself
@@ -20,7 +20,7 @@
 import * as React from "react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { X } from "lucide-react";
+import { X } from "@/components/icons";
 import { cn } from "@/lib/utils";
 
 interface GlassModalProps {
@@ -72,7 +72,7 @@ function GlassModalRoot({
             <div className="fixed inset-0 z-[100] flex items-center justify-center p-8">
               <DialogPrimitive.Overlay asChild forceMount>
                 <motion.div
-                  className="absolute inset-0 bg-[var(--scrim)] backdrop-blur-[2px]"
+                  className="absolute inset-0 bg-[var(--scrim)]"
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
@@ -114,22 +114,20 @@ function GlassModalRoot({
                     className,
                   )}
                   style={{ width, maxWidth: "100%", maxHeight }}
-                  initial={reduce ? { opacity: 0 } : { opacity: 0, y: 18, scale: 0.96, filter: "blur(6px)" }}
-                  // `filter: none` once settled — `blur(0px)` would stay a Backdrop Root
-                  // and kill the blur of glass nested in the panel (conventions §2).
+                  initial={reduce ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.98 }}
                   animate={
                     reduce
                       ? { opacity: 1 }
-                      : { opacity: 1, y: 0, scale: 1, filter: "blur(0px)", transitionEnd: { filter: "none" } }
+                      : { opacity: 1, y: 0, scale: 1 }
                   }
-                  exit={reduce ? { opacity: 0 } : { opacity: 0, y: 10, scale: 0.98, filter: "blur(4px)" }}
+                  exit={reduce ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.99 }}
                   transition={reduce ? { duration: 0 } : { type: "spring", stiffness: 420, damping: 34, mass: 0.9 }}
                   onClick={(e) => e.stopPropagation()}
                 >
                   {/* Radix needs a title for assistive tech even when none is shown. */}
                   {!title && <DialogPrimitive.Title className="sr-only">Dialog</DialogPrimitive.Title>}
                   {(title || !hideClose) && (
-                    <div className="flex shrink-0 items-start gap-3 px-5 pt-5 pb-3">
+                    <div className="flex shrink-0 items-start gap-3 px-6 pt-6 pb-4">
                       {icon && <div className="shrink-0">{icon}</div>}
                       <div className="min-w-0 flex-1">
                         {title && (
@@ -139,7 +137,7 @@ function GlassModalRoot({
                         )}
                         {subtitle && (
                           <DialogPrimitive.Description asChild>
-                            <p className="mt-0.5 text-xs text-label-secondary">{subtitle}</p>
+                            <p className="mt-1 text-sm text-label-secondary">{subtitle}</p>
                           </DialogPrimitive.Description>
                         )}
                       </div>
@@ -149,9 +147,9 @@ function GlassModalRoot({
                           <button
                             type="button"
                             aria-label="Close"
-                            className="focus-ring pressable -mt-0.5 -mr-1 inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-fill-tertiary text-label-secondary hover:bg-fill-secondary hover:text-label"
+                            className="focus-ring pressable -mt-0.5 -mr-1 inline-flex size-8 shrink-0 items-center justify-center rounded-md text-label-secondary hover:bg-fill-secondary hover:text-label"
                           >
-                            <X className="size-3.5" strokeWidth={2.25} />
+                            <X className="size-4.5" />
                           </button>
                         </DialogPrimitive.Close>
                       )}
@@ -169,14 +167,14 @@ function GlassModalRoot({
 }
 
 function GlassModalBody({ className, ...props }: React.ComponentProps<"div">) {
-  return <div className={cn("min-h-0 flex-1 overflow-y-auto px-5 pb-5", className)} {...props} />;
+  return <div className={cn("min-h-0 flex-1 overflow-y-auto px-6 pb-6", className)} {...props} />;
 }
 
 function GlassModalFooter({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       className={cn(
-        "flex shrink-0 items-center justify-end gap-2 border-t border-separator px-5 py-3.5",
+        "flex shrink-0 items-center justify-end gap-2 border-t border-separator px-6 py-4",
         className,
       )}
       {...props}

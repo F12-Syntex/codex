@@ -3,7 +3,7 @@
 /** Leaving the book for the web is always asked first, with the full address in view. */
 
 import { useState } from "react";
-import { ExternalLink } from "lucide-react";
+import { ExternalLink } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { GlassModal } from "@/components/ui/glass-modal";
 

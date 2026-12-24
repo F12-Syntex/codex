@@ -10,7 +10,7 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { BookmarkPlus, Check, UserRound, Volume2 } from "lucide-react";
+import { BookmarkPlus, Check, UserRound, Volume2 } from "@/components/icons";
 import type { ParaRef } from "@shared/pipeline/types";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { ShimmerText } from "@/components/ui/shimmer-text";

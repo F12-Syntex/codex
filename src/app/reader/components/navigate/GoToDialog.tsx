@@ -3,7 +3,7 @@
 /** Go to (Ctrl+G): a chapter number, a percentage or part of a chapter title. */
 
 import { useId, useMemo, useState } from "react";
-import { BookOpen, Percent } from "lucide-react";
+import { BookOpen, Percent } from "@/components/icons";
 import { goToTargets, type GoToChapter, type GoToTarget } from "@shared/find/navigation";
 import { GlassModal } from "@/components/ui/glass-modal";
 import { SearchField } from "@/components/ui/search-field";

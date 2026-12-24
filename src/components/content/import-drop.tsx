@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { AlertTriangle, BookPlus, Check, Loader2 } from "lucide-react";
+import { AlertTriangle, BookPlus, Check, Loader2 } from "@/components/icons";
 import type { ImportPlace, ImportResult } from "@shared/library/files";
 import { describeImport, errorText, libraryFiles, onLibraryEvent } from "@/lib/library/files";
 

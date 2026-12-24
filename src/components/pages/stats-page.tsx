@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { AlertCircle, Check, Flame } from "lucide-react";
+import { AlertCircle, Check, Flame } from "@/components/icons";
 import { addDays, weekdayOf } from "@shared/stats/compute";
 import { GOAL_MAX, GOAL_MIN, STREAK_MIN_SECONDS, type StatsOverview, type StatsRange } from "@shared/stats/types";
 import { Button } from "@/components/ui/button";

@@ -10,7 +10,7 @@
 
 import * as React from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { ArrowUp, Square } from "lucide-react";
+import { ArrowUp, Square } from "@/components/icons";
 import { cn } from "@/lib/utils";
 
 const MAX_HEIGHT = 132;

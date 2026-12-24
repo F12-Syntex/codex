@@ -3,7 +3,7 @@
 /** Turn a passage into an image: pick a paper, then copy it or save it as a PNG. */
 
 import { useEffect, useRef, useState } from "react";
-import { Check, Copy, Download } from "lucide-react";
+import { Check, Copy, Download } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { GlassModal } from "@/components/ui/glass-modal";
 import { SegmentedControl } from "@/components/ui/segmented-control";

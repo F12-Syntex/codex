@@ -17,7 +17,7 @@ import {
   BookOpen, GitBranch, Clock, ChevronRight, ChevronDown, Hash,
   Merge, Undo2, X, BarChart2, EyeOff,
   Quote, ShieldCheck, Eye,
-} from "lucide-react";
+} from "@/components/icons";
 import type { EntitySnapshot, Frontier, WikiArcItem, WikiEntryType, WikiMergeItem } from "@shared/knowledge/types";
 import { WindowChrome, WindowShell } from "@/components/ui/window-chrome";
 import { Badge } from "@/components/ui/badge";

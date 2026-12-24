@@ -8,7 +8,7 @@
 
 import * as React from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { Check, GitMerge, Link2, PencilLine, Plus, Tag, Trash2, Undo2 } from "lucide-react";
+import { Check, GitMerge, Link2, PencilLine, Plus, Tag, Trash2, Undo2 } from "@/components/icons";
 import type { WikiProposal } from "@shared/assistant/types";
 import type { WikiEdit } from "@shared/knowledge/types";
 import { Button } from "@/components/ui/button";

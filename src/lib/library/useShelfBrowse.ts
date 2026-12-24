@@ -33,8 +33,8 @@ export function useShelfBrowse({ section, view, data, ctx, collection }: {
   view: string;
   data: LibraryData;
   ctx: BrowseContext;
-  /** The open collection: its books can come from any shelf of both sections. */
-  collection?: { id: number; items: MockItem[] };
+  /** A list that isn't one shelf (all books, a kind, a collection), and the key its sort and filters are saved under. */
+  collection?: { id: number | string; items: MockItem[] };
 }) {
   const [saved, setSaved] = React.useState<ShelfPrefsMap>({});
   const saveTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);

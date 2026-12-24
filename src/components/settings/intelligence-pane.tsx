@@ -10,7 +10,7 @@
  */
 
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, ArrowRight, Check, ChevronDown, Loader2, RefreshCw, RotateCcw, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, Check, ChevronDown, Loader2, RefreshCw, RotateCcw, Trash2, X } from "@/components/icons";
 import type { AIHealthState, ModelRole, PublicAISettings, TaskId } from "@shared/ai/types";
 import { MODEL_ROLES } from "@shared/ai/types";
 import { DEFAULT_MODELS, MODEL_ROLE_INFO, TASK_LABELS } from "@shared/ai/models";

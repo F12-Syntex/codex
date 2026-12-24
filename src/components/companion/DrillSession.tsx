@@ -7,7 +7,7 @@
 
 import * as React from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { Check } from "lucide-react";
+import { Check } from "@/components/icons";
 import { DRILL_BATCH, type DrillInput, type DrillOutput, type VocabItem } from "@shared/assistant/types";
 import { checkDrill, drillGrade, type DrillVerdict } from "@shared/assistant/drill";
 import type { SrsGrade } from "@shared/srs";

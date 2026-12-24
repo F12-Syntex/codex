@@ -3,7 +3,7 @@
  * (replaces the duplicated FEATURE_META in BulkAnalyserModal / BulkProgressDock).
  */
 
-import { BookMarked, MessageCircle, Minimize2, Paintbrush, Type } from "lucide-react";
+import { BookMarked, MessageCircle, Minimize2, Paintbrush, Type } from "@/components/icons";
 import type { ChapterKind, KindState } from "@shared/ai/types";
 import type { ListIconTint } from "@/components/ui/list-group";
 

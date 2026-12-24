@@ -7,7 +7,7 @@
  */
 
 import { useEffect, useMemo, useState } from "react";
-import { Layers, Play } from "lucide-react";
+import { Layers, Play } from "@/components/icons";
 import { readingModeInfo } from "@shared/pipeline/reading-modes";
 import type { ChapterKind } from "@shared/ai/types";
 import { cn } from "@/lib/utils";
