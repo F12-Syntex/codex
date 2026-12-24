@@ -7,7 +7,7 @@ import { HIGHLIGHT_COLORS } from "@shared/notes/types";
 import { highlightVar } from "@/components/notes/colors";
 
 /*
- * Drawn from the system colours with the appearance's own ink, so marked text keeps the contrast
+ * Drawn from the pen colours with the appearance's own ink, so marked text keeps the contrast
  * of the page on every paper: light papers set data-appearance="light", which flips --label. The
  * ink is fixed (not inherited) because AI formatting can colour or gradient-fill the text below.
  * Nothing here changes layout: page breaks are the same with and without highlights.

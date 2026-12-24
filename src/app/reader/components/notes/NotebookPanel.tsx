@@ -1,26 +1,24 @@
 "use client";
 
 /**
- * Notebook — every highlight, note, quote and bookmark of the book in reading order, in the
- * reader's right-hand panel slot. It stays open while you jump around, so it can be browsed
- * beside the page; Esc or its close button puts it away.
+ * Every highlight, note, quote and bookmark of the book in reading order, in the reader's right
+ * column. It stays open while you jump around, so it can be browsed beside the text.
  */
 
 import { useMemo, useState } from "react";
-import { motion, useReducedMotion } from "motion/react";
-import { Bookmark, Image as ImageIcon, MessageSquareText, NotebookPen, Quote, Share, X } from "@/components/icons";
+import { Bookmark, Image as ImageIcon, MessageSquareText, Quote, Share, X } from "@/components/icons";
 import { filterNotes, groupByChapter, type NoteFilter } from "@shared/notes/format";
 import { HIGHLIGHT_COLOR_LABELS, type HighlightColor, type NoteItem } from "@shared/notes/types";
 import { ColorSwatches, highlightVar } from "@/components/notes/colors";
 import { NotesExportMenu } from "@/components/notes/NotesExportMenu";
 import { Button } from "@/components/ui/button";
 import { SearchField } from "@/components/ui/search-field";
-import { SegmentedControl } from "@/components/ui/segmented-control";
+import { MenuSelect } from "@/components/ui/menu-select";
 import { cn } from "@/lib/utils";
-import { PANEL_SPRING, PanelHeader, READER_PANEL, stopNavKeys } from "../chrome";
+import { RightColumn } from "../frame/bits";
 
 const KIND_OPTIONS: { value: NoteFilter["kind"]; label: string }[] = [
-  { value: "all", label: "All" },
+  { value: "all", label: "Everything" },
   { value: "highlight", label: "Highlights" },
   { value: "note", label: "Notes" },
   { value: "quote", label: "Quotes" },
@@ -42,7 +40,6 @@ export function NotebookPanel({ filePath, items, titles, onJump, onShare, onRemo
   onMessage: (text: string) => void;
   onClose: () => void;
 }) {
-  const reduce = useReducedMotion();
   const [kind, setKind] = useState<NoteFilter["kind"]>("all");
   const [color, setColor] = useState<HighlightColor | null>(null);
   const [query, setQuery] = useState("");
@@ -59,34 +56,23 @@ export function NotebookPanel({ filePath, items, titles, onJump, onShare, onRemo
   const count = (n: number) => `${n} ${n === 1 ? "entry" : "entries"}`;
 
   return (
-    <motion.aside
-      aria-label="Notebook"
-      onKeyDown={stopNavKeys}
-      className={cn(READER_PANEL, "absolute top-15 right-3 bottom-17")}
-      initial={reduce ? { opacity: 0 } : { opacity: 0, x: 24, scale: 0.98 }}
-      animate={{ opacity: 1, x: 0, scale: 1 }}
-      exit={{ opacity: 0, ...(reduce ? {} : { x: 16, scale: 0.98 }), transition: { duration: 0.16 } }}
-      transition={reduce ? { duration: 0.15 } : PANEL_SPRING}
-    >
-      <PanelHeader
-        title="Notebook"
-        subtitle={items === null ? "Loading…" : shown.length === total ? count(total) : `${shown.length} of ${count(total)}`}
-        onClose={onClose}
-        closeLabel="Close notebook"
-      >
+    <RightColumn
+      title="Notes"
+      note={items === null ? "Loading" : shown.length === total ? count(total) : `${shown.length} of ${count(total)}`}
+      onClose={onClose}
+      closeLabel="Close notes"
+      actions={(
         <NotesExportMenu
           filePath={filePath}
           onMessage={onMessage}
-          trigger={(
-            <Button variant="secondary" size="sm" shape="pill"><Share strokeWidth={1.75} />Export</Button>
-          )}
+          trigger={<Button variant="ghost" size="icon" aria-label="Copy or export notes" title="Copy or export"><Share className="size-5" /></Button>}
         />
-      </PanelHeader>
-
+      )}
+    >
       {total > 0 && (
-        <div className="flex shrink-0 flex-col gap-2 px-3 pb-3">
-          <SearchField value={query} onChange={setQuery} placeholder="Search notebook" />
-          <SegmentedControl size="sm" fill value={kind} onValueChange={setKind} options={KIND_OPTIONS} aria-label="Show" className="[&_button]:px-1.5" />
+        <div className="flex shrink-0 flex-col gap-2 border-b border-separator px-5 py-3">
+          <SearchField value={query} onChange={setQuery} placeholder="Search your notes" />
+          <MenuSelect label="Show" value={kind} onValueChange={setKind} options={KIND_OPTIONS} className="w-full" />
           {colorful && (
             <ColorSwatches
               selected={color}
@@ -98,23 +84,18 @@ export function NotebookPanel({ filePath, items, titles, onJump, onShare, onRemo
           )}
         </div>
       )}
-      <div className="mx-4 h-px shrink-0 bg-separator" />
-
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+      <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
         {items !== null && shown.length === 0 && (
-          <div className="flex flex-col items-center px-6 py-12 text-center">
-            <div className="mb-3 grid size-11 place-items-center rounded-full bg-fill-tertiary text-label-tertiary">
-              <NotebookPen className="size-5" strokeWidth={1.75} />
-            </div>
+          <div className="px-2 pt-4">
             <p className="text-headline text-label">{total === 0 ? "Nothing here yet" : "No matches"}</p>
-            <p className="mt-1 text-xs text-label-secondary text-balance">
-              {total === 0 ? "Select text and pick a colour. Highlights, notes, quotes and bookmarks collect here." : "Try another word or filter."}
+            <p className="mt-1 text-sm text-balance text-label-secondary">
+              {total === 0 ? "Select text and pick a colour. Highlights, notes, quotes and bookmarks collect here." : "Try another word or kind."}
             </p>
           </div>
         )}
         {groups.map((g) => (
           <section key={g.chapterIndex} aria-label={titles[g.chapterIndex] || g.title}>
-            <h3 className="truncate px-2 pt-3.5 pb-1 text-2xs font-semibold text-label-secondary">{titles[g.chapterIndex] || g.title}</h3>
+            <h3 className="truncate px-2 pt-4 pb-1 text-section">{titles[g.chapterIndex] || g.title}</h3>
             <ul>
               {g.items.map((n) => (
                 <NoteRow key={n.key} item={n} onJump={onJump} onShare={onShare} onRemove={onRemove} />
@@ -124,11 +105,11 @@ export function NotebookPanel({ filePath, items, titles, onJump, onShare, onRemo
         ))}
         {shown.length > limit && (
           <div className="flex justify-center py-3">
-            <Button variant="secondary" size="sm" shape="pill" onClick={() => setLimit((l) => l + PAGE * 4)}>Show more</Button>
+            <Button variant="secondary" size="sm" onClick={() => setLimit((l) => l + PAGE * 4)}>Show more</Button>
           </div>
         )}
       </div>
-    </motion.aside>
+    </RightColumn>
   );
 }
 
@@ -149,7 +130,7 @@ function NoteRow({ item, onJump, onShare, onRemove }: {
   const label = kindLabel(item);
   const passage = item.text || "This page";
   return (
-    <li className="group relative rounded-md transition-colors duration-150 focus-within:bg-fill-quaternary hover:bg-fill-tertiary">
+    <li className="group relative rounded-md transition-colors duration-150 focus-within:bg-fill-tertiary hover:bg-fill-secondary">
       <button
         type="button"
         data-note={item.key}
@@ -159,7 +140,7 @@ function NoteRow({ item, onJump, onShare, onRemove }: {
       >
         <span className="flex w-4 shrink-0 justify-center pt-0.5" aria-hidden>
           {Icon
-            ? <Icon className={cn("size-3.5 text-label-tertiary", item.kind === "bookmark" && "fill-brand/20 text-brand")} strokeWidth={1.75} />
+            ? <Icon className={cn("size-3.5 text-label-secondary", item.kind === "bookmark" && "text-brand")} strokeWidth={1.75} />
             : <span className="w-1 self-stretch rounded-full" style={{ background: highlightVar(item.color ?? "yellow") }} />}
         </span>
         <span className="min-w-0 flex-1">
@@ -169,7 +150,7 @@ function NoteRow({ item, onJump, onShare, onRemove }: {
         </span>
       </button>
       {/* Row actions sit on their own surface, so they never overprint the passage. */}
-      <span className="absolute top-1 right-1 flex rounded-full bg-elevated opacity-0 shadow-sm transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100">
+      <span className="absolute top-1 right-1 flex rounded-md bg-elevated opacity-0 transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100">
         {(item.kind === "highlight" || item.kind === "quote") && (
           <RowButton label="Share card" onClick={() => onShare(item)}><ImageIcon strokeWidth={1.75} /></RowButton>
         )}
@@ -187,7 +168,7 @@ function RowButton({ label, danger, onClick, children }: { label: string; danger
       title={label}
       onClick={onClick}
       className={cn(
-        "focus-ring pressable inline-flex size-6 items-center justify-center rounded-full text-label-secondary transition-colors duration-150 hover:bg-fill-tertiary [&_svg]:size-3.5",
+        "focus-ring pressable inline-flex size-7 items-center justify-center rounded-md text-label-secondary transition-colors duration-150 hover:bg-fill-secondary [&_svg]:size-4",
         danger ? "hover:text-danger" : "hover:text-label",
       )}
     >

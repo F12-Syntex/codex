@@ -1,7 +1,7 @@
 /**
  * `openAssistant(seed)` — a per-window event bus so any surface (SelectionToolbar "Ask",
  * EntityCard "Ask about…", the reader menu "Recap") can open the Assistant without prop drilling.
- * `AssistantLauncher` (or any host) subscribes with `onOpenAssistant`. A request made before a
+ * The reader and the Buddy page subscribe with `onOpenAssistant`. A request made before a
  * host mounted is kept and delivered to the first subscriber.
  *
  *   openAssistant({ selection: { ref, text } }, { mode: "explain", prompt: "Explain this", autoSend: true });

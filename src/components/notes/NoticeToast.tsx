@@ -1,6 +1,6 @@
 "use client";
 
-/** One-line toast with an optional Undo, for the reader and the Quotes window. */
+/** One-line toast with an optional Undo, for the reader and the Notebook page. */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
@@ -34,18 +34,18 @@ export function NoticeToast({ notice, onHide, className = "bottom-20" }: { notic
         {notice && (
           <motion.div
             key={notice.id}
-            initial={{ opacity: 0, y: 8, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 6, transition: { duration: 0.14 } }}
-            transition={{ type: "spring", stiffness: 420, damping: 32 }}
-            className={`glass-thick pointer-events-auto flex h-9 items-center gap-3 rounded-full text-xs font-medium text-label ${notice.undo ? "pr-1 pl-4" : "px-4"}`}
+            transition={{ duration: 0.18, ease: "easeOut" }}
+            className={`glass-menu pointer-events-auto flex h-11 items-center gap-3 rounded-lg text-sm font-medium text-label ${notice.undo ? "pr-1.5 pl-4" : "px-4"}`}
           >
             {notice.text}
             {notice.undo && (
               <button
                 type="button"
                 onClick={() => { notice.undo?.(); onHide(); }}
-                className="focus-ring pressable inline-flex h-7 items-center rounded-full bg-fill-secondary px-3 font-medium text-label transition-colors duration-150 hover:bg-fill"
+                className="focus-ring inline-flex h-8 items-center rounded-md px-3 font-semibold text-brand transition-colors duration-150 hover:bg-fill-secondary"
               >
                 Undo
               </button>

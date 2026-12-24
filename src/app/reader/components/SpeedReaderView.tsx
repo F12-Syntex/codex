@@ -1,31 +1,24 @@
 "use client";
 
+/**
+ * Two ways to speed-read, with the controls in a row under the text:
+ *  - "page" (default): the whole page stays in view. A band paces the eye phrase by phrase (drawn by
+ *    TextContent) and pages turn on their own. Context stays, which is what helps retention.
+ *  - "focus": one phrase at a time in place of the text, for the highest speed.
+ */
+
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import {
-  Play,
-  Pause,
-  SkipBack,
-  SkipForward,
-  Minus,
-  Plus,
-} from "@/components/icons";
+import { Play, Pause, SkipBack, SkipForward, Minus, Plus } from "@/components/icons";
 import { cn } from "@/lib/utils";
-import { ProgressRing } from "@/components/ui/progress-ring";
+import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
-import type { ThemeClasses } from "../lib/types";
-import { ChromeButton, PillDivider, PANEL_SPRING } from "./chrome";
-import { FOOTER_HEIGHT } from "./ReaderFooter";
+import { modalOpen } from "@/lib/shortcuts";
+import { readerParked } from "@/lib/shell/reader-session";
 import type { SpeedReaderChunk } from "@/lib/speed-reader-engine";
 import { calculateChunkDuration } from "@/lib/speed-reader-engine";
+import { spacePresses } from "../lib/space-key";
+import { BarButton } from "./frame/bits";
 
-/**
- * Two ways to speed-read:
- *  - "page" (default): the whole page stays in view. A highlighter band paces the eye phrase by
- *    phrase (drawn by TextContent), the current paragraph is full ink, and pages turn on their
- *    own. Context and regressions stay available, which is what helps retention.
- *  - "focus": classic RSVP — one phrase at a time on a veil, for maximum speed.
- */
 export type SpeedReaderMode = "page" | "focus";
 const MODE_KEY = "codex.speedReader.mode";
 function readMode(): SpeedReaderMode {
@@ -37,30 +30,34 @@ function readMode(): SpeedReaderMode {
 }
 
 interface SpeedReaderViewProps {
-  theme: ThemeClasses;
   chunks: SpeedReaderChunk[];
-  chapterTitle: string;
+  /** A new chapter starts at its first words. */
+  chapterKey: number;
+  /** Paragraph to start from (the page on screen). */
+  startPara: number;
   onExit: () => void;
   onChapterEnd: () => void;
-  onParagraphChange?: (paraIndex: number) => void;
   onReadProgress?: (paraIndex: number) => void;
   /** Reports current chunk for TextContent background highlighting */
   onChunkChange?: (paraIndex: number, chunkText: string, charOffset: number) => void;
 }
 
 export function SpeedReaderView({
-  theme,
   chunks,
-  chapterTitle,
+  chapterKey,
+  startPara,
   onExit,
   onChapterEnd,
-  onParagraphChange,
   onReadProgress,
   onChunkChange,
 }: SpeedReaderViewProps) {
-  const reduceMotion = useReducedMotion();
   const [playing, setPlaying] = useState(false);
-  const [currentIndex, setCurrentIndex] = useState(0);
+  const [currentIndex, setCurrentIndex] = useState(() => Math.max(0, chunks.findIndex((c) => c.paraIndex >= startPara)));
+  const [chapter, setChapter] = useState(chapterKey);
+  if (chapter !== chapterKey) {
+    setChapter(chapterKey);
+    setCurrentIndex(0);
+  }
   const [mode, setModeState] = useState<SpeedReaderMode>(readMode);
   const setMode = useCallback((m: SpeedReaderMode) => {
     setModeState(m);
@@ -102,6 +99,7 @@ export function SpeedReaderView({
   }, [chunk, chunkCharOffset, onChunkChange]);
 
   // Report read progress
+  useEffect(() => { readHighWaterRef.current = -1; }, [chapterKey]);
   useEffect(() => {
     if (currentParaIndex > readHighWaterRef.current) {
       readHighWaterRef.current = currentParaIndex;
@@ -138,16 +136,20 @@ export function SpeedReaderView({
         onChapterEnd();
       } else {
         setCurrentIndex(nextIndex);
-        if (chunks[nextIndex].paraIndex !== currentChunk.paraIndex) {
-          onParagraphChange?.(chunks[nextIndex].paraIndex);
-        }
       }
     }, duration);
 
     return () => clearTimeout(timerRef.current);
-  }, [playing, currentIndex, chunks, targetWpm, sessionStart, onChapterEnd, onParagraphChange]);
+  }, [playing, currentIndex, chunks, targetWpm, sessionStart, onChapterEnd]);
 
   const handlePlayPause = useCallback(() => setPlaying((p) => !p), []);
+
+  // Space should start it at once; the menu it was opened from hands focus back first.
+  const playRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const t = setTimeout(() => playRef.current?.focus({ preventScroll: true }), 60);
+    return () => clearTimeout(t);
+  }, []);
 
   const handleRewind = useCallback(() => {
     const currentPara = chunks[currentIndex]?.paraIndex ?? 0;
@@ -166,16 +168,21 @@ export function SpeedReaderView({
     const nextParaChunk = chunks.findIndex(
       (c, i) => i > currentIndex && c.paraIndex !== currentPara
     );
-    if (nextParaChunk >= 0) {
-      setCurrentIndex(nextParaChunk);
-      onParagraphChange?.(chunks[nextParaChunk].paraIndex);
-    }
-  }, [chunks, currentIndex, onParagraphChange]);
+    if (nextParaChunk >= 0) setCurrentIndex(nextParaChunk);
+  }, [chunks, currentIndex]);
 
   // Keyboard shortcuts
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.key === " " || e.key === "Space") { e.preventDefault(); handlePlayPause(); }
+      const el = e.target as HTMLElement | null;
+      if (readerParked() || modalOpen() || e.ctrlKey || e.metaKey || e.altKey || el?.closest("input, textarea, [contenteditable], [role=menu], [role=slider], [role=radiogroup]")) return;
+      if (e.key === " ") {
+        // Either way the page underneath must not move.
+        e.stopPropagation();
+        if (el !== playRef.current && spacePresses(el)) return;
+        e.preventDefault();
+        handlePlayPause();
+      }
       if (e.key === "ArrowLeft") { e.preventDefault(); handleRewind(); }
       if (e.key === "ArrowRight") { e.preventDefault(); handleSkipForward(); }
       if (e.key === "ArrowUp") { e.preventDefault(); setTargetWpm((w) => Math.min(800, w + 25)); }
@@ -199,21 +206,21 @@ export function SpeedReaderView({
     if (!chunk) return {};
     switch (chunk.contentType) {
       case "thought": return { fontStyle: "italic" };
-      case "sfx": return { fontSize: "48px", fontWeight: 700 };
-      case "system": return { fontFamily: "var(--font-mono)", fontSize: "30px" };
+      case "sfx": return { fontWeight: 700 };
+      case "system": return { fontFamily: "var(--font-mono)", fontSize: "0.8em" };
       default: return {};
     }
   }, [chunk]);
 
   const chunkColorClass = useMemo(() => {
-    if (!chunk) return theme.text;
+    if (!chunk) return "text-label";
     switch (chunk.contentType) {
       case "sfx": return "text-danger";
       case "system": return "text-brand";
-      case "scene-break": return "text-label-tertiary";
-      default: return theme.text;
+      case "scene-break": return "text-label-secondary";
+      default: return "text-label";
     }
-  }, [chunk, theme.text]);
+  }, [chunk]);
 
   // Optimal Recognition Point — the letter the eye should land on.
   const orp = useMemo(() => {
@@ -238,160 +245,59 @@ export function SpeedReaderView({
     return idx >= 0 ? (idx + 1) / paraChunks.length : 0;
   }, [paraChunks, chunks, currentIndex]);
 
+  const readout = "min-w-20 text-center text-sm font-medium text-label tabular-nums";
   return (
-    <motion.div
-      initial={reduceMotion ? false : { opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 0.3, ease: [0.32, 0.72, 0, 1] }}
-      // Page mode lets the page through: only the control pill takes the pointer.
-      className={cn("absolute inset-0 z-20 flex select-none flex-col", mode === "page" && "pointer-events-none")}
-    >
-      <AnimatePresence initial={false}>
-        {mode === "focus" && (
-          <motion.div
-            key="focus"
-            className="absolute inset-0 flex flex-col"
-            initial={reduceMotion ? { opacity: 0 } : { opacity: 0, scale: 1.01 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, transition: { duration: 0.18 } }}
-            transition={{ duration: 0.3, ease: [0.32, 0.72, 0, 1] }}
-          >
-            {/* Paper veil — the page dissolves behind the focus word */}
-            <div
-              className="pointer-events-none absolute inset-0 backdrop-blur-xl"
-              style={{ backgroundColor: "color-mix(in srgb, var(--reader-paper, var(--canvas)) 92%, transparent)" }}
-            />
-
-            {/* Top: chapter (exit lives in the transport pill — never under the window ✕) */}
-            <div className="relative z-10 flex h-12 shrink-0 items-center justify-center px-14">
-              <span className="truncate text-xs text-label-tertiary">{chapterTitle}</span>
+    <>
+      {mode === "focus" && (
+        // Stands in for the text: from under the tool bar down to the controls.
+        <div data-speed-focus className="absolute inset-x-0 top-14 bottom-16 z-20 flex animate-fade-in flex-col items-center overflow-hidden bg-canvas px-8 select-none">
+          <div className="flex-2" />
+          <div className="mb-3 h-5 text-sm font-semibold text-brand" style={chunk?.speakerColor ? { color: chunk.speakerColor } : undefined}>{chunk?.speakerName ?? ""}</div>
+          <div className="w-full max-w-3xl">
+            <span aria-hidden className="mx-auto mb-2 block h-3 w-0.5 bg-brand" />
+            <div className={cn("flex w-full items-baseline font-display leading-tight", chunkColorClass)} style={{ fontSize: "44px", ...chunkStyle }}>
+              {orp ? (
+                <>
+                  <span className="min-w-0 flex-1 overflow-hidden text-right whitespace-pre">{orp.pre}</span>
+                  <span className="text-brand">{orp.pivot}</span>
+                  <span className="min-w-0 flex-1 overflow-hidden text-left whitespace-pre">{orp.post}</span>
+                </>
+              ) : <span className="w-full text-center">{displayText}</span>}
             </div>
-
-            {/* Focal area — RSVP slightly above centre */}
-            <div className="relative z-10 flex flex-1 flex-col items-center overflow-hidden px-8">
-              <div style={{ flex: "2 1 0" }} />
-
-              {/* Speaker label */}
-              <div className="mb-3 h-4 text-xs font-semibold tracking-wide" style={{ color: chunk?.speakerColor || "var(--accent-brand)" }}>
-                {chunk?.speakerName ?? ""}
-              </div>
-
-              {/* Reticle */}
-              <div className="relative w-full max-w-3xl">
-                <div className="mx-auto mb-3 flex w-72 items-end justify-center">
-                  <span className="h-px flex-1 bg-separator-strong" />
-                  <span className="h-3 w-px bg-brand/60" />
-                  <span className="h-px flex-1 bg-separator-strong" />
-                </div>
-
-                <div
-                  className={cn("flex w-full items-baseline font-display", chunkColorClass)}
-                  style={{ fontSize: "40px", lineHeight: 1.3, ...chunkStyle }}
-                >
-                  {orp ? (
-                    <>
-                      <span className="min-w-0 flex-1 overflow-hidden whitespace-pre text-right">{orp.pre}</span>
-                      <span className="text-brand">{orp.pivot}</span>
-                      <span className="min-w-0 flex-1 overflow-hidden whitespace-pre text-left">{orp.post}</span>
-                    </>
-                  ) : (
-                    <span className="w-full text-center">{displayText}</span>
-                  )}
-                </div>
-
-                <div className="mx-auto mt-3 flex w-72 items-start justify-center">
-                  <span className="h-px flex-1 bg-separator-strong" />
-                  <span className="h-3 w-px bg-brand/60" />
-                  <span className="h-px flex-1 bg-separator-strong" />
-                </div>
-              </div>
-
-              {/* Paragraph progress */}
-              <div className="mt-8 h-1 w-40 overflow-hidden rounded-full bg-fill-secondary">
-                <div
-                  className="h-full origin-left rounded-full bg-brand transition-transform duration-200 ease-apple"
-                  style={{ transform: `scaleX(${paraProgress})` }}
-                />
-              </div>
-
-              <div style={{ flex: "3 1 0" }} />
-            </div>
-
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Control pill */}
-      <div className="pointer-events-auto relative z-10 mt-auto flex shrink-0 items-center justify-center" style={{ height: FOOTER_HEIGHT }}>
-        <motion.div
-          initial={reduceMotion ? false : { opacity: 0, y: 12, scale: 0.96 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          transition={{ ...PANEL_SPRING, delay: 0.05 }}
-          className="glass-thin flex h-12 items-center gap-1 rounded-full p-1.5"
-        >
-          <SegmentedControl<SpeedReaderMode>
-            size="sm"
-            value={mode}
-            onValueChange={setMode}
-            options={[
-              { value: "page", label: "Page" },
-              { value: "focus", label: "Focus" },
-            ]}
-            aria-label="Speed reader view (M)"
-            className="mr-1"
-          />
-
-          <PillDivider />
-
-          <ChromeButton onClick={handleRewind} title="Previous paragraph (←)" aria-label="Previous paragraph">
-            <SkipBack className="fill-current" strokeWidth={1.5} />
-          </ChromeButton>
-          <motion.button
-            onClick={handlePlayPause}
-            whileTap={reduceMotion ? undefined : { scale: 0.9 }}
-            transition={{ type: "spring", stiffness: 500, damping: 28 }}
-            title={playing ? "Pause (Space)" : "Play (Space)"}
-            aria-label={playing ? "Pause" : "Play"}
-            className="focus-ring grid size-9 place-items-center rounded-full bg-brand text-brand-fg shadow-[0_0_20px_-6px_var(--accent-brand)] transition-[filter] hover:brightness-110"
-          >
-            {playing ? <Pause className="size-4 fill-current" strokeWidth={1.5} /> : <Play className="ml-0.5 size-4 fill-current" strokeWidth={1.5} />}
-          </motion.button>
-          <ChromeButton onClick={handleSkipForward} title="Next paragraph (→)" aria-label="Next paragraph">
-            <SkipForward className="fill-current" strokeWidth={1.5} />
-          </ChromeButton>
-
-          <PillDivider />
-
-          <ChromeButton compact onClick={() => setTargetWpm((w) => Math.max(150, w - 25))} title="Slower (↓)" aria-label="Decrease words per minute">
-            <Minus strokeWidth={2} />
-          </ChromeButton>
-          <div className="flex w-16 flex-col items-center leading-none" title={`Target ${targetWpm} wpm`}>
-            <span className="text-sm font-semibold tabular-nums text-label">{effectiveWpm}</span>
-            <span className="mt-0.5 text-2xs uppercase tracking-wide text-label-tertiary">wpm</span>
+            <span aria-hidden className="mx-auto mt-2 block h-3 w-0.5 bg-brand" />
           </div>
-          <ChromeButton compact onClick={() => setTargetWpm((w) => Math.min(800, w + 25))} title="Faster (↑)" aria-label="Increase words per minute">
-            <Plus strokeWidth={2} />
-          </ChromeButton>
-
-          <PillDivider />
-
-          <div className="flex items-center gap-2 pl-1 pr-1">
-            <ProgressRing value={progressPercent / 100} size={22} stroke={2.5} aria-label="Chapter progress" />
-            <span className="w-8 text-xs tabular-nums text-label-secondary">{progressPercent}%</span>
+          <div className="mt-8 h-1 w-40 overflow-hidden rounded-full bg-fill">
+            <div className="h-full origin-left rounded-full bg-label transition-transform duration-200 ease-apple" style={{ transform: `scaleX(${paraProgress})` }} />
           </div>
+          <div className="flex-3" />
+        </div>
+      )}
 
-          <PillDivider />
-
-          <button
-            type="button"
-            onClick={onExit}
-            title="Exit speed reader (Esc)"
-            className="focus-ring pressable flex h-9 shrink-0 items-center rounded-full bg-fill-tertiary px-4 text-xs font-medium text-label transition-colors duration-150 hover:bg-fill-secondary"
-          >
-            Done
-          </button>
-        </motion.div>
+      <div role="group" aria-label="Speed reader" className="grid h-16 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4 border-t border-separator px-5">
+        <SegmentedControl<SpeedReaderMode>
+          size="sm"
+          value={mode}
+          onValueChange={setMode}
+          options={[{ value: "page", label: "On the page" }, { value: "focus", label: "One phrase" }]}
+          aria-label="How the words are shown (M)"
+          className="justify-self-start"
+        />
+        <div className="flex items-center gap-1.5">
+          <BarButton label="Previous paragraph" keys="Left" onClick={handleRewind}><SkipBack /></BarButton>
+          <Button ref={playRef} size="icon" onClick={handlePlayPause} aria-label={playing ? "Pause" : "Start"} title={playing ? "Pause (Space)" : "Start (Space)"} className="rounded-full">
+            {playing ? <Pause /> : <Play />}
+          </Button>
+          <BarButton label="Next paragraph" keys="Right" onClick={handleSkipForward}><SkipForward /></BarButton>
+          <span className="w-3" />
+          <BarButton label="Slower" keys="Down" onClick={() => setTargetWpm((w) => Math.max(150, w - 25))}><Minus /></BarButton>
+          <span className={readout} title={playing ? `${effectiveWpm} right now` : "Words a minute"}>{targetWpm} wpm</span>
+          <BarButton label="Faster" keys="Up" onClick={() => setTargetWpm((w) => Math.min(800, w + 25))}><Plus /></BarButton>
+        </div>
+        <div className="flex min-w-0 items-center justify-end gap-3">
+          <span className="truncate text-sm text-label-secondary tabular-nums">{progressPercent}% of the chapter</span>
+          <Button variant="secondary" size="sm" onClick={onExit} title="Leave the speed reader (Esc)">Done</Button>
+        </div>
       </div>
-    </motion.div>
+    </>
   );
 }

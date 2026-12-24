@@ -3,8 +3,7 @@
 /**
  * useReadingClock — records active reading time for the Stats page. The rules for what counts live
  * in `@shared/stats/clock`; this hook feeds it focus, input, page and read-aloud changes and
- * sends the result to main every few seconds. Closing a reader destroys its window without any
- * unload event (`window:close` in main), so the interval is what bounds the time lost.
+ * sends the result to main every few seconds, and when the book is closed or left.
  */
 
 import { useEffect, useRef } from "react";

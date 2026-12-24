@@ -8,9 +8,10 @@ import { motion, useReducedMotion } from "motion/react";
 import { Check, Copy, Image as ImageIcon, Trash2 } from "@/components/icons";
 import type { HighlightColor, NoteItem } from "@shared/notes/types";
 import { Button } from "@/components/ui/button";
+import { readerParked } from "@/lib/shell/reader-session";
 import { ColorSwatches } from "@/components/notes/colors";
 
-const WIDTH = 296;
+const WIDTH = 332;
 const GAP = 8;
 
 export function HighlightPopover({ item, rect, onColor, onNote, onShare, onRemove, onClose }: {
@@ -54,9 +55,9 @@ export function HighlightPopover({ item, rect, onColor, onNote, onShare, onRemov
   };
 
   useEffect(() => {
-    // Capture + preventDefault: Esc closes this popover and nothing else (conventions §13.9).
+    // Capture + preventDefault: Esc closes this popover and nothing else.
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (readerParked() || e.key !== "Escape" || e.defaultPrevented) return;
       e.preventDefault();
       close();
     };
@@ -90,11 +91,11 @@ export function HighlightPopover({ item, rect, onColor, onNote, onShare, onRemov
       ref={panel}
       role="dialog"
       aria-label={item.kind === "quote" ? "Saved quote" : "Highlight"}
-      initial={reduce ? { opacity: 0 } : { opacity: 0, y: placeAbove ? 6 : -6, scale: 0.97 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={reduce ? { duration: 0.12 } : { type: "spring", stiffness: 460, damping: 32 }}
+      initial={{ opacity: 0, y: reduce ? 0 : placeAbove ? 4 : -4 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.16, ease: [0.32, 0.72, 0, 1] }}
       style={{
-        position: "fixed", left, width: WIDTH, transformOrigin: placeAbove ? "bottom center" : "top center",
+        position: "fixed", left, width: WIDTH,
         ...(placeAbove ? { bottom: window.innerHeight - rect.top + GAP } : { top: Math.min(below, window.innerHeight - height - 12) }),
       }}
       className="glass-menu z-[80] rounded-xl p-2 text-label"
@@ -113,9 +114,9 @@ export function HighlightPopover({ item, rect, onColor, onNote, onShare, onRemov
         onBlur={commit}
         onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) close(); }}
         rows={draft ? 3 : 2}
-        placeholder="Add a note…"
+        placeholder="Add a note"
         aria-label="Note"
-        className="focus-ring mt-1.5 block max-h-40 w-full resize-none rounded-md bg-fill-tertiary px-2.5 py-2 text-xs leading-relaxed text-label select-text placeholder:text-label-tertiary"
+        className="focus-ring mt-1.5 block max-h-40 w-full resize-none rounded-md bg-fill-secondary px-2.5 py-2 text-sm leading-relaxed text-label select-text placeholder:text-label-tertiary"
       />
       <div className="mt-1.5 flex items-center gap-0.5">
         <Button variant="ghost" size="sm" onClick={() => void copy()}>

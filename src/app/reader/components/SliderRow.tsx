@@ -1,6 +1,6 @@
 import { Slider } from "@/components/ui/slider";
 
-/** Label · slider · value, for reader panels. */
+/** Name, slider and value, for the reader's right columns. */
 export function SliderRow({
   label,
   value,
@@ -19,8 +19,8 @@ export function SliderRow({
   onChange: (v: number) => void;
 }) {
   return (
-    <div className="flex h-8 items-center gap-3">
-      <span className="w-20 shrink-0 text-xs text-label-secondary">{label}</span>
+    <div className="flex h-9 items-center gap-3">
+      <span className="w-22 shrink-0 text-sm text-label-secondary">{label}</span>
       <Slider
         className="flex-1"
         value={[value]}
@@ -30,7 +30,7 @@ export function SliderRow({
         aria-label={label}
         onValueChange={([v]) => onChange(Math.round(v * 100) / 100)}
       />
-      <span className="w-13 shrink-0 whitespace-nowrap text-right text-2xs tabular-nums text-label-secondary">{display}</span>
+      <span className="w-13 shrink-0 whitespace-nowrap text-right text-xs tabular-nums text-label-secondary">{display}</span>
     </div>
   );
 }

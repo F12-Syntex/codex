@@ -125,6 +125,10 @@ export function useReadingPosition({
   }, []);
   const resumeSaving = useCallback(() => setHeld(false), []);
 
+  // Closing the book right after a page turn must not lose it. Declared before the effect below,
+  // whose own cleanup drops the pending save.
+  useEffect(() => () => flushRef.current?.(), []);
+
   useEffect(() => {
     if (!restored || held) return;
     let done = false;
@@ -135,7 +139,7 @@ export function useReadingPosition({
     };
     flushRef.current = flush;
     const t = setTimeout(flush, 500);
-    // Closing the window right after a page turn must not lose it.
+    // The same when the whole window goes.
     window.addEventListener("pagehide", flush);
     return () => {
       clearTimeout(t);

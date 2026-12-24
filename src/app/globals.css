@@ -158,6 +158,13 @@
   --system-purple: #c08bff;
   --system-pink: #ff7fa8;
 
+  /* Highlighter pens: the wash behind marked words, and the swatches. */
+  --hl-yellow: #ffc04d;
+  --hl-green: #66c98a;
+  --hl-blue: #6aa8ff;
+  --hl-pink: #eb82c4;
+  --hl-purple: #c08bff;
+
   /* Three planes: page, side (sidebar, right panel), bar (player). */
   --canvas: #121114;
   --bg-surface: #19181c;
@@ -254,6 +261,12 @@
   --system-indigo: #4f49c4;
   --system-purple: #7b3fc4;
   --system-pink: #b81f5b;
+
+  --hl-yellow: #f2b705;
+  --hl-green: #3fae5e;
+  --hl-blue: #3f86ea;
+  --hl-pink: #e0479a;
+  --hl-purple: #9a5ce6;
 
   --canvas: #ffffff;
   --bg-surface: #f3f3f5;

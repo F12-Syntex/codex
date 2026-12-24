@@ -16,7 +16,7 @@ import type { PageInfo } from "./usePageAnchor";
 const PACE_KEY = "readerPace";
 
 export interface TimeLeft {
-  /** "12 min left" — the footer adds "in chapter". */
+  /** "12 min left"; the tool bar adds "in chapter". */
   chapter: string;
   /** "3 h 20 min left in book"; null while the book is still being counted. */
   book: string | null;
@@ -59,6 +59,8 @@ export function useReadingPace({ book, chapter, currentChapter, pageInfo, distra
   /** Words on the page; null until it is laid out. */
   pageWords: number | null;
   timeLeft: TimeLeft | null;
+  /** Minutes each chapter takes at this pace; null while the book is still being counted. */
+  chapterMinutes: number[] | null;
   /** Call right before a page the reader read is turned. */
   recordTurn: () => void;
 } {
@@ -135,5 +137,10 @@ export function useReadingPace({ book, chapter, currentChapter, pageInfo, distra
     };
   }, [span, paraWords, samples, chapterWords, currentChapter]);
 
-  return { pageWords: span ? span.onPage : null, timeLeft, recordTurn };
+  const chapterMinutes = useMemo(() => {
+    const { wpm } = estimatePace(samples);
+    return chapterWords?.map((n) => n / wpm) ?? null;
+  }, [chapterWords, samples]);
+
+  return { pageWords: span ? span.onPage : null, timeLeft, chapterMinutes, recordTurn };
 }

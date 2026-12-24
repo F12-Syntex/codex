@@ -1,64 +1,52 @@
-/**
- * One presentation table for chapter AI kinds, shared by AIToolsPanel, BulkSheet and BulkDock
- * (replaces the duplicated FEATURE_META in BulkAnalyserModal / BulkProgressDock).
- */
+import type { BookAIPrefs, ChapterKind, KindState } from "@shared/ai/types";
 
-import { BookMarked, MessageCircle, Minimize2, Paintbrush, Type } from "@/components/icons";
-import type { ChapterKind, KindState } from "@shared/ai/types";
-import type { ListIconTint } from "@/components/ui/list-group";
+/** What each AI tool is called and does. One name per tool, everywhere in the reader. */
+export const KIND_ORDER: readonly ChapterKind[] = ["knowledge", "format", "rewrite", "title", "comments"];
 
-export interface KindMeta {
-  label: string;
-  /** Label for compact rows (dock, chips). One name per kind: the same as `label`. */
-  short: string;
-  description: string;
-  Icon: React.ElementType;
-  tint: ListIconTint;
-  /** CSS color for rings/dots (system color variable). */
-  color: string;
+export const KIND_META: Record<ChapterKind, { label: string; description: string }> = {
+  knowledge: { label: "Story wiki", description: "Characters, places and events" },
+  format: { label: "Formatting", description: "Styled dialogue, thoughts and messages" },
+  rewrite: { label: "Wording", description: "Rewords chapters in the author’s voice" },
+  title: { label: "Chapter titles", description: "Names chapters that have none" },
+  comments: { label: "Comments", description: "Reactions from a fellow reader" },
+};
+
+export const STATE_NOTE: Record<KindState, string> = {
+  off: "Off",
+  missing: "Not done for this chapter yet",
+  queued: "Waiting its turn",
+  running: "Working on this chapter",
+  ready: "Done for this chapter",
+  stale: "Out of date for this chapter",
+  error: "Didn’t work for this chapter",
+  skipped: "Not needed in this chapter",
+};
+
+export function kindOn(prefs: BookAIPrefs, k: ChapterKind): boolean {
+  switch (k) {
+    case "title": return prefs.titles;
+    case "rewrite": return prefs.rewrite !== "off";
+    case "format": return prefs.formatting;
+    case "comments": return prefs.comments;
+    case "knowledge": return prefs.knowledge;
+  }
 }
 
-export const KIND_ORDER: readonly ChapterKind[] = ["knowledge", "rewrite", "format", "title", "comments"];
+export function kindPatch(k: Exclude<ChapterKind, "rewrite">, on: boolean): Partial<BookAIPrefs> {
+  switch (k) {
+    case "title": return { titles: on };
+    case "format": return { formatting: on };
+    case "comments": return { comments: on };
+    case "knowledge": return { knowledge: on };
+  }
+}
 
-export const KIND_META: Record<ChapterKind, KindMeta> = {
-  knowledge: {
-    label: "Wiki", short: "Wiki", description: "Characters, places, events",
-    Icon: BookMarked, tint: "accent", color: "var(--accent-brand)",
-  },
-  rewrite: {
-    label: "Reading mode", short: "Reading mode", description: "Rewords chapters in the author’s voice",
-    Icon: Minimize2, tint: "blue", color: "var(--system-blue)",
-  },
-  format: {
-    label: "Formatting", short: "Formatting", description: "Styled dialogue and stats",
-    Icon: Paintbrush, tint: "purple", color: "var(--system-purple)",
-  },
-  title: {
-    label: "Titles", short: "Titles", description: "Names untitled chapters",
-    Icon: Type, tint: "green", color: "var(--system-green)",
-  },
-  comments: {
-    label: "Comments", short: "Comments", description: "Reactions from a fellow reader",
-    Icon: MessageCircle, tint: "teal", color: "var(--system-teal)",
-  },
-};
-
-export const STATE_LABEL: Record<KindState, string> = {
-  off: "Off",
-  missing: "Not yet",
-  queued: "Queued",
-  running: "Working",
-  ready: "Ready",
-  stale: "Outdated",
-  error: "Failed",
-  skipped: "Not needed",
-};
-
-/** "3m 20s", "45s", "1h 05m". */
+/** "3 min 20 s", "45 s", "1 h 5 min". */
 export function fmtDuration(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));
-  if (s < 60) return `${s}s`;
+  if (s < 60) return `${s} s`;
   const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m ${String(s % 60).padStart(2, "0")}s`;
-  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
+  if (m < 10 && s % 60) return `${m} min ${s % 60} s`;
+  if (m < 60) return `${m} min`;
+  return `${Math.floor(m / 60)} h ${m % 60} min`;
 }

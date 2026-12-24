@@ -7,10 +7,8 @@ import { Check } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import { DEFAULT_HIGHLIGHT_COLOR, HIGHLIGHT_COLORS, HIGHLIGHT_COLOR_LABELS, isHighlightColor, type HighlightColor } from "@shared/notes/types";
 
-/** From the app's system colours, so it follows the appearance. The system pink is close to red;
- *  a touch of purple makes the swatch match its name. */
-export const highlightVar = (c: HighlightColor) =>
-  c === "pink" ? "color-mix(in srgb, var(--system-pink) 68%, var(--system-purple))" : `var(--system-${c})`;
+/** The highlighter pens of `globals.css`, a set for each appearance. */
+export const highlightVar = (c: HighlightColor) => `var(--hl-${c})`;
 
 const LAST_COLOR_KEY = "codex:highlight-color";
 const listeners = new Set<() => void>();

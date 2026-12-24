@@ -1,8 +1,9 @@
 "use client";
 
-/** The five highlight colours in the selection pill: one click highlights, H uses the last colour. */
+/** The five highlight colours in the selection bar: one click highlights, H uses the last colour. */
 
 import { useEffect } from "react";
+import { readerParked } from "@/lib/shell/reader-session";
 import type { HighlightColor } from "@shared/notes/types";
 import { ColorSwatches, useLastHighlightColor } from "@/components/notes/colors";
 
@@ -11,7 +12,7 @@ export function HighlightActions({ onHighlight }: { onHighlight: (c: HighlightCo
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.key.toLowerCase() !== "h") return;
+      if (readerParked() || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.key.toLowerCase() !== "h") return;
       const el = e.target as HTMLElement | null;
       if (el?.tagName === "INPUT" || el?.tagName === "TEXTAREA" || el?.isContentEditable) return;
       e.preventDefault();

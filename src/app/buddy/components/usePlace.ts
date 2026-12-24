@@ -60,7 +60,8 @@ export function usePlace(filePath: string): Place {
   }, [chapters]);
 
   const place = (): string | undefined => {
-    if (!frontier || frontier.mode === "off") return undefined;
+    // Until the chapters are known a position is not a chapter number (covers and contents pages count too).
+    if (!chapters || !frontier || frontier.mode === "off") return undefined;
     if (paraId) {
       const page = saved?.chapter === reading && saved.page !== undefined ? `page ${saved.page + 1} of ` : "";
       return `${page}${lower(chapterName(reading))}`;
