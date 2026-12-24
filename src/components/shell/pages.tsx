@@ -6,10 +6,11 @@ import * as React from "react";
 import dynamic from "next/dynamic";
 import { useLibrary } from "@/components/shell/library-context";
 import type { ViewMode } from "@/components/content/content-toolbar";
+import { ChooseBook } from "@/components/pages/choose-book";
 import { ShelfPage } from "@/components/pages/shelf-page";
 import { UpNextPanel } from "@/components/shell/up-next-panel";
 import type { LibraryData } from "@/lib/mock-data";
-import { isLibraryView, type Route } from "@/lib/shell/nav";
+import { isLibraryView, navigate, type Route } from "@/lib/shell/nav";
 import { useShellFlag } from "@/lib/shell/ui-state";
 
 const BookPage = dynamic(() => import("@/components/pages/book-page").then((m) => m.BookPage));
@@ -38,10 +39,11 @@ function View({ route, data, viewMode, onViewModeChange, textQuery, onTextQueryC
   // Pages about one book: the one asked for, else the one being read.
   const about = (route.book ? byPath.get(route.book) : undefined) ?? current;
   switch (route.view) {
-    case "book": return about ? <BookPage key={about.filePath} item={about} /> : null;
+    case "book": return about ? <BookPage key={about.filePath} item={about} />
+      : <ChooseBook title="Your book" note="Open a book to see its chapters, your place in it and what you marked." onPick={(b) => navigate({ view: "book", book: b.filePath }, { replace: true })} />;
     case "text-search": return <SearchPage query={textQuery} onQueryChange={onTextQueryChange} />;
     case "buddy": return <BuddyPage key={about?.filePath} item={about} threadId={route.threadId} />;
-    case "wiki": return <WikiPage key={about?.filePath} item={about} entryId={route.entryId} />;
+    case "wiki": return <WikiPage key={about?.filePath} item={about} entryId={route.entryId} tab={route.tab} />;
     case "notebook": return <NotebookPage book={route.book} tab={route.tab} />;
     case "style-dictionary": return <StyleDictionaryPage key={about?.filePath} item={about} />;
     case "stats": return <StatsPage />;
