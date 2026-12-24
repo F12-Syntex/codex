@@ -31,7 +31,8 @@ export interface LibraryModel {
   /** The form for title, author, cover, description and tags. */
   editDetails: (item: MockItem) => void;
   move: (id: number, view: NavView) => void;
-  remove: (id: number) => void;
+  /** Asks first, then takes the books out of the library. `done` runs when it happened. */
+  askRemove: (items: MockItem[], done?: () => void) => void;
   applyBulk: (req: BulkEditRequest, message: string) => Promise<void>;
   importFiles: () => void;
   importPaths: (paths: string[]) => void;

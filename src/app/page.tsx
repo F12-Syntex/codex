@@ -3,9 +3,10 @@
 /** The one window: title strip, sidebar, page, side panel and player bar, with the open book over them. */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { DropOverlay, ImportNotice, useImport } from "@/components/content/import-drop";
-import { BookDetailsModal } from "@/components/content/book-details-modal";
+import { DropOverlay, useImport } from "@/components/content/import-drop";
 import { CollectionModals } from "@/components/content/collection-modals";
+import { EditDetailsDialog, type DetailFields } from "@/components/content/edit-details-dialog";
+import { RemoveBooksDialog } from "@/components/content/remove-books-dialog";
 import type { ViewMode } from "@/components/content/content-toolbar";
 import { LibraryToasts, useToasts } from "@/components/library/toasts";
 import { SearchOverlay } from "@/components/search-overlay";
@@ -35,7 +36,6 @@ import type { ImportResult } from "@shared/library/files";
 import type { BulkEditRequest, LibraryEvent } from "@shared/library/types";
 
 const noopSubscribe = () => () => {};
-const NO_COMICS: LibraryData = {};
 const shelfLabel = (view: string) => BOOK_SHELVES.find((s) => s.id === view)?.label ?? "Bookshelf";
 
 export default function Home() {
@@ -67,7 +67,7 @@ export default function Home() {
       },
     });
   }, [patchItems, toast]));
-  const shelves = useShelves({ bookData, comicData: NO_COMICS, overview, progress });
+  const shelves = useShelves({ bookData, overview, progress });
   const ctx = useBrowseContext(progress, overview);
 
   const refresh = useCallback(() => {
@@ -100,6 +100,11 @@ export default function Home() {
     if (open?.book.id === id) closeBook();
     setBookData((prev) => Object.fromEntries(Object.entries(prev).map(([view, list]) => [view, list?.filter((i) => i.id !== id)])) as LibraryData);
   }, [setBookData]);
+  // Kept while the question closes, so its exit still names the books.
+  const [removing, setRemoving] = useState<{ items: MockItem[]; open: boolean; done?: () => void }>({ items: [], open: false });
+  const askRemove = useCallback((list: MockItem[], done?: () => void) => {
+    if (list.length > 0) setRemoving({ items: list, open: true, done });
+  }, []);
   /** Change several books at once, with Undo. */
   const applyBulk = useCallback(async (req: BulkEditRequest, message: string) => {
     if (req.ids.length === 0) return;
@@ -125,12 +130,10 @@ export default function Home() {
 
   // The form keeps its book while it closes, so its exit shows.
   const [editing, setEditing] = useState<{ item: MockItem; open: boolean } | null>(null);
-  const saveDetails = useCallback((id: number, fields: { title?: string; author?: string; cover?: string }, meta?: { description?: string; genres?: string[] }) => {
-    if (fields.title || fields.author || fields.cover) void window.electronAPI?.updateItemMeta(id, fields);
-    const item = items.find((i) => i.id === id);
-    if (meta && item) void window.electronAPI?.setSetting(`bookMeta:${item.filePath}`, JSON.stringify(meta));
-    patchItems([{ id, ...(fields.title ? { title: fields.title } : {}), ...(fields.author ? { author: fields.author } : {}), ...(fields.cover ? { cover: fields.cover } : {}) }]);
-  }, [items, patchItems]);
+  const saveDetails = useCallback((id: number, fields: DetailFields) => {
+    void window.electronAPI?.updateItemMeta(id, fields);
+    patchItems([{ id, ...fields }]);
+  }, [patchItems]);
 
   // ── Reading ──
   const read = useCallback<LibraryModel["read"]>((item, opts) => {
@@ -146,7 +149,7 @@ export default function Home() {
 
   // ── Import: files land on the shelf in view, or join the open collection ──
   const shelf = BOOK_SHELVES.some((s) => s.id === route.view) ? route.view : "bookshelf";
-  const importer = useImport({ section: "books", view: shelf });
+  const importer = useImport({ section: "books", view: shelf }, toast);
   const { choose, add } = importer;
   const list = route.view === "collection" ? shelves.collections.find((c) => c.id === route.collectionId && c.kind === "manual") : undefined;
   const { setMembers } = shelves;
@@ -162,8 +165,8 @@ export default function Home() {
   const openShortcuts = useCallback(() => setShortcutsOpen(true), []);
   const editDetails = useCallback((item: MockItem) => setEditing({ item, open: true }), []);
   const library = useMemo<LibraryModel>(() => ({
-    items, byPath, overview, progress, ctx, current, read, showBook, editDetails, move, remove, applyBulk, importFiles, importPaths, refresh, toast, openPalette, openShortcuts,
-  }), [items, byPath, overview, progress, ctx, current, read, showBook, editDetails, move, remove, applyBulk, importFiles, importPaths, refresh, toast, openPalette, openShortcuts]);
+    items, byPath, overview, progress, ctx, current, read, showBook, editDetails, move, askRemove, applyBulk, importFiles, importPaths, refresh, toast, openPalette, openShortcuts,
+  }), [items, byPath, overview, progress, ctx, current, read, showBook, editDetails, move, askRemove, applyBulk, importFiles, importPaths, refresh, toast, openPalette, openShortcuts]);
 
   const openTextSearch = useCallback((query?: string) => {
     if (query !== undefined) setTextQuery(query);
@@ -235,11 +238,21 @@ export default function Home() {
             <PlayerBar />
           </div>
           <DropOverlay onDrop={importPaths} target={list?.name ?? shelfLabel(shelf)} />
-          <ImportNotice notice={importer.notice} />
           <SearchOverlay open={paletteOpen} onClose={() => setPaletteOpen(false)} books={items} onOpenItem={read} actions={actions} bookActions={bookActions} lastRead={ctx.lastRead} />
           <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
           {editing && (
-            <BookDetailsModal key={editing.item.id} item={editing.item} open={editing.open} onClose={() => setEditing((e) => e && { ...e, open: false })} onSave={saveDetails} onMove={move} />
+            <EditDetailsDialog key={editing.item.id} item={editing.item} open={editing.open} onClose={() => setEditing((e) => e && { ...e, open: false })} onSave={saveDetails} />
+          )}
+          {removing.items.length > 0 && (
+            <RemoveBooksDialog
+              items={removing.items}
+              open={removing.open}
+              onClose={() => setRemoving((r) => ({ ...r, open: false }))}
+              onConfirm={() => {
+                removing.items.forEach((i) => remove(i.id));
+                removing.done?.();
+              }}
+            />
           )}
           <CollectionModals
             shelves={shelves}

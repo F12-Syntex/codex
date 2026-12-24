@@ -1,15 +1,14 @@
 "use client";
 
-/** Sort, filters and "Continue Reading" for the shelf on screen, remembered per shelf. */
+/** Sort and filters for the shelf on screen, remembered per shelf. */
 
 import * as React from "react";
 import type { LibraryData, MockItem } from "@/lib/mock-data";
 import type { LibraryOverview } from "@shared/library/types";
 import {
-  continueReading, DEFAULT_PREFS, filterItems, isFiltered, NO_FILTERS, parseShelfPrefs, SHELF_PREFS_KEY, shelfFacets, shelfKey,
+  DEFAULT_PREFS, filterItems, isFiltered, NO_FILTERS, parseShelfPrefs, SHELF_PREFS_KEY, shelfFacets, shelfKey,
   sortItems, type BrowseContext, type ShelfFilters, type ShelfPrefs, type ShelfPrefsMap, type SortDir, type SortField,
 } from "@shared/library/browse";
-import { defaultView } from "@shared/library/shelves";
 import { bookProgress } from "@/lib/reading-progress";
 import type { ReadingProgressMap } from "./useReadingProgress";
 
@@ -68,11 +67,6 @@ export function useShelfBrowse({ section, view, data, ctx, collection }: {
     [rawItems, prefs, ctx],
   );
   const filtered = isFiltered(prefs.filters);
-  // The section's main shelf continues any book of the section (opening one moves it to Reading).
-  const continueItems = React.useMemo(() => {
-    const pool = view === defaultView(section) && !filtered ? Object.values(data).flatMap((l) => l ?? []) : items;
-    return continueReading(pool.filter((i) => (i.view as string) !== "dropped" || view === "dropped"), ctx);
-  }, [data, items, view, section, filtered, ctx]);
 
-  return { rawItems, items, facets, prefs, filtered, continueItems, onSortChange, onFiltersChange, clearFilters };
+  return { rawItems, items, facets, prefs, filtered, onSortChange, onFiltersChange, clearFilters };
 }

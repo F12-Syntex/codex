@@ -5,18 +5,18 @@
 import * as React from "react";
 import { X } from "@/components/icons";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { ItemMenu } from "@/components/content/item-menu";
+import { HighlightRow } from "@/components/content/book/book-highlights";
 import { Cover } from "@/components/shell/cover";
 import { useLibrary } from "@/components/shell/library-context";
 import { PanelHeading, PanelRow, PanelTabs, SidePanel } from "@/components/shell/page";
 import { useShelvesContext } from "@/lib/library/useShelves";
+import { useBookNotes } from "@/lib/library/useBookNotes";
+import { useTimeLeft } from "@/lib/library/useTimeLeft";
 import { useBookOutline } from "@/lib/library/useBookOutline";
 import { removeFromQueue, useQueue } from "@/lib/shell/queue";
-import { useReaderSession } from "@/lib/shell/reader-session";
-import { hasRpc } from "@/lib/ai/rpc";
-import { book } from "@/lib/book/bridge";
 import { navigate } from "@/lib/shell/nav";
 import type { MockItem } from "@/lib/mock-data";
-import type { NoteItem } from "@shared/notes/types";
 import { buildHome } from "@shared/library/home";
 
 const CHAPTERS = 5;
@@ -46,80 +46,68 @@ function NextChapters({ item }: { item: MockItem }) {
 }
 
 function BooksAfter({ current }: { current: MockItem | null }) {
-  const { byPath, overview, showBook } = useLibrary();
+  const { byPath, overview, progress, showBook } = useLibrary();
   const shelves = useShelvesContext();
   const queue = useQueue();
 
   const suggested = React.useMemo(() => {
     const facts = shelves?.facts ?? [];
     const home = buildHome(facts, (fp) => overview[fp]?.series);
-    const series = home.nextInSeries.map((n) => ({ filePath: n.filePath, note: `Next in ${overview[n.filePath]?.series?.name ?? "its series"}` }));
-    const later = facts.filter((f) => f.shelf === "read-later").map((f) => ({ filePath: f.filePath, note: f.author }));
-    const reading = home.continueReading.map((fp) => ({ filePath: fp, note: byPath.get(fp)?.author ?? "" }));
-    return [...series, ...later, ...reading];
-  }, [shelves?.facts, overview, byPath]);
+    return [
+      ...home.nextInSeries.map((n) => ({ filePath: n.filePath, note: `Next in ${n.series}` })),
+      ...facts.filter((f) => f.shelf === "read-later").map((f) => ({ filePath: f.filePath, note: "" })),
+      ...home.continueReading.map((filePath) => ({ filePath, note: "" })),
+    ];
+  }, [shelves?.facts, overview]);
 
-  const seen = new Set([current?.filePath]);
-  const rows: { item: MockItem; note: string; queued: boolean }[] = [];
-  for (const r of [...queue.map((filePath) => ({ filePath, note: "", queued: true })), ...suggested.map((s) => ({ ...s, queued: false }))]) {
-    const item = byPath.get(r.filePath);
-    if (!item || seen.has(r.filePath) || rows.length >= BOOKS) continue;
-    seen.add(r.filePath);
-    rows.push({ item, note: r.note || item.author, queued: r.queued });
-  }
-  if (rows.length === 0) return null;
+  const rows = React.useMemo(() => {
+    const seen = new Set([current?.filePath]);
+    const out: { item: MockItem; note: string; queued: boolean }[] = [];
+    for (const r of [...queue.map((filePath) => ({ filePath, note: "", queued: true })), ...suggested.map((s) => ({ ...s, queued: false }))]) {
+      const item = byPath.get(r.filePath);
+      if (!item || seen.has(r.filePath) || out.length >= BOOKS) continue;
+      seen.add(r.filePath);
+      out.push({ item, note: r.note, queued: r.queued });
+    }
+    return out;
+  }, [current?.filePath, queue, suggested, byPath]);
+  const left = useTimeLeft(rows.filter((r) => !r.note).map((r) => r.item.filePath), progress);
+
+  if (rows.length === 0) return <p className="px-2 pt-4 text-base text-pretty text-label-secondary">Right-click a book and choose Add to up next to line it up here.</p>;
   return (
-    <section aria-label="Books after this">
+    <section aria-label="Books after this" className={current ? "pt-3" : undefined}>
       <PanelHeading>{current ? "Books after this" : "What to read"}</PanelHeading>
       {rows.map(({ item, note, queued }) => (
-        <div key={item.id} className="group/q relative">
-          <PanelRow lead={<Cover src={item.cover} title={item.title} className="w-8 rounded-xs" />} title={item.title} note={note} onClick={() => showBook(item)} />
-          {queued && (
-            <button
-              type="button"
-              aria-label={`Take ${item.title} out of up next`}
-              title="Take out of up next"
-              onClick={() => removeFromQueue(item.filePath)}
-              className="focus-ring absolute top-1/2 right-1 grid size-8 -translate-y-1/2 place-items-center rounded-md bg-fill-secondary text-label-secondary opacity-0 transition-opacity duration-150 group-hover/q:opacity-100 hover:text-label focus-visible:opacity-100"
-            >
-              <X className="size-4" />
-            </button>
-          )}
-        </div>
+        <ItemMenu key={item.id} item={item}>
+          <div className="group/q relative">
+            <PanelRow lead={<Cover src={item.cover} title={item.title} className="w-8 rounded-xs" />} title={item.title} note={note || left.get(item.filePath) || item.author} onClick={() => showBook(item)} />
+            {queued && (
+              <button
+                type="button"
+                aria-label={`Take ${item.title} out of up next`}
+                title="Take out of up next"
+                onClick={() => removeFromQueue(item.filePath)}
+                className="focus-ring absolute top-1/2 right-1 grid size-8 -translate-y-1/2 place-items-center rounded-md bg-fill-secondary text-label-secondary opacity-0 transition-opacity duration-150 group-hover/q:opacity-100 hover:text-label focus-visible:opacity-100"
+              >
+                <X className="size-4" />
+              </button>
+            )}
+          </div>
+        </ItemMenu>
       ))}
     </section>
   );
 }
 
 function BookHighlights({ item }: { item: MockItem }) {
-  const { read } = useLibrary();
-  // Read again after a visit to the reader.
-  const reading = useReaderSession()?.shown;
-  const [notes, setNotes] = React.useState<NoteItem[] | null>(null);
-  React.useEffect(() => {
-    if (!hasRpc()) return;
-    let alive = true;
-    void book.notes(item.filePath).then((n) => alive && setNotes(n), () => alive && setNotes([]));
-    return () => { alive = false; };
-  }, [item.filePath, reading]);
-  const list = notes?.filter((n) => n.text) ?? [];
-  if (notes && list.length === 0) {
-    return <p className="px-2 pt-4 text-base text-label-secondary">Nothing highlighted in {item.title} yet. Select a sentence while you read to keep it here.</p>;
+  const list = useBookNotes(item.filePath);
+  if (!list) return null;
+  if (list.length === 0) {
+    return <p className="px-2 pt-4 text-base text-pretty text-label-secondary">Nothing highlighted in {item.title} yet. Select a sentence while you read to keep it here.</p>;
   }
   return (
     <div className="pt-2">
-      {list.map((n) => (
-        <button
-          key={n.key}
-          type="button"
-          onClick={() => n.ref && read(item, { reveal: n.ref })}
-          className="focus-ring block w-full rounded-md px-2 py-3 text-left transition-colors duration-150 hover:bg-fill-secondary"
-        >
-          <span className="line-clamp-5 font-book text-lg text-pretty text-label">{n.text}</span>
-          {n.note && <span className="mt-1 block text-sm text-label">{n.note}</span>}
-          <span className="mt-1.5 block truncate text-xs text-label-secondary">{n.chapterTitle}</span>
-        </button>
-      ))}
+      {list.map((n) => <HighlightRow key={n.key} item={item} note={n} />)}
       <button type="button" onClick={() => navigate({ view: "notebook", book: item.filePath })} className="focus-ring m-2 rounded-sm text-base font-semibold text-brand hover:underline">
         Open the notebook
       </button>

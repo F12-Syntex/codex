@@ -1,16 +1,15 @@
 "use client";
 
-/** Settings › Library "Watched folders" and Settings › Storage "Backup". */
+/** Folders Codex watches for new books, and the backup. Shown in Organise and in Settings. */
 
 import { useEffect, useState } from "react";
-import { AlertTriangle, Archive, Check, FolderOpen, Loader2, Plus, RefreshCw, X } from "@/components/icons";
+import { AlertTriangle, Check, FolderOpen, Loader2, Plus, X } from "@/components/icons";
 import type { BackupPreview, RestoreMode, WatchState } from "@shared/library/files";
 import { Button } from "@/components/ui/button";
 import { GlassModal } from "@/components/ui/glass-modal";
 import { ListGroup, ListRow } from "@/components/ui/list-group";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Switch } from "@/components/ui/switch";
-import { DuplicatesModal } from "@/components/content/duplicates-modal";
 import { hasRpc } from "@/lib/ai/rpc";
 import { describeImport, errorText, formatBytes, libraryFiles, onLibraryEvent, plural } from "@/lib/library/files";
 import { cn } from "@/lib/utils";
@@ -22,7 +21,7 @@ function StatusLine({ status, fallback }: { status: Status; fallback: string }) 
   const Icon = status.ok ? Check : X;
   return (
     <span role="status" className={cn("inline-flex items-center gap-1.5", status.ok ? "text-success" : "text-danger")}>
-      <Icon className="size-3.5 shrink-0" strokeWidth={2} />
+      <Icon className="size-3.5 shrink-0" />
       {status.text}
     </span>
   );
@@ -32,7 +31,6 @@ export function WatchedFoldersGroup() {
   const [state, setState] = useState<WatchState>({ enabled: false, folders: [] });
   const [busy, setBusy] = useState<"add" | "scan" | null>(null);
   const [status, setStatus] = useState<Status>(null);
-  const [duplicates, setDuplicates] = useState(false);
 
   useEffect(() => {
     if (hasRpc()) libraryFiles.watch.get().then(setState).catch(() => {});
@@ -59,13 +57,13 @@ export function WatchedFoldersGroup() {
   return (
     <>
       <ListGroup
-        title="Watched Folders"
-        footer="Comics are filed under Comics and everything else under Books. Books you removed stay removed."
+        title="Folders to watch"
+        footer="Books you removed stay removed, even if their file is still in the folder."
       >
         {state.folders.map((f) => (
           <ListRow
             key={f.path}
-            icon={<FolderOpen strokeWidth={1.75} />}
+            icon={<FolderOpen />}
             label={f.path.split(/[\\/]/).filter(Boolean).pop() ?? f.path}
             description={
               <>
@@ -80,49 +78,41 @@ export function WatchedFoldersGroup() {
               onClick={() => run(null, async () => setState(await libraryFiles.watch.remove(f.path)))}
               aria-label={`Stop watching ${f.path}`}
               title="Stop watching"
-              className="text-label-tertiary hover:text-danger"
             >
-              <X className="size-3.5" />
+              <X />
             </Button>
           </ListRow>
         ))}
         <ListRow
           onClick={busy ? undefined : add}
           label={
-            <span className="inline-flex items-center gap-2 font-medium text-brand">
-              {busy === "add" ? <Loader2 className="size-4 animate-spin" strokeWidth={2} /> : <Plus className="size-4" strokeWidth={2.25} />}
-              {busy === "add" ? "Adding books…" : "Add folder…"}
+            <span className="inline-flex items-center gap-2 font-semibold text-brand">
+              {busy === "add" ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
+              {busy === "add" ? "Adding books" : "Add a folder…"}
             </span>
           }
         />
         {state.folders.length > 0 && (
           <>
-            <ListRow label="Import new files automatically" description="As soon as a book or comic appears in a watched folder">
+            <ListRow label="Add new books by themselves" description="As soon as a file appears in one of these folders">
               <Switch
                 checked={state.enabled}
-                aria-label="Import new files automatically"
+                aria-label="Add new books by themselves"
                 onCheckedChange={(on) => run(null, async () => setState(await libraryFiles.watch.enable(on)))}
               />
             </ListRow>
-            <ListRow label="Look for new files" description={<StatusLine status={status} fallback="Check every watched folder now" />}>
-              <Button size="sm" variant="secondary" onClick={scan} disabled={busy !== null} className="w-24">
-                <RefreshCw className={cn("size-3.5", busy === "scan" && "animate-spin")} />
-                {busy === "scan" ? "Scanning" : "Scan Now"}
+            <ListRow label="Look for new books" description={<StatusLine status={status} fallback="Go through every folder now" />}>
+              <Button size="sm" variant="secondary" onClick={scan} disabled={busy !== null} >
+                {busy === "scan" && <Loader2 className="animate-spin" />}
+                {busy === "scan" ? "Looking" : "Look now"}
               </Button>
             </ListRow>
           </>
         )}
       </ListGroup>
       {state.folders.length === 0 && status && (
-        <p className="-mt-5 px-3 text-xs"><StatusLine status={status} fallback="" /></p>
+        <p className="mt-2 text-xs"><StatusLine status={status} fallback="" /></p>
       )}
-
-      <ListGroup title="Tidy Up">
-        <ListRow label="Duplicates" description="Find copies of the same book and keep one, with your notes">
-          <Button size="sm" variant="secondary" onClick={() => setDuplicates(true)} className="w-24">Find…</Button>
-        </ListRow>
-      </ListGroup>
-      <DuplicatesModal open={duplicates} onClose={() => setDuplicates(false)} />
     </>
   );
 }
@@ -131,6 +121,17 @@ const MODE_COPY: Record<RestoreMode, string> = {
   merge: "Adds what is missing. Everything already in your library stays exactly as it is.",
   replace: "Your library becomes the one in this backup. Codex restarts, and keeps your current library as a safety copy.",
 };
+
+const LAST_KEY = "lastBackup";
+interface LastBackup { at: number; items: number; size: number }
+
+function agoLabel(at: number): string {
+  const midnight = (t: number) => new Date(t).setHours(0, 0, 0, 0);
+  const days = Math.round((midnight(Date.now()) - midnight(at)) / 86_400_000);
+  if (days <= 0) return "today";
+  if (days === 1) return "yesterday";
+  return days < 30 ? `${days} days ago` : `on ${new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}`;
+}
 
 export function BackupGroup() {
   const [includeBooks, setIncludeBooks] = useState(true);
@@ -141,7 +142,15 @@ export function BackupGroup() {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<RestoreMode>("merge");
   const [error, setError] = useState<string | null>(null);
+  const [last, setLast] = useState<LastBackup | null>(null);
 
+  useEffect(() => {
+    void window.electronAPI?.getSetting(LAST_KEY).then((raw) => {
+      try {
+        if (raw) setLast(JSON.parse(raw) as LastBackup);
+      } catch { /* unreadable: as if there was none */ }
+    });
+  }, []);
   useEffect(() => onLibraryEvent((e) => {
     if (e.type === "backup") setPercent(Math.round((e.done / Math.max(1, e.total)) * 100));
   }), []);
@@ -165,7 +174,10 @@ export function BackupGroup() {
     const r = await libraryFiles.backup.create(includeBooks);
     if (!r) return;
     const missing = r.skippedFiles ? `. ${plural(r.skippedFiles, "book file")} couldn’t be found, but the notes are included` : "";
-    setStatus({ ok: true, text: `Backed up ${plural(r.items, "item")}, ${formatBytes(r.size)}${missing}` });
+    const made: LastBackup = { at: Date.now(), items: r.items, size: r.size };
+    setLast(made);
+    void window.electronAPI?.setSetting(LAST_KEY, JSON.stringify(made));
+    setStatus({ ok: true, text: `Backed up ${plural(r.items, "book")}, ${formatBytes(r.size)}${missing}` });
   });
   const pick = () => run("pick", failStatus, async () => {
     setStatus(null);
@@ -184,7 +196,7 @@ export function BackupGroup() {
     const missing = r.missingFiles ? `. ${plural(r.missingFiles, "book file")} still missing on this computer` : "";
     setStatus({
       ok: true,
-      text: r.items || r.rows ? `Added ${plural(r.items, "item")}${r.rows ? `, with ${plural(r.rows, "note or detail", "notes and details")}` : ""}${missing}` : `Everything in this backup is already here${missing}`,
+      text: r.items || r.rows ? `Added ${plural(r.items, "book")}${r.rows ? `, with ${plural(r.rows, "note or detail", "notes and details")}` : ""}${missing}` : `Everything in this backup is already here${missing}`,
     });
   });
 
@@ -192,23 +204,25 @@ export function BackupGroup() {
 
   return (
     <>
-      <ListGroup title="Backup" footer="Your books, notes, highlights, reading places, wikis and settings in one file. API keys are left out.">
+      <h3 className="text-title text-label">{last ? `Last backup ${agoLabel(last.at)}` : "You have no backup yet"}</h3>
+      <p className="mt-1 max-w-xl text-base text-pretty text-label-secondary">
+        One file with your books, notes, highlights, reading places, wikis and settings. API keys are left out.
+        {last ? ` The last one holds ${plural(last.items, "book")}, ${formatBytes(last.size)}.` : ""}
+      </p>
+      <div className="mt-5 flex flex-wrap gap-2">
+        <Button onClick={create} disabled={busy !== null} className="tabular-nums">
+          {busy === "create" && <Loader2 className="animate-spin" />}
+          {busy === "create" ? (percent === null ? "Saving" : `Saving, ${percent}%`) : "Back up now"}
+        </Button>
+        <Button variant="secondary" onClick={pick} disabled={busy !== null}>{busy === "pick" ? "Opening" : "Restore an older copy"}</Button>
+      </div>
+      {status && <p className="mt-3 text-sm"><StatusLine status={status} fallback="" /></p>}
+      <ListGroup className="mt-6 border-t border-separator">
         <ListRow label="Include the book files" description="Makes the file bigger, and complete on a new computer">
           <Switch checked={includeBooks} onCheckedChange={setIncludeBooks} aria-label="Include the book files" />
         </ListRow>
-        <ListRow label="Back up your library" description={<StatusLine status={status} fallback="Save everything to one file" />}>
-          <Button size="sm" variant="secondary" onClick={create} disabled={busy !== null} className="w-24 tabular-nums">
-            {busy === "create" && <Loader2 className="animate-spin" strokeWidth={1.75} />}
-            {busy === "create" ? (percent === null ? "Saving" : `${percent}%`) : "Back Up…"}
-          </Button>
-        </ListRow>
-        <ListRow label="Restore from a backup" description="You’ll see what is inside before anything changes">
-          <Button size="sm" variant="secondary" onClick={pick} disabled={busy !== null} className="w-24">
-            {busy === "pick" ? "Opening" : "Restore…"}
-          </Button>
-        </ListRow>
-        <ListRow label="Safety copies" description="Kept before each restore and each duplicate you remove">
-          <Button size="sm" variant="secondary" onClick={() => void libraryFiles.backup.showCopies().catch((e) => failStatus(errorText(e)))} className="w-24">Show</Button>
+        <ListRow label="Safety copies" description="Made before each restore and each copy you remove">
+          <Button size="sm" variant="secondary" onClick={() => void libraryFiles.backup.showCopies().catch((e) => failStatus(errorText(e)))}>Show folder</Button>
         </ListRow>
       </ListGroup>
 
@@ -220,16 +234,11 @@ export function BackupGroup() {
         width={460}
         title="Restore this backup?"
         subtitle={preview?.name}
-        icon={
-          <span className="inline-flex size-10 items-center justify-center rounded-lg bg-brand/15 text-brand">
-            <Archive className="size-5" strokeWidth={1.75} />
-          </span>
-        }
       >
         <GlassModal.Body className="flex flex-col gap-4">
           {preview && (
-            <p className="text-sm leading-relaxed text-label-secondary">
-              Made on {made}. It has {plural(preview.items, "item")}, {preview.newItems === 0 ? "all of them already in your library" : `${preview.newItems.toLocaleString()} of them new here`}
+            <p className="text-base text-label-secondary">
+              Made on {made}. It has {plural(preview.items, "book")}, {preview.newItems === 0 ? "all of them already in your library" : `${preview.newItems.toLocaleString()} of them new here`}
               {preview.bookFiles > 0 ? `, and ${plural(preview.bookFiles, "book file")}.` : ". Book files aren’t included."}
             </p>
           )}
@@ -241,7 +250,7 @@ export function BackupGroup() {
             options={[{ value: "merge", label: "Add what’s missing" }, { value: "replace", label: "Replace my library" }]}
           />
           <p className="flex items-start gap-2 text-sm text-label-secondary">
-            {mode === "replace" && <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" strokeWidth={1.75} />}
+            {mode === "replace" && <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />}
             {MODE_COPY[mode]}
           </p>
           {error && <p role="alert" className="text-xs text-danger">{error}</p>}
@@ -249,8 +258,8 @@ export function BackupGroup() {
         <GlassModal.Footer>
           <Button variant="secondary" size="sm" onClick={() => setOpen(false)} disabled={busy === "restore"}>Cancel</Button>
           <Button size="sm" variant={mode === "replace" ? "destructive" : "default"} onClick={restore} disabled={busy === "restore"}>
-            {busy === "restore" && <Loader2 className="animate-spin" strokeWidth={1.75} />}
-            {mode === "replace" ? "Replace and Restart" : "Add to My Library"}
+            {busy === "restore" && <Loader2 className="animate-spin" />}
+            {mode === "replace" ? "Replace and restart" : "Add to my library"}
           </Button>
         </GlassModal.Footer>
       </GlassModal>

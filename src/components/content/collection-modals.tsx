@@ -1,9 +1,9 @@
 "use client";
 
-/** The collection editor (hand-picked or smart) and the delete confirmation. */
+/** The collection editor (picked by hand, or filled by rules) and the delete confirmation. */
 
 import * as React from "react";
-import { Loader2, Plus, Trash2, X } from "@/components/icons";
+import { Loader2, Plus, X } from "@/components/icons";
 import {
   matchesCollection, MAX_RULES, normalizeRules, RULE_FIELD_ORDER, RULE_FIELDS, ruleNeedsValue, ruleOpLabel,
   type Collection, type CollectionRule, type RuleField, type RuleMatch, type RuleOp,
@@ -16,11 +16,12 @@ import { MenuSelect } from "@/components/ui/menu-select";
 import { NumberStepper } from "@/components/ui/number-stepper";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { StarRating } from "@/components/ui/star-rating";
+import { fieldChoices, fieldLabel } from "@/lib/library/describe-rules";
 import type { CollectionEditorTarget, Shelves } from "@/lib/library/useShelves";
 
 type DraftRule = CollectionRule & { key: number };
 
-const FIELD_OPTIONS = RULE_FIELD_ORDER.map((f) => ({ value: f, label: RULE_FIELDS[f].label }));
+const FIELD_OPTIONS = RULE_FIELD_ORDER.map((f) => ({ value: f, label: fieldLabel(f) }));
 
 /** Starting value when a field (or an operator that needs one) is chosen. */
 function defaultValue(field: RuleField): CollectionRule["value"] {
@@ -53,7 +54,7 @@ function RuleRow({
   const listId = React.useId();
   const setValue = (value: CollectionRule["value"]) => onChange({ ...rule, value });
   return (
-    <li className="flex min-h-12 items-center gap-2 px-2 py-2">
+    <li className="flex min-h-12 items-center gap-2 py-2">
       <MenuSelect label="Field" value={rule.field} options={FIELD_OPTIONS} onValueChange={(f) => onChange(ruleFor(f))} className="w-34" />
       <MenuSelect
         label="Condition"
@@ -65,15 +66,15 @@ function RuleRow({
       <div className="flex min-w-0 flex-1 items-center gap-2">
         {!ruleNeedsValue(rule.op) ? null : spec.input === "genre" ? (
           <MenuSelect
-            label="Genre"
+            label="Kind"
             value={rule.value as string | undefined}
             options={genres.map((g) => ({ value: g, label: g }))}
             onValueChange={setValue}
-            placeholder="Choose a genre"
+            placeholder="Choose a kind"
             className="w-full"
           />
         ) : spec.input === "choice" ? (
-          <MenuSelect label={spec.label} value={rule.value as string} options={spec.choices!} onValueChange={setValue} className="w-full" />
+          <MenuSelect label={spec.label} value={rule.value as string} options={fieldChoices(rule.field)} onValueChange={setValue} className="w-full" />
         ) : spec.input === "stars" ? (
           <StarRating value={Number(rule.value)} clearable={false} onValueChange={(v) => setValue(v ?? 0.5)} />
         ) : spec.input === "percent" ? (
@@ -107,7 +108,7 @@ function RuleRow({
         )}
       </div>
       <Button type="button" variant="ghost" size="icon-xs" aria-label="Remove rule" onClick={onRemove} disabled={!onRemove}>
-        <X strokeWidth={2} />
+        <X />
       </Button>
     </li>
   );
@@ -221,7 +222,7 @@ function CollectionForm({
                 onValueChange={setMatch}
               />
             </div>
-            <ul className="rounded-lg bg-fill-quaternary hairline [&>li+li]:border-t [&>li+li]:border-separator">
+            <ul className="[&>li+li]:border-t [&>li+li]:border-separator">
               {rules.map((r) => (
                 <RuleRow
                   key={r.key}
@@ -241,8 +242,8 @@ function CollectionForm({
                 disabled={rules.length >= MAX_RULES}
                 onClick={() => setRules((list) => [...list, { ...ruleFor("rating"), key: nextKey.current++ }])}
               >
-                <Plus strokeWidth={2} />
-                Add Rule
+                <Plus />
+                Add a rule
               </Button>
               <span role="status" className="pr-2 text-xs text-label-secondary tabular-nums">
                 {usable.length === 0 ? "Finish a rule to see matches" : `${count} ${count === 1 ? "book matches" : "books match"} now`}
@@ -250,14 +251,14 @@ function CollectionForm({
             </div>
           </div>
         )}
-        {error && <p role="alert" className="text-xs text-danger">{error}</p>}
+        {error && <p role="alert" className="text-sm text-danger">{error}</p>}
       </GlassModal.Body>
       <GlassModal.Footer>
         <Button type="button" variant="secondary" size="sm" onClick={shelves.closeEditor}>
           Cancel
         </Button>
         <Button type="submit" size="sm" disabled={!ready || busy}>
-          {busy && <Loader2 className="animate-spin" strokeWidth={1.75} />}
+          {busy && <Loader2 className="animate-spin" />}
           {existing ? "Save" : "Create"}
         </Button>
       </GlassModal.Footer>
@@ -288,8 +289,7 @@ export function CollectionModals({
         open={editor !== null}
         onClose={shelves.closeEditor}
         width={600}
-        title={shown?.editor.collection ? (smart ? "Edit smart collection" : "Rename collection") : "New collection"}
-        className="grain"
+        title={shown?.editor.collection ? (smart ? "Edit rules" : "Rename collection") : "New collection"}
       >
         {shown && <CollectionForm key={shown.turn} target={shown.editor} shelves={shelves} onSaved={onSaved} />}
       </GlassModal>
@@ -297,12 +297,12 @@ export function CollectionModals({
       <GlassModal
         open={deleting !== null}
         onClose={() => shelves.askDelete(null)}
-        title={`Delete “${lastDeleting?.name ?? ""}”?`}
-        subtitle="Only the collection goes. Its books stay in your library."
-        width={400}
+        title={`Delete ${lastDeleting?.name ?? "the collection"}?`}
+        width={440}
         hideClose
       >
-        <GlassModal.Footer className="border-t-0 pt-2 pb-5">
+        <GlassModal.Body><p className="text-base text-label-secondary">Only the collection goes. Its books stay in your library.</p></GlassModal.Body>
+        <GlassModal.Footer>
           <Button variant="secondary" size="sm" onClick={() => shelves.askDelete(null)}>
             Cancel
           </Button>
@@ -317,7 +317,6 @@ export function CollectionModals({
               void shelves.removeCollection(id).then(() => onDeleted?.(id)).catch((e) => console.error("[collections] could not delete", e));
             }}
           >
-            <Trash2 strokeWidth={1.75} />
             Delete
           </Button>
         </GlassModal.Footer>

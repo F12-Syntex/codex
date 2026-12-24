@@ -76,12 +76,12 @@ export function StarRating({ value = 0, onValueChange, clearable = true, label =
           // Padding instead of gaps: no dead zone between stars.
           <span key={i} className="p-0.5">
             <span className={cn("relative block", star)}>
-              <Star aria-hidden className={cn(star, "text-label-tertiary")} strokeWidth={1.5} />
+              <Star aria-hidden className={cn(star, "text-fill")} strokeWidth={1.5} />
               <Star
                 aria-hidden
                 className={cn(
                   star,
-                  "absolute inset-0 fill-warning text-warning transition-[clip-path,opacity] duration-150 ease-apple motion-reduce:transition-none",
+                  "absolute inset-0 fill-star text-star transition-[clip-path,opacity] duration-150 ease-apple motion-reduce:transition-none",
                   hover !== null && hover !== value && "opacity-70",
                 )}
                 style={{ clipPath: `inset(0 ${(1 - fill) * 100}% 0 0)` }}

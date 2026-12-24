@@ -12,6 +12,8 @@ interface ModelComboboxProps {
   onChange: (model: string) => void;
   placeholder?: string;
   className?: string;
+  /** What the model is for, read out before its name. */
+  label?: string;
   /** The catalog, when the parent already has it (saves each combobox its own fetch). */
   models?: ModelInfo[];
 }
@@ -43,6 +45,7 @@ export function ModelCombobox({
   onChange,
   placeholder = "Select model...",
   className,
+  label,
   models: modelsProp,
 }: ModelComboboxProps) {
   const [open, setOpen] = useState(false);
@@ -91,17 +94,18 @@ export function ModelCombobox({
       <button
         type="button"
         title={value || placeholder}
+        aria-label={label && `${label}: ${displayValue}`}
         className={cn(
-          "pressable focus-ring flex h-8 w-56 items-center justify-between gap-2 rounded-full bg-fill-tertiary pr-2.5 pl-3.5 text-left text-xs shadow-[inset_0_1px_0_0_var(--glass-highlight),inset_0_0_0_0.5px_var(--glass-edge)] hover:bg-fill-secondary",
+          "focus-ring flex h-8 w-48 items-center justify-between gap-2 rounded-md bg-fill-tertiary pr-2.5 pl-3 text-left text-sm transition-colors duration-150 hover:bg-fill-secondary",
           open && "bg-fill-secondary",
-          value ? "text-label" : "text-label-tertiary",
+          value ? "text-label" : "text-label-secondary",
           className,
         )}
       >
         <span className="min-w-0 truncate">{displayValue}</span>
         <ChevronDown
           className={cn(
-            "size-3.5 shrink-0 text-label-tertiary transition-transform duration-300 ease-spring",
+            "size-3.5 shrink-0 text-label-secondary transition-transform duration-150",
             open && "rotate-180",
           )}
         />
@@ -119,32 +123,32 @@ export function ModelCombobox({
             e.preventDefault();
             inputRef.current?.focus();
           }}
-          className="glass-menu z-50 flex w-80 origin-(--radix-popover-content-transform-origin) animate-pop-in flex-col overflow-hidden rounded-xl p-1 outline-none"
+          className="z-[110] flex w-80 animate-fade-in flex-col overflow-hidden rounded-lg border border-separator bg-popover p-2 outline-none"
           style={{ maxHeight: "min(320px, var(--radix-popover-content-available-height))" }}
         >
           {/* Search input */}
-          <div className="mb-1 flex h-7 shrink-0 items-center gap-2 rounded-full bg-fill-tertiary px-3 shadow-[inset_0_1px_2px_0_var(--bg-inset),inset_0_0_0_0.5px_var(--separator)] focus-within:shadow-[inset_0_0_0_1px_var(--accent-brand),0_0_0_3px_color-mix(in_srgb,var(--accent-brand)_22%,transparent)]">
-            <Search className="size-3.5 shrink-0 text-label-tertiary" />
+          <div className="mb-1.5 flex h-9 shrink-0 items-center gap-2 rounded-md bg-fill-tertiary px-3 focus-within:shadow-[inset_0_0_0_2px_var(--accent-brand)]">
+            <Search className="size-3.5 shrink-0 text-label-secondary" />
             <input
               ref={inputRef}
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search models..."
-              className="w-full bg-transparent text-xs text-label placeholder:text-label-tertiary outline-none"
+              placeholder="Find a model"
+              className="w-full bg-transparent text-sm text-label placeholder:text-label-secondary outline-none"
             />
           </div>
 
           {/* Model list */}
           <div className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto">
             {loading && (
-              <div className="px-3 py-4 text-center text-xs text-label-tertiary">
-                Loading models...
+              <div className="px-3 py-4 text-center text-xs text-label-secondary">
+                Loading models
               </div>
             )}
 
             {!loading && visible.length === 0 && (
-              <div className="px-3 py-4 text-center text-xs text-label-tertiary">
+              <div className="px-3 py-4 text-center text-xs text-label-secondary">
                 {search ? "No models match" : "No models available"}
               </div>
             )}
@@ -158,7 +162,7 @@ export function ModelCombobox({
                     type="button"
                     onClick={() => handleSelect(model.id)}
                     className={cn(
-                      "flex w-full shrink-0 flex-col gap-0.5 rounded-lg px-2.5 py-1.5 text-left outline-none transition-colors duration-100 focus-visible:bg-fill-tertiary",
+                      "flex w-full shrink-0 flex-col gap-0.5 rounded-md px-2.5 py-1.5 text-left outline-none transition-colors duration-100 focus-visible:bg-fill-tertiary",
                       isSelected
                         ? "bg-brand/15"
                         : "hover:bg-fill-tertiary",
@@ -166,13 +170,13 @@ export function ModelCombobox({
                   >
                     <span
                       className={cn(
-                        "truncate text-xs",
+                        "truncate text-sm",
                         isSelected ? "font-medium text-brand" : "text-label",
                       )}
                     >
                       {shortName(model.name)}
                     </span>
-                    <span className="truncate text-2xs text-label-tertiary">
+                    <span className="truncate text-2xs text-label-secondary">
                       {model.id}
                     </span>
                   </button>
@@ -180,8 +184,8 @@ export function ModelCombobox({
               })}
 
             {!loading && filtered.length > 80 && (
-              <div className="px-3 py-2 text-center text-2xs text-label-quaternary">
-                {filtered.length - 80} more — refine your search
+              <div className="px-3 py-2 text-center text-2xs text-label-secondary">
+                {filtered.length - 80} more. Type to narrow it down
               </div>
             )}
           </div>

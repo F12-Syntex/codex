@@ -63,16 +63,16 @@ function matcherFor(db: SqlDb, query: string, phrases: Phrase[], op: "AND" | "OR
 }
 
 function setScope(db: SqlDb, scopes: readonly BookScope[]): void {
-  db.exec("CREATE TEMP TABLE IF NOT EXISTS search_scope (lo INTEGER PRIMARY KEY, hi INTEGER NOT NULL)");
+  db.exec("CREATE TEMP TABLE IF NOT EXISTS search_scope (book INTEGER PRIMARY KEY, lo INTEGER NOT NULL, hi INTEGER NOT NULL)");
   db.transaction(() => {
     db.run("DELETE FROM temp.search_scope");
-    for (const s of scopes) if (s.hi >= s.lo) db.run("INSERT INTO temp.search_scope (lo, hi) VALUES (?, ?)", [s.lo, s.hi]);
+    for (const s of scopes) if (s.hi >= s.lo) db.run("INSERT INTO temp.search_scope (book, lo, hi) VALUES (?, ?, ?)", [s.bookId, s.lo, s.hi]);
   });
 }
 
 // CROSS JOIN pins the order: walk the matches, look each book's limit up by key.
 const scoped = (m: Matcher) =>
-  `${m.from} CROSS JOIN temp.search_scope s ON s.lo = ${m.id} / ${ID_SPAN} * ${ID_SPAN} AND ${m.id} <= s.hi WHERE ${m.where}`;
+  `${m.from} CROSS JOIN temp.search_scope s ON s.book = ${m.id} / ${ID_SPAN} AND ${m.id} BETWEEN s.lo AND s.hi WHERE ${m.where}`;
 
 function readHits(db: SqlDb, ids: readonly number[], re: RegExp, scopeOf: Map<number, BookScope>): Map<number, RawHit> {
   const out = new Map<number, RawHit>();

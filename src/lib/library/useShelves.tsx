@@ -13,14 +13,13 @@ import {
 } from "@shared/library/collections";
 import type { HomeBook } from "@shared/library/home";
 import type { LibraryOverview, LibraryProgress } from "@shared/library/types";
-import type { NavView, Section } from "@/lib/shell/nav";
+import type { NavView } from "@/lib/shell/nav";
 import type { LibraryData, MockItem } from "@/lib/mock-data";
 import { hasRpc, rpc } from "@/lib/ai/rpc";
 import { bookProgress } from "@/lib/reading-progress";
 
 export interface ShelfBook {
   item: MockItem;
-  section: Section;
   view: NavView;
   facts: HomeBook;
 }
@@ -29,7 +28,7 @@ export interface ShelfBook {
 export type CollectionEditorTarget = { collection?: Collection; kind?: Collection["kind"]; addPaths?: string[] };
 
 export interface Shelves {
-  /** Every book of both sections, by file path. */
+  /** Every book, by file path. */
   books: ReadonlyMap<string, ShelfBook>;
   facts: readonly HomeBook[];
   collections: readonly Collection[];
@@ -53,11 +52,10 @@ export const useShelvesContext = () => React.useContext(ShelvesContext);
 
 export function useShelves(input: {
   bookData: LibraryData;
-  comicData: LibraryData;
   overview: LibraryOverview;
   progress: Record<string, LibraryProgress>;
 }): Shelves {
-  const { bookData, comicData, overview, progress } = input;
+  const { bookData, overview, progress } = input;
   // `now` moves with every read, so "in the last 30 days" is fresh whenever the data is.
   const [state, setState] = React.useState<{ shelf: ShelfOverview; collections: Collection[]; now: number }>({
     shelf: {}, collections: [], now: 0,
@@ -78,40 +76,36 @@ export function useShelves(input: {
     read();
     window.addEventListener("focus", read);
     return () => window.removeEventListener("focus", read);
-  }, [refresh, bookData, comicData]);
+  }, [refresh, bookData]);
 
   const books = React.useMemo(() => {
     const out = new Map<string, ShelfBook>();
-    const add = (data: LibraryData, section: Section) => {
-      for (const [view, items] of Object.entries(data) as [NavView, MockItem[] | undefined][]) {
-        const shelf = shelfOf(view);
-        for (const item of items ?? []) {
-          const p = progress[item.filePath];
-          const mine = state.shelf[item.filePath];
-          const ai = overview[item.filePath];
-          out.set(item.filePath, {
-            item, section, view,
-            facts: {
-              id: item.id, filePath: item.filePath, title: item.title, author: item.author, format: item.format, section, shelf,
-              genres: ai?.genres ?? [],
-              series: ai?.series?.name,
-              rating: mine?.rating,
-              finishedAt: mine?.finishedAt,
-              lastReadAt: Math.max(mine?.lastReadAt ?? 0, p?.lastReadAt ?? 0) || undefined,
-              addedAt: parseDbTime(item.addedAt),
-              started: !!p,
-              progress: p
-                ? bookProgress({ chapterIndex: p.chapter, totalChapters: p.totalChapters, page: p.page, totalPages: p.totalPages, finished: shelf === "finished" || p.finished })
-                : shelf === "finished" ? 100 : 0,
-            },
-          });
-        }
+    for (const [view, items] of Object.entries(bookData) as [NavView, MockItem[] | undefined][]) {
+      const shelf = shelfOf(view);
+      for (const item of items ?? []) {
+        const p = progress[item.filePath];
+        const mine = state.shelf[item.filePath];
+        const ai = overview[item.filePath];
+        out.set(item.filePath, {
+          item, view,
+          facts: {
+            id: item.id, filePath: item.filePath, title: item.title, author: item.author, format: item.format, section: "books", shelf,
+            genres: ai?.genres ?? [],
+            series: ai?.series?.name,
+            rating: mine?.rating,
+            finishedAt: mine?.finishedAt,
+            lastReadAt: Math.max(mine?.lastReadAt ?? 0, p?.lastReadAt ?? 0) || undefined,
+            addedAt: parseDbTime(item.addedAt),
+            started: !!p,
+            progress: p
+              ? bookProgress({ chapterIndex: p.chapter, totalChapters: p.totalChapters, page: p.page, totalPages: p.totalPages, finished: shelf === "finished" || p.finished })
+              : shelf === "finished" ? 100 : 0,
+          },
+        });
       }
-    };
-    add(bookData, "books");
-    add(comicData, "comic");
+    }
     return out;
-  }, [bookData, comicData, overview, progress, state.shelf]);
+  }, [bookData, overview, progress, state.shelf]);
 
   const facts = React.useMemo(() => [...books.values()].map((b) => b.facts), [books]);
 

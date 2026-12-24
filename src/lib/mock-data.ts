@@ -44,5 +44,3 @@ export function groupByView(items: LibraryItem[]): LibraryData {
   return data;
 }
 
-export const initialBookData: LibraryData = {};
-export const initialComicData: LibraryData = {};

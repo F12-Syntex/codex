@@ -9,6 +9,7 @@ import { useChapterTitles } from "@/lib/ai/chapters";
 import { hasRpc } from "@/lib/ai/rpc";
 import { book } from "@/lib/book/bridge";
 import { buildChapterLabels, fmtCh } from "@/lib/chapter-labels";
+import { rememberWords } from "./chapter-words";
 
 export interface OutlineChapter {
   index: number;
@@ -39,12 +40,15 @@ function load(filePath: string) {
   let job = loaded.get(filePath);
   if (!job) {
     job = book.content(filePath).then(build);
-    job.catch(() => loaded.delete(filePath));
+    job.then((list) => rememberWords(filePath, list.map((c) => c.words)), () => loaded.delete(filePath));
     loaded.set(filePath, job);
     if (loaded.size > KEEP) loaded.delete(loaded.keys().next().value!);
   }
   return job;
 }
+
+/** Counts a book's words per chapter (kept by `chapter-words`). */
+export const countChapterWords = (filePath: string): Promise<number[]> => load(filePath).then((l) => l.map((c) => c.words));
 
 /** Words a minute, from the reader's own page turns (kept by `useReadingPace`). */
 export async function readingWpm(): Promise<number> {
