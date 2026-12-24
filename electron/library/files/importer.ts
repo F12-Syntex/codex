@@ -11,7 +11,8 @@ import fs from "fs";
 import path from "path";
 import type { SqlDb } from "../../db/sql";
 import type { ImportPlace, ImportResult } from "../../shared/library/files";
-import { formatOf, looksLikeStrayText, placeFormat } from "../../shared/library/formats";
+import { COMICS_ENABLED } from "../../shared/features";
+import { formatOf, isComicFormat, looksLikeStrayText, placeFormat } from "../../shared/library/formats";
 import type { ExtractedMetadata } from "../../metadata";
 import { relinkItem } from "./book-data";
 import { fingerprintOf } from "./fingerprint";
@@ -37,12 +38,14 @@ export interface ImporterDeps {
   /** True while a reader window shows this file (its data must not be moved underneath it). */
   isOpen?: (filePath: string) => boolean;
   onProgress?: (done: number, total: number) => void;
+  /** Take comic files too. Default: whether comics are switched on. */
+  comics?: boolean;
 }
 
 export interface FoundFile { path: string; size: number; mtimeMs: number }
 
 export function emptyResult(): ImportResult {
-  return { added: 0, books: 0, comics: 0, existing: 0, moved: 0, unsupported: 0, failed: 0, paths: [] };
+  return { added: 0, books: 0, comics: 0, comicsSkipped: 0, existing: 0, moved: 0, unsupported: 0, failed: 0, paths: [] };
 }
 
 /** Every importable file under a folder. Unreadable folders are skipped. */
@@ -119,6 +122,11 @@ export class Importer {
 
   private async add(files: string[], place: ImportPlace | undefined, result: ImportResult, chosen: boolean): Promise<void> {
     const { db } = this.deps;
+    if (!(this.deps.comics ?? COMICS_ENABLED)) {
+      const books = files.filter((f) => !isComicFormat(formatOf(f) ?? ""));
+      result.comicsSkipped += files.length - books.length;
+      files = books;
+    }
     const known = new Set(db.all<{ filePath: string }>("SELECT filePath FROM items").map((r) => r.filePath));
     const removed = new Set(db.all<{ filePath: string }>("SELECT filePath FROM excluded_paths").map((r) => r.filePath));
     const fresh = files.filter((f) => {

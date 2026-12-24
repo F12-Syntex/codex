@@ -7,6 +7,7 @@ import fs from "fs";
 import type { SqlDb } from "../db/sql";
 import { dropIndex, ensureIndexed, purgeStale, signatureOf, visibleRange } from "../knowledge/search";
 import type { Frontier } from "../shared/knowledge/types";
+import { shownItems } from "../shared/features";
 import type { TextHit, TextIndexStatus, TextSearchRequest, TextSearchResult } from "../shared/search/types";
 import type { BookScope, RawHit } from "./library";
 import type { SearchEngine } from "./worker-client";
@@ -57,6 +58,7 @@ export class SearchService {
     const rows = this.deps.db.all<Item>(
       `SELECT i.filePath, i.title, COALESCE(i.author, '') AS author, UPPER(i.format) AS format, i.view
        FROM items i LEFT JOIN reading_state r ON r.file_path = i.filePath
+       WHERE ${shownItems("i")}
        ORDER BY r.last_opened_at IS NULL, r.last_opened_at DESC, i.id`,
     );
     return rows.filter((i) => !IMAGE_FORMATS.has(i.format));

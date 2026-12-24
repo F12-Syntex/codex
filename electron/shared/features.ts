@@ -6,3 +6,7 @@
  * and come back when this is turned on again.
  */
 export const COMICS_ENABLED: boolean = false;
+
+/** SQL condition on `items` for what the library shows. `alias` is the table's name in the query. */
+export const shownItems = (alias = "items"): string =>
+  COMICS_ENABLED ? "1" : `(${alias}.section != 'comic' AND UPPER(${alias}.format) NOT IN ('CBZ', 'CBR'))`;

@@ -23,7 +23,7 @@ export const MODEL_ROLE_INFO: Record<ModelRole, { label: string; description: st
   rewrite: { label: "Reading modes", description: "Cleaned up, concise and brief chapters" },
   format: { label: "Format", description: "Chapter formatting and styles" },
   analysis: { label: "Analysis", description: "Wiki knowledge, recaps and comments" },
-  chat: { label: "Chat", description: "The assistant, Define, Translate and comic pages" },
+  chat: { label: "Chat", description: "The assistant, Define and Translate" },
   creative: { label: "Creative", description: "Branch simulation and long-form writing" },
   web: { label: "Web", description: "Book lookups that search the web" },
 };

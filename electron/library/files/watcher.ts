@@ -224,7 +224,7 @@ export class FolderWatcher {
     for (const folder of only ? [only] : this.folders()) {
       const r = await this.deps.importer.importFound(await this.newFiles(folder));
       total.paths.push(...r.paths);
-      for (const k of ["added", "books", "comics", "existing", "moved", "unsupported", "failed"] as const) total[k] += r[k];
+      for (const k of ["added", "books", "comics", "comicsSkipped", "existing", "moved", "unsupported", "failed"] as const) total[k] += r[k];
     }
     return total;
   }

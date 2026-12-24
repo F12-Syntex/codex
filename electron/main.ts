@@ -43,6 +43,7 @@ import { registerLibraryFiles, type FileFilter, type LibraryFiles } from "./libr
 import { getAIRuntime, peekAIRuntime } from "./ai/runtime";
 import { PROTECTED_SETTINGS, readLegacySetting, writeLegacySetting } from "./ai/legacy";
 import { formatOf, isComicFormat } from "./shared/library/formats";
+import { COMICS_ENABLED } from "./shared/features";
 import { safeExternalUrl } from "./shared/pipeline/links";
 import { getLibraryReading } from "./library/ipc";
 import { configureReaderOpener, onBookLastWindowClosed, trackReaderWindow, untrackReaderWindow } from "./book/windows";
@@ -199,12 +200,14 @@ function takeRestoredBook(): ReaderBookInfo | null {
   if (restoredTaken) return null;
   restoredTaken = true;
   const last = lastReaderBook();
-  if (!last?.filePath) return null;
+  if (!last?.filePath || hiddenComic(last.filePath)) return null;
   if (fs.existsSync(last.filePath)) return { ...last, cover: coverAt(last.filePath) };
   setSetting("lastReader", ""); // the file is gone
   return null;
 }
 let restoredTaken = false;
+
+const hiddenComic = (filePath: string): boolean => !COMICS_ENABLED && isComicFormat(formatOf(filePath) ?? "");
 
 /** `lastReader` is saved without its cover. */
 function coverAt(filePath: string): string {
@@ -288,7 +291,7 @@ function createWindow() {
     try {
       row = getDb().get("SELECT id, title, author, cover, format FROM items WHERE filePath = ?", [filePath]);
     } catch { /* items table unavailable */ }
-    if (!row && !fs.existsSync(filePath)) return;
+    if (hiddenComic(filePath) || (!row && !fs.existsSync(filePath))) return;
     const fallbackTitle = path.basename(filePath).replace(/\.[^.]+$/, "");
     showBook({
       id: row?.id ?? 0,

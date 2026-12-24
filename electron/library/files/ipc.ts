@@ -8,6 +8,7 @@ import { runMigrations } from "../../db/migrate";
 import type { SqlDb } from "../../db/sql";
 import { isBookOpen } from "../../book/windows";
 import type { ExtractedMetadata } from "../../metadata";
+import { COMICS_ENABLED } from "../../shared/features";
 import { DIALOG_EXTENSIONS } from "../../shared/library/formats";
 import type { ImportPlace } from "../../shared/library/files";
 import { libraryMigrations } from "../schema";
@@ -95,7 +96,7 @@ export function registerLibraryFiles(ctx: AreaContext, deps: LibraryFilesDeps): 
   const pathOf = (id: number) => db.get<{ filePath: string }>("SELECT filePath FROM items WHERE id = ?", [id])?.filePath;
 
   ctx.handle("library:import:dialog", async (_m, place) => {
-    const files = await deps.chooseFiles("Import files", [{ name: "Books & Comics", extensions: DIALOG_EXTENSIONS }, { name: "All files", extensions: ["*"] }], true);
+    const files = await deps.chooseFiles("Import files", [{ name: COMICS_ENABLED ? "Books and comics" : "Books", extensions: DIALOG_EXTENSIONS }, { name: "All files", extensions: ["*"] }], true);
     if (files.length === 0) return null;
     const r = await importer.importPaths(files, placeArg(place));
     changed();

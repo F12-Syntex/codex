@@ -2,6 +2,7 @@
 
 import fs from "fs";
 import type { SqlDb } from "../../db/sql";
+import { shownItems } from "../../shared/features";
 import type { DuplicateGroup, DuplicateItem } from "../../shared/library/files";
 import { copyDescription, dataTables, moveBookData, summarize } from "./book-data";
 import { contentHash } from "./fingerprint";
@@ -37,7 +38,7 @@ function tellingTitle(t: string): boolean {
 export const pairKey = (a: string, b: string): string => JSON.stringify(a < b ? [a, b] : [b, a]);
 
 export async function findDuplicates(db: SqlDb): Promise<DuplicateGroup[]> {
-  const items = db.all<Item>("SELECT id, title, author, cover, gradient, format, filePath, size, section, addedAt FROM items ORDER BY id");
+  const items = db.all<Item>(`SELECT id, title, author, cover, gradient, format, filePath, size, section, addedAt FROM items WHERE ${shownItems()} ORDER BY id`);
   const tables = dataTables(db);
   const apart = new Set(db.all<{ pair: string }>("SELECT pair FROM library_not_duplicates").map((r) => r.pair));
   const groups: DuplicateGroup[] = [];
