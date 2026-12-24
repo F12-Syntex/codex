@@ -80,9 +80,8 @@ export function PremiumVoices({ service, search, selected, priced, preview, onSe
               <ChevronRight className={cn("size-3.5 shrink-0 text-label-secondary transition-transform duration-150", expanded && "rotate-90")} />
               <span className="min-w-0 flex-1">
                 <span className={cn("block truncate text-sm font-medium", chosen?.model === m.id ? "text-brand" : "text-label")}>{m.name}</span>
-                <span className="block truncate text-xs text-label-secondary">{service === "google" ? m.description : m.provider}</span>
+                <span className="block truncate text-xs text-label-secondary">{service === "google" ? m.description : m.provider}, about {formatUsd(chars * m.usdPerChar)}</span>
               </span>
-              <span className="shrink-0 text-xs text-label-secondary tabular-nums">about {formatUsd(chars * m.usdPerChar)}</span>
             </button>
             {expanded && (
               <div className="pl-5">
