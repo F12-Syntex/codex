@@ -11,7 +11,7 @@ import type { EdgeVoice, TTSHighlightMode } from "../../lib/types";
 import type { TTSActions, TTSItem, TTSPlaybackState } from "../../hooks/useTTS";
 import type { VoiceCast } from "../../hooks/useVoiceCast";
 import { useTTSMetrics } from "../../hooks/useTTSMetrics";
-import { voiceName } from "../VoiceRow";
+import { voiceName } from "@shared/tts/voices";
 import { ReadingLines } from "./ReadingLines";
 import { VoiceLanes, type LaneInfo } from "./VoiceLanes";
 import { buildTimeline, clock, lanesOf } from "./timeline";
@@ -73,7 +73,7 @@ export function ListenView({
   const { heard, ahead } = useMemo(() => lanesOf(timeline.turns, reached), [timeline, reached]);
   const lanes = heard.map((l): LaneInfo => {
     const m = l.speaker === null ? null : cast.members.find((x) => x.key === l.speaker);
-    return { ...l, name: l.speaker === null ? "Narrator" : m?.name ?? "Someone", voice: voiceName({ shortName: m?.voice ?? narrator }), speaking: active && state.speaker === l.speaker };
+    return { ...l, name: l.speaker === null ? "Narrator" : m?.name ?? "Someone", voice: voiceName(m?.voice ?? narrator), speaking: active && state.speaker === l.speaker };
   });
 
   const { playFrom, play, pause, skipNext, skipPrev, stop } = actions;

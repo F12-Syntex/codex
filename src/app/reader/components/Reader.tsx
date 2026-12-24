@@ -347,6 +347,7 @@ function OpenReader({ session }: ReaderProps) {
     },
   });
 
+  const chapterChars = useMemo(() => ttsItems.reduce((n, it) => n + (isSpeakable(it.text) ? it.text.length : 0), 0), [ttsItems]);
   const isTTSActive = tts.state.status !== "idle";
 
   // Full cast: each character's lines in their own voice.
@@ -1412,6 +1413,7 @@ function OpenReader({ session }: ReaderProps) {
           onAutoAdvanceChange={(a) => updateSetting("ttsAutoAdvance", a)}
           showReadMark={settings.ttsShowReadMark}
           onShowReadMarkChange={(on) => updateSetting("ttsShowReadMark", on)}
+          chapterChars={chapterChars}
           sample={ttsChapter?.paras[visibleRange[0]]?.speech?.text ?? ""}
           fullCast={settings.ttsFullCast}
           onFullCastChange={(on) => updateSetting("ttsFullCast", on)}

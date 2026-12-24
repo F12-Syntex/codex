@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * useTTS — Edge TTS playback over the pipeline's SPEECH projection (AI_AUDIT §4.5, S2-8/S2-9).
+ * useTTS — read-aloud playback over the pipeline's SPEECH projection (AI_AUDIT §4.5, S2-8/S2-9).
  *
  * - Items are the displayed paragraphs' `RenderedPara.speech` (lexicon(speech) applied,
  *   `[data-tts-skip]` speaker badges excluded), so TTS reads exactly what's on the page.
@@ -10,6 +10,8 @@
  *   continues after `resolveIndex(currentParaId)` in the NEW items.
  * - Edge word boundaries are aligned to speech tokens (`alignBoundaries`); each token knows the
  *   DOM word it came from (`domWord`), which the page highlights with `wordRangesInNodes`.
+ * - Premium voices (`@shared/tts/voices`) come without word timings, so their highlight is estimated,
+ *   and are always made at normal speed: changing the speed never pays for a passage again.
  * - A paragraph is read as one or more clips (`planRef`): with a full cast, each speaker's lines
  *   are synthesized in their own voice and played back to back.
  */
@@ -18,6 +20,7 @@ import { useState, useCallback, useRef, useEffect, useMemo, type RefObject } fro
 import type { ParaId, SpeechToken } from "@shared/pipeline/types";
 import { alignBoundaries } from "@shared/pipeline/speech";
 import type { SpeechClip } from "@shared/speech/types";
+import { FREE_VOICE, isPaidVoice, splitForSpeech } from "@shared/tts/voices";
 import type { EdgeVoice, TTSState, WordBoundary } from "../lib/types";
 import type { ParagraphTiming } from "./useTTSMetrics";
 
@@ -56,6 +59,40 @@ interface UseTTSOptions {
 interface SynthResult {
   audio: string;
   wordBoundaries: WordBoundary[];
+  /** The speed already in the audio; the rest is applied while playing. */
+  madeAt: number;
+}
+
+/** A voice said why it can't read this. */
+class VoiceError extends Error {
+  constructor(readonly code: string, message: string) { super(message); }
+}
+
+type Span = { start: number; end: number; token: number };
+
+/** Word times by position in the text, for audio that comes without them. */
+function estimateSpans(tokens: readonly SpeechToken[], textLength: number, durationMs: number): Span[] {
+  return tokens.map((t, i) => ({
+    start: (t.start / textLength) * durationMs,
+    end: ((tokens[i + 1]?.start ?? textLength) / textLength) * durationMs,
+    token: i,
+  }));
+}
+
+/** Length in ms once known; 0 when the audio doesn't say in time (then no word lights up). */
+function durationOf(audio: HTMLAudioElement): Promise<number> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      resolve(Number.isFinite(audio.duration) ? audio.duration * 1000 : 0);
+    };
+    const timer = setTimeout(done, 3000);
+    if (audio.readyState >= 1) done();
+    else {
+      audio.addEventListener("loadedmetadata", done, { once: true });
+      audio.addEventListener("error", done, { once: true });
+    }
+  });
 }
 
 export interface TTSPlaybackState extends TTSState {
@@ -118,7 +155,7 @@ export function useTTS({
   const sessionRef = useRef(0);
   const rafRef = useRef<number | null>(null);
   const currentIdRef = useRef<ParaId | null>(null);
-  const boundaryTokensRef = useRef<{ start: number; end: number; token: number }[] | null>(null);
+  const boundaryTokensRef = useRef<Span[] | null>(null);
   const prefetchCache = useRef<Map<string, Promise<SynthResult | null>>>(new Map());
   const lastAudioEndRef = useRef<number | null>(null);
   /** Paused by the reader; also holds back the next clip of a paragraph. */
@@ -205,13 +242,16 @@ export function useTTS({
     rafRef.current = requestAnimationFrame(tick);
   }, []);
 
-  const callTTSAPI = useCallback((text: string, voiceName: string, clipPitch: number): Promise<SynthResult | null> => {
+  const callTTSAPI = useCallback(async (text: string, voiceName: string, clipPitch: number): Promise<SynthResult | null> => {
     const ttsRate = Math.min(rateRef.current, 2);
     const rateStr = `${ttsRate >= 1 ? "+" : ""}${Math.round((ttsRate - 1) * 100)}%`;
     const hz = pitchRef.current + clipPitch;
     const pitchStr = `${hz >= 0 ? "+" : ""}${hz}Hz`;
     const volStr = `${volumeRef.current}%`;
-    return window.electronAPI?.ttsSynthesize(text, voiceName, rateStr, pitchStr, volStr) ?? Promise.resolve(null);
+    const res = await window.electronAPI?.ttsSynthesize(text, voiceName, rateStr, pitchStr, volStr);
+    if (!res) return null;
+    if ("error" in res) throw new VoiceError(res.error.code, res.error.message);
+    return { ...res, madeAt: isPaidVoice(voiceName) ? 1 : ttsRate };
   }, []);
 
   /** Synthesize with at most `MAX_REQUESTS` in flight; dropped if playback moved on meanwhile. */
@@ -222,12 +262,21 @@ export function useTTS({
     else q.active++;
     try {
       if (session !== sessionRef.current) return null;
+      const tryVoice = async (voiceName: string, clipPitch: number) => {
+        try {
+          return await callTTSAPI(text, voiceName, clipPitch);
+        } catch (err) {
+          // Some services refuse a violent or explicit passage: a free voice reads that one.
+          if (!(err instanceof VoiceError && err.code === "content_filtered") || session !== sessionRef.current) throw err;
+          return callTTSAPI(text, FREE_VOICE, 0);
+        }
+      };
       try {
-        return await callTTSAPI(text, clip.voice, clip.pitch);
+        return await tryVoice(clip.voice, clip.pitch);
       } catch (err) {
         // A character's voice may be gone from the engine: the narrator reads the line instead.
         if (clip.voice === voiceRef.current || session !== sessionRef.current) throw err;
-        return await callTTSAPI(text, voiceRef.current, 0);
+        return await tryVoice(voiceRef.current, 0);
       }
     } finally {
       const next = q.waiting.shift();
@@ -240,7 +289,8 @@ export function useTTS({
   const clipsOf = useCallback((it: TTSItem): SpeechClip[] => {
     if (!isSpeakable(it.text)) return [];
     const planned = planRef?.current?.(it);
-    return planned?.length ? planned : [{ start: 0, end: it.text.length, voice: voiceRef.current, pitch: 0, speaker: null }];
+    const clips = planned?.length ? planned : [{ start: 0, end: it.text.length, voice: voiceRef.current, pitch: 0, speaker: null }];
+    return clips.flatMap((c) => (isPaidVoice(c.voice) ? splitForSpeech(it.text, c.start, c.end).map(([start, end]) => ({ ...c, start, end })) : [c]));
   }, [planRef]);
 
   const load = useCallback((it: TTSItem, clip: SpeechClip): Promise<SynthResult | null> => {
@@ -294,15 +344,16 @@ export function useTTS({
       .filter((t) => t.end > clip.start && t.start < clip.end)
       .map((t) => ({ ...t, start: Math.max(t.start, clip.start) - clip.start, end: Math.min(t.end, clip.end) - clip.start }));
     const map = alignBoundaries(own, it.text.slice(clip.start, clip.end), words);
-    boundaryTokensRef.current = words.map((b, i) => ({
-      start: b.offset / 10_000, end: (b.offset + b.duration) / 10_000, token: map[i] < 0 ? -1 : map[i] + first,
-    }));
-    const lastWordMs = boundaryTokensRef.current[words.length - 1]?.end;
+    const timed: Span[] = words.map((b, i) => ({ start: b.offset / 10_000, end: (b.offset + b.duration) / 10_000, token: map[i] }));
+    const lastWordMs = timed[timed.length - 1]?.end;
 
     const audio = new Audio(`data:audio/mp3;base64,${result.audio}`);
+    const spans = timed.length ? timed : estimateSpans(own, clip.end - clip.start, await durationOf(audio));
+    if (session !== sessionRef.current) return { startedAt: 0, words: 0 };
+    boundaryTokensRef.current = spans.map((s) => ({ ...s, token: s.token < 0 ? -1 : s.token + first }));
     audioRef.current = audio;
     audio.volume = volumeRef.current / 100;
-    audio.playbackRate = rateRef.current / Math.min(rateRef.current, 2);
+    audio.playbackRate = rateRef.current / result.madeAt;
 
     let startedAt = 0;
     let watch: ReturnType<typeof setInterval> | undefined;
@@ -338,7 +389,7 @@ export function useTTS({
       audioRef.current = null;
       stopWordTracking();
     }
-    return { startedAt, words: words.length };
+    return { startedAt, words: words.length || own.length };
   }, [startWordTracking, stopWordTracking]);
 
   const speak = useCallback(async (at: number, session: number): Promise<void> => {
@@ -385,11 +436,11 @@ export function useTTS({
       setPlaying(null);
       currentIdRef.current = null;
       if (autoAdvanceRef.current) onChapterEndRef.current();
-    } catch {
+    } catch (err) {
       if (session === sessionRef.current) {
         stopWordTracking();
         prefetchCache.current.clear();
-        const error = navigator.onLine ? "The voice didn’t answer. Try again, or choose another voice." : "Reading aloud needs the internet. It stopped here.";
+        const error = err instanceof VoiceError ? err.message : navigator.onLine ? "The voice didn’t answer. Try again, or choose another voice." : "Reading aloud needs the internet. It stopped here.";
         setState({ status: "idle", currentParagraph: it.index, currentParaId: null, speaker: null, error });
         setPlaying(null);
       }

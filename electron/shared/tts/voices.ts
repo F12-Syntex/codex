@@ -123,6 +123,13 @@ export function paidVoiceLabel(raw: string): { name: string; locale?: string } {
   return { name: s.charAt(0).toUpperCase() + s.slice(1), locale };
 }
 
+/** What to call any voice: "Christopher", "Heart", "Kore". */
+export function voiceName(id: string): string {
+  const paid = parsePaidVoice(id);
+  if (paid) return paidVoiceLabel(paid.voice).name;
+  return id.split("-").pop()?.replace("Neural", "") || id;
+}
+
 /** Readable price: "$0.012", "$1.60", "<$0.001". */
 export function formatUsd(usd: number): string {
   if (!Number.isFinite(usd) || usd <= 0) return "$0";

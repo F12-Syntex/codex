@@ -1,6 +1,6 @@
 "use client";
 
-/** The OpenRouter key: enter, test or remove it, and what is wrong when AI has stopped. */
+/** The keys Codex uses. OpenRouter: enter, test or remove it, and what is wrong when AI has stopped. */
 
 import * as React from "react";
 import type { AIHealthState } from "@shared/ai/types";
@@ -8,6 +8,7 @@ import { AlertTriangle, ExternalLink } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { ListGroup, ListRow } from "@/components/ui/list-group";
 import { SecureInput } from "@/components/ui/secure-input";
+import { ai } from "@/lib/ai/bridge";
 import type { useAISettings } from "@/lib/ai/useAISettings";
 import { cn } from "@/lib/utils";
 
@@ -86,6 +87,62 @@ export function KeyGroup({ ai }: { ai: ReturnType<typeof useAISettings> }) {
         </ListRow>
       ) : (
         <ListRow label="Get a key" description="openrouter.ai/keys" onClick={() => window.open("https://openrouter.ai/keys", "_blank")}>
+          <ExternalLink className="size-4 text-label-secondary" />
+        </ListRow>
+      )}
+    </ListGroup>
+  );
+}
+
+/** The reader's own Gemini API key. Only Google's voices use it. */
+export function GoogleKeyGroup({ hasKey }: { hasKey: boolean }) {
+  const [draft, setDraft] = React.useState("");
+  const [revealed, setRevealed] = React.useState(false);
+  const [busy, setBusy] = React.useState<"save" | "test" | null>(null);
+  const [state, setState] = React.useState<{ ok: boolean; text: string } | null>(null);
+
+  const attempt = async (what: "save" | "test", work: () => Promise<{ ok: boolean; text: string } | null>) => {
+    setBusy(what);
+    setState(null);
+    setState(await work().catch(() => ({ ok: false, text: "That didn't work. Try again." })));
+    setBusy(null);
+  };
+  const check = async () => {
+    const r = await ai.testGoogleKey();
+    return { ok: r.ok, text: r.ok ? "Your key works" : r.error ?? "Your key was rejected" };
+  };
+  const save = () => attempt("save", async () => {
+    if (!(await ai.setGoogleKey(draft.trim())).ok) return { ok: false, text: "That doesn't look like a key" };
+    setDraft("");
+    setRevealed(false);
+    return check();
+  });
+
+  return (
+    <ListGroup
+      title="Google key"
+      footer="Pays for Google's voices, for example with the credits that come with Google AI Pro. Without billing set up, Google limits how much you can listen and may use the text to improve its products. The key is encrypted on this computer and only ever sent to Google."
+    >
+      <ListRow label="Gemini API key" description={hasKey ? "Saved. Enter a new one to replace it" : "Only for Google's voices"}>
+        <SecureInput
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter" && draft.trim()) void save(); }}
+          placeholder={hasKey ? "••••••••••••" : "Paste your key"}
+          revealed={revealed}
+          onRevealedChange={setRevealed}
+          containerClassName="w-44"
+          aria-label="Gemini API key"
+        />
+        {draft.trim() ? <Button size="sm" onClick={save} disabled={busy !== null}>{busy === "save" ? "Saving" : "Save"}</Button>
+          : hasKey && <Button size="sm" variant="secondary" onClick={() => { setState(null); void ai.setGoogleKey(""); }}>Remove</Button>}
+      </ListRow>
+      {hasKey ? (
+        <ListRow label="Test the key" description={<span role="status" className={cn(state && (state.ok ? "text-success" : "text-danger"))}>{busy === "test" ? "Asking Google" : state?.text ?? "Free to test"}</span>}>
+          <Button size="sm" variant="secondary" onClick={() => attempt("test", check)} disabled={busy !== null}>{busy === "test" ? "Testing" : "Test"}</Button>
+        </ListRow>
+      ) : (
+        <ListRow label="Get a key" description={state && !state.ok ? <span role="alert" className="text-danger">{state.text}</span> : "aistudio.google.com/api-keys"} onClick={() => window.open("https://aistudio.google.com/api-keys", "_blank")}>
           <ExternalLink className="size-4 text-label-secondary" />
         </ListRow>
       )}
