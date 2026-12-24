@@ -41,6 +41,8 @@ import { createComicTranslateTask } from "./ai/tasks/comic-translate";
 import { registerAll } from "./ipc/registry";
 import { registerLibraryFiles, type FileFilter, type LibraryFiles } from "./library/files/ipc";
 import { getAIRuntime, peekAIRuntime } from "./ai/runtime";
+import { isPaidVoice } from "./shared/tts/voices";
+import { getPaidVoices, speakPaid } from "./tts/service";
 import { PROTECTED_SETTINGS, readLegacySetting, writeLegacySetting } from "./ai/legacy";
 import { formatOf, isComicFormat } from "./shared/library/formats";
 import { COMICS_ENABLED } from "./shared/features";
@@ -99,6 +101,51 @@ protocol.registerSchemesAsPrivileged([
 let mainWindow: BrowserWindow | null = null;
 let isQuitting = false;
 let libraryFiles: LibraryFiles | null = null;
+
+function registerAreas() {
+  const data = app.getPath("userData");
+  return registerAll({
+    db: getDb(),
+    getWindows: () => BrowserWindow.getAllWindows(),
+    ipcMain,
+    bookCacheDir: path.join(data, "book-cache"),
+    speechAudioDir: path.join(data, "speech-audio"),
+  });
+}
+
+/**
+ * `--generate-voice-previews [--limit=N] [--only=text] [--out=dir]` (dev builds only): pays once for
+ * a short clip per premium voice into `public/voice-previews/`, then quits. See tts/voice-previews.ts.
+ */
+async function runVoicePreviewGenerator(): Promise<void> {
+  const arg = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+  const outDir = path.resolve(arg("out") ?? path.join(process.cwd(), "public", "voice-previews"));
+  const limit = arg("limit") ? Number(arg("limit")) : undefined;
+  // Same startup as createWindow(): the key lives in the AI settings (safeStorage).
+  initDatabase();
+  registerAreas();
+  const { ffmpegTranscoder, generateVoicePreviews, hasFfmpeg } = await import("./tts/voice-previews");
+  const ffmpeg = await hasFfmpeg();
+  console.log(`[voice-previews] → ${outDir}${ffmpeg ? "" : " (ffmpeg not found: keeping provider mp3s)"}`);
+  try {
+    const r = await generateVoicePreviews({
+      paidVoices: getPaidVoices(),
+      outDir,
+      transcode: ffmpeg ? ffmpegTranscoder() : undefined,
+      only: arg("only"),
+      limit: Number.isFinite(limit) ? limit : undefined,
+      log: (line) => console.log(`[voice-previews] ${line}`),
+    });
+    console.log(
+      `[voice-previews] done: ${r.created} new, ${r.skipped} kept, ${r.failed.length} failed · ` +
+        `$${r.costUsd.toFixed(3)} spent · ${(r.bytes / 1024 / 1024).toFixed(1)} MB on disk`,
+    );
+    process.exitCode = r.failed.length ? 1 : 0;
+  } catch (err) {
+    console.error(`[voice-previews] ${err instanceof Error ? err.message : err}`);
+    process.exitCode = 1;
+  }
+}
 
 /** Import, watched folders, duplicates and backups, with this app's dialogs and folders. */
 function startLibraryFiles(ctx: ReturnType<typeof registerAll>): LibraryFiles {
@@ -222,7 +269,7 @@ function createWindow() {
   // Initialize database before setting up IPC
   initDatabase();
   // New RPC areas (ai:*, chapters:*, knowledge:*, book:*, assistant:*). Idempotent.
-  const areas = registerAll({ db: getDb(), getWindows: () => BrowserWindow.getAllWindows(), ipcMain, bookCacheDir: path.join(app.getPath("userData"), "book-cache") });
+  const areas = registerAreas();
   // Here and not in the book area: preparing the picture needs Electron's image decoder.
   const { registry } = getAIRuntime();
   if (!registry.has("comic.translate")) registry.register(createComicTranslateTask({ page: comicPageImages }));
@@ -353,7 +400,7 @@ function createWindow() {
   );
   ipcMain.handle("quotes:delete", (_event, id: number) => deleteQuote(id));
 
-  // ── TTS: Edge TTS via @andresaya/edge-tts ─────────
+  // ── TTS: Edge TTS via @andresaya/edge-tts; premium voices in ./tts ─────────
 
   ipcMain.handle("tts:get-voices", async () => {
     const { EdgeTTS } = await import("@andresaya/edge-tts");
@@ -369,6 +416,8 @@ function createWindow() {
   });
 
   ipcMain.handle("tts:synthesize", async (_event, text: string, voice: string, rate: string, pitch?: string, volume?: string) => {
+    if (isPaidVoice(voice)) return speakPaid(voice, text);
+
     const options: { rate: string; pitch?: string; volume?: string } = { rate };
     if (pitch) options.pitch = pitch;
     if (volume) options.volume = volume;
@@ -651,8 +700,13 @@ app.on("second-instance", () => {
   mainWindow.focus();
 });
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   if (!isFirstInstance) return;
+  if (!app.isPackaged && process.argv.includes("--generate-voice-previews")) {
+    await runVoicePreviewGenerator();
+    app.exit(Number(process.exitCode ?? 0));
+    return;
+  }
 
   const outDir = path.join(__dirname, "../out");
 

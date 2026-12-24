@@ -116,7 +116,7 @@ export const legacyCompleteTask: TaskDefinition<LegacyCompleteInput, LegacyCompl
 export const LEGACY_KEY_PLACEHOLDER = "stored-in-codex-keychain";
 
 /** Settings keys the legacy settings IPC must never hand out or overwrite directly. */
-export const PROTECTED_SETTINGS = new Set<string>(["ai:key:v1", "ai:settings:v1"]);
+export const PROTECTED_SETTINGS = new Set<string>(["ai:key:v1", "ai:key:google:v1", "ai:settings:v1"]);
 
 type Settings = Pick<AISettingsStore, "get" | "getApiKey" | "update"> & { setApiKey?: AISettingsStore["setApiKey"] };
 

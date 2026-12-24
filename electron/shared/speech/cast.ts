@@ -4,6 +4,7 @@
  * PURE: no `electron`, Node or DOM imports.
  */
 
+import { isPaidVoice, voiceLocale } from "../tts/voices";
 import { matchRoster, nameKey } from "./dialogue";
 import type { CastMember, DialogueSpan, LineSpeaker, RosterEntry, SpeakerProfile, SpeechClip, VoiceAge, VoiceGender } from "./types";
 
@@ -15,6 +16,7 @@ export interface VoiceOption {
 
 /** The person behind a voice: "en-US-AndrewMultilingualNeural" and "en-US-AndrewNeural" are one. */
 export function voicePerson(shortName: string): string {
+  if (isPaidVoice(shortName)) return shortName;
   return (shortName.split("-").pop() ?? shortName).replace(/(Multilingual)?Neural$/, "").toLowerCase();
 }
 
@@ -25,7 +27,7 @@ const PITCH_STEPS = [0, -14, 14, -26, 26];
 const AGE_PITCH: Record<VoiceAge, number> = { child: 24, teen: 6, adult: 0, elderly: -10, unknown: 0 };
 
 function candidates(gender: VoiceGender, voices: readonly VoiceOption[], narrator: string): VoiceOption[] {
-  const locale = voices.find((v) => v.shortName === narrator)?.locale ?? narrator.split("-").slice(0, 2).join("-");
+  const locale = voices.find((v) => v.shortName === narrator)?.locale ?? voiceLocale(narrator);
   const lang = locale.split("-")[0];
   const seen = new Set([voicePerson(narrator)]);
   const pool = voices
@@ -52,7 +54,7 @@ export function pickVoice(
   cast: readonly Pick<CastMember, "voice" | "pitch">[],
 ): { voice: string; pitch: number } {
   const taken = new Set(cast.map((c) => `${c.voice}|${c.pitch}`));
-  const lang = narrator.split("-")[0];
+  const lang = voiceLocale(narrator).split("-")[0];
   const kids = who.age === "child"
     ? voices.filter((v) => v.locale.split("-")[0] === lang && CHILD_VOICES.has(voicePerson(v.shortName)) && v.shortName !== narrator)
     : [];

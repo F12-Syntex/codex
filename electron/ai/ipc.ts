@@ -19,6 +19,7 @@ import { Priority } from "../shared/ai/types";
 import { isBookOpen } from "../book/windows";
 import { initAIRuntime, type AIRuntime, type AIRuntimeDeps } from "./runtime";
 import type { SecretCipher } from "./settings";
+import { testGoogleKey } from "../tts/google-voices";
 import { legacyCompleteTask, sanitizeLegacyInput } from "./legacy";
 
 /** The bits of the `electron` module this file uses (structural, for tests). */
@@ -168,6 +169,8 @@ export function registerAI(ctx: AreaContext, opts: RegisterAIOptions = {}): AIRu
   ctx.handle("ai:settings:update", (_meta, patch) => rt.settings.update(patch ?? {}));
   ctx.handle("ai:key:set", (_meta, key) => rt.setApiKey(typeof key === "string" ? key : ""));
   ctx.handle("ai:key:test", () => rt.testKey());
+  ctx.handle("ai:google-key:set", (_meta, key) => rt.settings.setGoogleKey(typeof key === "string" ? key : ""));
+  ctx.handle("ai:google-key:test", () => testGoogleKey(rt.settings.getGoogleKey()));
   ctx.handle("ai:health", () => rt.health());
 
   // ── models / usage / cache ──

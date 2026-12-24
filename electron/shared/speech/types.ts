@@ -18,7 +18,7 @@ export interface CastMember {
   entityId?: string;
   gender: VoiceGender;
   age: VoiceAge;
-  /** Edge voice short name, e.g. "en-US-AvaNeural". */
+  /** Edge voice short name, e.g. "en-US-AvaNeural", or a premium voice id (`shared/tts/voices.ts`). */
   voice: string;
   /** Pitch shift in Hz, on top of the reader's own pitch setting. */
   pitch: number;

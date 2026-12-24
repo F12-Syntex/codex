@@ -61,7 +61,7 @@ export function registerAll(deps: RegistryDeps): AreaContext {
   registerAssistant(ctx);
   registerLibrary(ctx);
   registerStats(ctx);
-  registerSpeech(ctx);
+  registerSpeech(ctx, { audioDir: deps.speechAudioDir });
   registerSearch(ctx);
   // Assistant wiki-edit proposals apply through the knowledge service (transactional, undoable).
   const knowledge = getKnowledgeService();

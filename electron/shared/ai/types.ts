@@ -33,6 +33,8 @@ export type TaskId =
   // Reading companions (user-started only; every one is clamped to the frontier in main).
   | "chapter.quiz" | "selection.simplify" | "entity.timeline" | "book.digest" | "series.catchup" | "vocab.drill"
   | "comic.translate"
+  /** Premium read-aloud voices; usage rows only, never scheduled. */
+  | "tts.speak"
   /** Phase 2 compatibility: raw chat completions from the legacy renderer modules
    *  (`src/lib/ai-client.ts`), routed through the one queue, cache and key. Removed in Phase 3. */
   | "legacy.complete";
@@ -248,6 +250,8 @@ export interface AISettings {
 /** What renderers see. The API key never leaves main. */
 export type PublicAISettings = AISettings & {
   hasKey: boolean;
+  /** A Gemini API key is saved (Google's voices). */
+  hasGoogleKey: boolean;
   keyHealth: "unknown" | "ok" | "invalid";
 };
 

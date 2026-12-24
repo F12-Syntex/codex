@@ -13,6 +13,7 @@
     "electron:dev": "concurrently --kill-others \"cross-env NODE_ENV=development yarn dev\" \"wait-on http://localhost:3000 && cross-env NODE_ENV=development yarn electron:compile && cross-env NODE_ENV=development electron dist-electron/main.js\"",
     "electron:build": "yarn build && yarn electron:compile && cross-env CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder",
     "electron:preview": "yarn build && yarn electron:compile && cross-env NODE_ENV=production electron dist-electron/main.js",
+    "voice-previews": "yarn electron:compile && electron dist-electron/main.js --generate-voice-previews",
     "visualiser": "tsc -p scripts/tsconfig.json && node dist-scripts/visualiser.js",
     "postinstall": "electron-rebuild -f -w better-sqlite3 || true"
   },
@@ -25,6 +26,7 @@
     "electron-updater": "^6.8.3",
     "node-unrar-js": "2.0.2",
     "pdf-parse": "1.1.1",
+    "wasm-media-encoders": "^0.7.0",
     "yauzl": "^3",
     "yazl": "^3"
   },
