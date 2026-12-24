@@ -5,7 +5,7 @@ export interface ShortcutDefinition {
   category: string;
   /** "reader": works in the book window only; listed in the panel, ignored by the library. */
   scope?: "reader";
-  /** Listed for reference; handled by the library grid, not by the window. */
+  /** Listed for reference; handled by the library grid or by `useReaderKeys`, not from this list. */
   grid?: boolean;
 }
 
@@ -26,6 +26,11 @@ export const SHORTCUT_REGISTRY: ShortcutDefinition[] = [
   { id: "reader-ruler-move", label: "Move the ruler line by line", keys: "↑+↓", category: "Reading", scope: "reader" },
   { id: "reader-auto-turn", label: "Auto page turn", keys: "Shift+T", category: "Reading", scope: "reader" },
   { id: "reader-auto-turn-pause", label: "Pause auto page turn", keys: "Space", category: "Reading", scope: "reader" },
+  { id: "reader-bookmark", label: "Bookmark this page", keys: "Ctrl+B", category: "Reading", scope: "reader", grid: true },
+  { id: "reader-help", label: "Show or hide help", keys: "S", category: "Reading", scope: "reader", grid: true },
+  { id: "reader-focus", label: "Focus on the text", keys: "F", category: "Reading", scope: "reader", grid: true },
+  { id: "reader-fullscreen", label: "Full screen", keys: "F11", category: "Reading", scope: "reader", grid: true },
+  { id: "reader-leave", label: "Back to the library", keys: "Ctrl+W", category: "Reading", scope: "reader", grid: true },
   { id: "grid-move", label: "Move between books", keys: "←+↑+↓+→", category: "Books", grid: true },
   { id: "grid-quick-look", label: "Quick look", keys: "Space", category: "Books", grid: true },
   { id: "grid-open", label: "Open book", keys: "Enter", category: "Books", grid: true },

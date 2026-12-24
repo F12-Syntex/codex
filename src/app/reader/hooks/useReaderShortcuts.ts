@@ -9,7 +9,7 @@ export function useReaderShortcuts(actions: Record<string, () => void>) {
   const ref = useRef(actions);
   useEffect(() => { ref.current = actions; });
   useEffect(() => {
-    const list = SHORTCUT_REGISTRY.filter((s) => s.scope === "reader").map((s) => ({ id: s.id, keys: parseKeys(s.keys) }));
+    const list = SHORTCUT_REGISTRY.filter((s) => s.scope === "reader" && !s.grid).map((s) => ({ id: s.id, keys: parseKeys(s.keys) }));
     const handler = (e: KeyboardEvent) => {
       if (readerParked() || e.defaultPrevented || e.repeat || e.metaKey || shouldIgnoreShortcut(e)) return;
       const hit = list.find((s) => ref.current[s.id] && matchesShortcut(e, s.keys));

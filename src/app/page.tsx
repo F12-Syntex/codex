@@ -30,7 +30,7 @@ import { groupByView, type LibraryData, type MockItem } from "@/lib/mock-data";
 import { BOOK_SHELVES, currentRoute, goBack, navigate, useRoute, type NavView } from "@/lib/shell/nav";
 import { closeBook, currentSession, openBook, readerShown, useReaderSession } from "@/lib/shell/reader-session";
 import { toggleShellFlag, useShellFlag } from "@/lib/shell/ui-state";
-import { SHORTCUT_REGISTRY, matchesShortcut, parseKeys, shouldIgnoreShortcut } from "@/lib/shortcuts";
+import { SHORTCUT_REGISTRY, matchesShortcut, modalOpen, parseKeys, shouldIgnoreShortcut } from "@/lib/shortcuts";
 import { setTheme, startTheme, useTheme } from "@/lib/use-app-theme";
 import type { ImportResult } from "@shared/library/files";
 import type { BulkEditRequest, LibraryEvent } from "@shared/library/types";
@@ -188,8 +188,9 @@ export default function Home() {
       "list-view": () => setViewMode("list"),
     };
     const onKey = (e: KeyboardEvent) => {
-      // Not while typing, behind a dialog, or over an open book: those own the keyboard.
-      if (shouldIgnoreShortcut(e) || readerShown()) return;
+      // Not behind a dialog or over an open book: those own the keyboard. In a text field only the
+      // Ctrl shortcuts work: search and Buddy put the caret in theirs when they open.
+      if (readerShown() || (shouldIgnoreShortcut(e) && (!e.ctrlKey || modalOpen()))) return;
       if (e.altKey && e.key === "ArrowLeft") {
         e.preventDefault();
         goBack();

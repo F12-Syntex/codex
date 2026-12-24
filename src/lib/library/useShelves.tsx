@@ -98,7 +98,7 @@ export function useShelves(input: {
             addedAt: parseDbTime(item.addedAt),
             started: !!p,
             progress: p
-              ? bookProgress({ chapterIndex: p.chapter, totalChapters: p.totalChapters, page: p.page, totalPages: p.totalPages, finished: shelf === "finished" || p.finished })
+              ? bookProgress({ chapterIndex: p.chapter, totalChapters: p.totalChapters, page: p.page, totalPages: p.totalPages, number: p.number, numbered: p.numbered, finished: shelf === "finished" || p.finished })
               : shelf === "finished" ? 100 : 0,
           },
         });

@@ -20,7 +20,9 @@ export function StatsHero({ year }: { year: number }) {
   const { data } = useYearReview(year);
   const covers = (data?.topBooks ?? []).flatMap((b) => byPath.get(b.filePath) ?? []).slice(0, 3);
   const color = useBookColor(covers[0]?.cover);
-  const read = !!data && data.seconds > 0;
+  const read = !!data && data.seconds >= 60;
+  // A best month means something once there is some reading behind it.
+  const settled = !!data && data.seconds >= 5 * 3600;
 
   return (
     <header {...bookPlane(color)} className={cn("-mx-8 flex min-h-70 items-center gap-8 px-8 py-9", color ? "book-plane" : "bg-surface")}>
@@ -30,7 +32,7 @@ export function StatsHero({ year }: { year: number }) {
         </h1>
         <p className="mt-2 max-w-[52ch] text-base text-label-secondary">
           {read
-            ? <>{plural(data.finished, "book")} finished and {plural(data.pages, "page")} turned. {MONTHS_LONG[peakOf(data.months)]} was your best month, {WEEKDAYS_FULL[peakOf(data.weekdays)]} your best day.</>
+            ? <>{plural(data.finished, "book")} finished and {plural(data.pages, "page")} turned.{settled && <> {MONTHS_LONG[peakOf(data.months)]} was your best month, {WEEKDAYS_FULL[peakOf(data.weekdays)]} your best day.</>}</>
             : data && "Your reading time, streak and most read books appear here as you read."}
         </p>
       </div>

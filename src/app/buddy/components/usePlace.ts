@@ -68,7 +68,9 @@ export function usePlace(filePath: string): Place {
     }
     return finished >= 0 ? lower(chapterName(finished)) : undefined;
   };
-  return { upTo: place(), finished, chapterIndex: reading, chapterName, passage };
+  // A contents page or a cover isn't a finished chapter to talk about.
+  const story = !chapters || chapters.slice(0, finished + 1).some((c) => c.number !== null);
+  return { upTo: story || paraId ? place() : undefined, finished: story ? finished : -1, chapterIndex: reading, chapterName, passage };
 }
 
 /** "Chapter 5" reads as "chapter 5" mid-sentence; other titles keep their capitals. */

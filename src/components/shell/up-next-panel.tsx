@@ -35,7 +35,7 @@ function NextChapters({ item }: { item: MockItem }) {
         <PanelRow
           key={c.index}
           title={c.title}
-          note={c.index === at ? "You are here" : c.number ? `Chapter ${c.number}` : undefined}
+          note={c.index === at ? "You are here" : c.number && c.title !== `Chapter ${c.number}` ? `Chapter ${c.number}` : undefined}
           end={c.index === at ? undefined : `${c.minutes} min`}
           current={c.index === at}
           onClick={() => read(item, c.index === at || !c.paraId ? {} : { reveal: { chapterId: c.id, paraId: c.paraId } })}
