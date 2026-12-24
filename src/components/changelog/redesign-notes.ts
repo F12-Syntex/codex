@@ -3,7 +3,7 @@
  * (and when there is no connection). Keep them true: only what Codex really does.
  */
 export const REDESIGN = {
-  number: "2.5.0",
+  number: "2.5.1",
   notes: `**A new design.** Codex is one window now. Your library, the open book, Buddy, the story wiki, your notebook and your statistics are pages in it, and the sidebar takes you between them.
 
 - The bar at the bottom keeps the book you are reading, so you can look something up and go straight back to your place.
