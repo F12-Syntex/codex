@@ -78,7 +78,7 @@ export function parseSpeechModels(json: unknown): PaidVoiceModel[] {
 export interface PaidVoicesOptions {
   getApiKey: (service: VoiceService) => string | null;
   /** Where paid audio is kept between sessions. */
-  store?: Pick<AudioStore, "get" | "put">;
+  store?: Pick<AudioStore, "get" | "put" | "touch">;
   fetch?: typeof fetch;
   baseUrl?: string;
   now?: () => number;
@@ -210,9 +210,8 @@ export function createPaidVoices(opts: PaidVoicesOptions): PaidVoices {
     const { url, init } = googleRequest(model, voice, text, apiKey);
     const { pcm, costUsd } = await call(url, init, async (res) => {
       if (!res.ok) throw googleError(res.status, await res.text().catch(() => ""), now());
-      return parseGoogleReply(await res.json(), model, text, now());
+      return parseGoogleReply(await res.json(), model, text, now(), (usd) => spend(model, usd));
     });
-    spend(model, costUsd);
     return { audio: await toMp3(pcm), costUsd };
   };
 
@@ -267,6 +266,7 @@ export function createPaidVoices(opts: PaidVoicesOptions): PaidVoices {
       if (hit !== undefined) {
         memory.delete(key); // refresh LRU position
         memory.set(key, hit);
+        try { opts.store?.touch(voiceId, text); } catch { /* only its place in line */ }
         return kept(hit);
       }
       const running = inflight.get(key);

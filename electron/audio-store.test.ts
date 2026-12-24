@@ -105,3 +105,15 @@ test("a premium narrator still leaves characters with free voices", () => {
   const pick = pickVoice({ gender: "female", age: "adult" }, voices, paidVoiceId("google", "gemini-3.8-flash-tts", "Kore"), []);
   assert.equal(pick.voice, "en-US-AvaNeural");
 });
+
+test("saved audio: a clip replayed from memory counts as just heard", async () => {
+  const { open } = await setup();
+  const s = open();
+  const mb = new Uint8Array(1024 * 1024).fill(0xff);
+  const f = (async (url: string) => (url.includes("/models") ? new Response("{}") : new Response(mb, { headers: { "content-type": "audio/mpeg" } }))) as unknown as typeof fetch;
+  const pv = createPaidVoices({ getApiKey: () => "k", fetch: f, store: s });
+  for (const t of ["a", "b", "a"]) await pv.synthesize(V, t);
+  await s.setLimit(1);
+  assert.ok(await s.get(V, "a"));
+  assert.equal(await s.get(V, "b"), null);
+});

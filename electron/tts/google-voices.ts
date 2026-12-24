@@ -84,26 +84,44 @@ export function googleRequest(model: string, voice: string, text: string, apiKey
   };
 }
 
-/** The audio of a reply and what it cost. Throws when there is none, or only part of it. */
-export function parseGoogleReply(json: unknown, model: string, text: string, now: number): { pcm: Pcm; costUsd: number } {
+/** What a reply with audio cost: Google's own count, else an estimate from the length. */
+function costOf(r: GoogleReply, model: string, text: string, seconds: number, now: number): number {
+  const m = MODELS.find((x) => x.id === model);
+  if (!m) return 0;
+  const p = prices(m, now);
+  const tokensIn = r.usageMetadata?.promptTokenCount ?? text.length * TOKENS_PER_CHAR;
+  const tokensOut = r.usageMetadata?.candidatesTokenCount ?? seconds * AUDIO_TOKENS_PER_SECOND;
+  return tokensIn * p.textIn + tokensOut * p.audioOut;
+}
+
+/**
+ * The audio of a reply and what it cost. Throws when there is none, or only part of it.
+ * `bill` hears the cost of any audio made, also when it is then rejected: Google charges for it.
+ */
+export function parseGoogleReply(json: unknown, model: string, text: string, now: number, bill?: (costUsd: number) => void): { pcm: Pcm; costUsd: number } {
   const r = (json ?? {}) as GoogleReply;
   const c = r.candidates?.[0];
+  const parts = (c?.content?.parts ?? []).flatMap((p) => (p.inlineData?.data ? [p.inlineData] : []));
+  let pcm: Pcm | null = null;
+  let undecodable: unknown;
+  let costUsd = 0;
+  if (parts.length) {
+    try {
+      pcm = pcmFrom(Buffer.concat(parts.map((p) => Buffer.from(p.data!, "base64"))), parts[0].mimeType ?? "");
+    } catch (err) {
+      undecodable = err;
+    }
+    costUsd = costOf(r, model, text, pcm ? pcm.samples.length / pcm.sampleRate : 0, now);
+    bill?.(costUsd);
+  }
   if (r.promptFeedback?.blockReason || BLOCKED.has(c?.finishReason ?? "")) {
     throw new AIError("content_filtered", "Google won't read this passage aloud", { retryable: false });
   }
-  const parts = (c?.content?.parts ?? []).flatMap((p) => (p.inlineData?.data ? [p.inlineData] : []));
   if (!parts.length) throw new AIError("server", "Google returned no audio");
   // Cut off: half a passage must not be kept as if it were all of it.
   if (c?.finishReason === "MAX_TOKENS") throw new AIError("truncated", "Google stopped partway through this passage", { retryable: false });
-  const pcm = pcmFrom(Buffer.concat(parts.map((p) => Buffer.from(p.data!, "base64"))), parts[0].mimeType ?? "");
-
-  const m = MODELS.find((x) => x.id === model);
-  if (!m) return { pcm, costUsd: 0 };
-  const p = prices(m, now);
-  const seconds = pcm.samples.length / pcm.sampleRate;
-  const tokensIn = r.usageMetadata?.promptTokenCount ?? text.length * TOKENS_PER_CHAR;
-  const tokensOut = r.usageMetadata?.candidatesTokenCount ?? seconds * AUDIO_TOKENS_PER_SECOND;
-  return { pcm, costUsd: tokensIn * p.textIn + tokensOut * p.audioOut };
+  if (!pcm) throw undecodable;
+  return { pcm, costUsd };
 }
 
 interface GoogleErrorBody {

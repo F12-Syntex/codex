@@ -99,3 +99,12 @@ test("google voices: reads raw samples too, and refuses what it can't decode", (
   assert.throws(() => pcmFrom(Buffer.from("OggS...."), "audio/ogg"), code("bad_request"));
   assert.equal(pcmFrom(wav(1), "audio/wav").samples.length, 24_000);
 });
+
+test("google voices: audio that is cut short is still counted as paid for", async () => {
+  const cut = () => reply({ candidates: [{ content: { parts: [{ inlineData: { mimeType: "audio/wav", data: wav(1).toString("base64") } }] }, finishReason: "MAX_TOKENS" }] });
+  const { pv, calls, spent } = setup(cut);
+  await assert.rejects(pv.synthesize(KORE, "Call me Ishmael."), code("truncated"));
+  assert.equal(calls.length, 1);
+  assert.equal(spent.length, 1);
+  assert.ok(Math.abs(spent[0] - (10 * 0.5 + 50 * 9) / 1e6) < 1e-12);
+});

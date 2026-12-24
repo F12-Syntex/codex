@@ -19,6 +19,8 @@ const EXT = ".mp3";
 export interface AudioStore {
   get(voiceId: string, text: string): Promise<Buffer | null>;
   put(voiceId: string, text: string, audio: Buffer): Promise<void>;
+  /** Heard again without reading the file: it moves to the back of the line to be removed. */
+  touch(voiceId: string, text: string): void;
   stats(): SavedAudio;
   /** Null: keep everything. */
   setLimit(mb: number | null): Promise<SavedAudio>;
@@ -33,6 +35,7 @@ export function createAudioStore(db: SqlDb, dir: string, now: () => number = Dat
   const file = (hash: string) => path.join(dir, hash.slice(0, 2), hash + EXT);
   const total = () => Number(db.get<{ n: number | null }>("SELECT SUM(bytes) AS n FROM speech_audio")?.n ?? 0);
   const forget = (hash: string) => db.run("DELETE FROM speech_audio WHERE hash = ?", [hash]);
+  const used = (hash: string) => db.run("UPDATE speech_audio SET used_at = ? WHERE hash = ?", [now(), hash]);
   const limitMb = (): number | null => {
     const raw = db.get<{ value: string }>("SELECT value FROM settings WHERE key = ?", [LIMIT_KEY])?.value;
     if (raw === "none") return null;
@@ -61,13 +64,14 @@ export function createAudioStore(db: SqlDb, dir: string, now: () => number = Dat
       try {
         const audio = await fs.promises.readFile(file(hash));
         if (!audio.length) throw new Error("empty");
-        db.run("UPDATE speech_audio SET used_at = ? WHERE hash = ?", [now(), hash]);
+        used(hash);
         return audio;
       } catch {
         forget(hash);
         return null;
       }
     },
+    touch: (voiceId, text) => void used(nameOf(voiceId, text)),
     async put(voiceId, text, audio) {
       const hash = nameOf(voiceId, text);
       const to = file(hash);
