@@ -11,6 +11,9 @@ export function isNonStoryTitle(label: string): boolean {
   return NON_STORY_RE.test(label);
 }
 
+/** A page that only lists the chapters. Codex adds one at the front of most books. */
+export const isContentsTitle = (title: string): boolean => /^\s*(table\s+of\s+)?contents\s*$/i.test(title);
+
 /**
  * Build chapter labels from a TOC, skipping known non-story pages.
  * Returns a map of chapterIndex → 1-based display number.

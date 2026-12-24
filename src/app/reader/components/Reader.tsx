@@ -502,6 +502,10 @@ function OpenReader({ session }: ReaderProps) {
       setCurrentChapter(index);
       setCurrentPage(page);
     },
+    onSkipContents: () => {
+      reportPosition({ chapterIndex: 0, atChapterEnd: true, via: "page" });
+      setCurrentChapter(1);
+    },
     onReflow: setCurrentPage,
   });
 
@@ -1121,7 +1125,7 @@ function OpenReader({ session }: ReaderProps) {
     chapter: currentChapter, page: currentPage, totalPages, totalChapters,
     ...(numbered > 0 ? { number: chapterLabels[currentChapter] ?? null, numbered } : {}),
   }) : null;
-  const progress = bookProgress({ chapterIndex: currentChapter, totalChapters, page: currentPage, totalPages });
+  const progress = bookProgress({ chapterIndex: currentChapter, totalChapters, page: currentPage, totalPages, number: chapterLabels[currentChapter] ?? null, numbered });
   const speech = { voice: settings.ttsVoice, rate: settings.ttsRate, pitch: settings.ttsPitch, volume: settings.ttsVolume };
   const bookmarked = !!bookmarkState.currentBookmark;
   const scrolls = settings.pageFlow === "scroll";

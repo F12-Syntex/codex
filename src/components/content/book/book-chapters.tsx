@@ -2,12 +2,10 @@
 
 import { Check } from "@/components/icons";
 import { useLibrary } from "@/components/shell/library-context";
+import { isContentsTitle } from "@/lib/chapter-labels";
 import type { OutlineChapter } from "@/lib/library/useBookOutline";
 import type { MockItem } from "@/lib/mock-data";
 import { cn } from "@/lib/utils";
-
-/** The contents page would list this same list. */
-const CONTENTS = /^\s*(table\s+of\s+)?contents\s*$/i;
 
 /** Every chapter: read, where you are, how long it takes. A click opens the book there. */
 export function BookChapters({ item, chapters, at, finished }: {
@@ -20,7 +18,7 @@ export function BookChapters({ item, chapters, at, finished }: {
   const { read } = useLibrary();
   return (
     <ol className="-mx-2">
-      {chapters.filter((c) => !CONTENTS.test(c.title)).map((c) => {
+      {chapters.filter((c) => !isContentsTitle(c.title)).map((c) => {
         const here = !finished && c.index === at;
         const done = finished || (at !== null && c.index < at);
         return (

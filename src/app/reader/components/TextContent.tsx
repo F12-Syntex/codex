@@ -1385,8 +1385,8 @@ export function TextContent({
           box-shadow: 0 0 0 0.12em color-mix(in srgb, var(--wiki-c) 12%, transparent);
         }
         .wiki-entity-blue, .wiki-entity-amber, .wiki-entity-emerald, .wiki-entity-rose, .wiki-entity-violet {
-          color: color-mix(in srgb, var(--wiki-c) 62%, currentColor);
-          text-decoration-color: color-mix(in srgb, var(--wiki-c) 40%, transparent);
+          /* The words stay the author's: only the line under a name says what kind it is. */
+          text-decoration-color: color-mix(in srgb, var(--wiki-c) 70%, transparent);
         }
         .wiki-entity-blue { --wiki-c: var(--system-blue); }
         .wiki-entity-amber { --wiki-c: var(--system-orange); }

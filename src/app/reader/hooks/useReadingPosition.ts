@@ -15,7 +15,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { BookContentV2, ChapterId, ParaId, RenderedChapter } from "@shared/pipeline/types";
 import { resolveAnchor } from "@shared/pipeline/build";
-import type { ChapterLabels } from "@/lib/chapter-labels";
+import { isContentsTitle, type ChapterLabels } from "@/lib/chapter-labels";
 import type { PageAnchor, PageInfo, PositionControl } from "./usePageAnchor";
 
 interface SavedPosition {
@@ -50,13 +50,15 @@ interface UseReadingPositionOptions {
   skipRestore: boolean;
   onSkipRestore: () => void;
   onRestore: (chapterIndex: number, page: number) => void;
+  /** Opened for the first time, and the first page only lists the chapters. */
+  onSkipContents: () => void;
   onReflow: (page: number) => void;
 }
 
 const samePoint = (a: PageInfo["start"], b: PageInfo["start"]) => a?.paraId === b?.paraId && a?.offset === b?.offset;
 
 export function useReadingPosition({
-  filePath, book, chapter, chapterId, currentChapter, currentPage, totalPages, chapterLabels, skipRestore, onSkipRestore, onRestore, onReflow,
+  filePath, book, chapter, chapterId, currentChapter, currentPage, totalPages, chapterLabels, skipRestore, onSkipRestore, onRestore, onSkipContents, onReflow,
 }: UseReadingPositionOptions): {
   /** For `TextContent`. */
   control: PositionControl;
@@ -88,7 +90,11 @@ export function useReadingPosition({
     const load = window.electronAPI?.getSetting(key) ?? Promise.resolve(null);
     load
       .then((raw) => {
-        if (!raw) return;
+        if (!raw) {
+          // A book opened for the first time starts at the story: the sleeve already lists the chapters.
+          if (chapters.length > 1 && isContentsTitle(chapters[0].title)) onSkipContents();
+          return;
+        }
         const p = JSON.parse(raw) as Partial<SavedPosition>;
         const byId = p.chapterId ? chapters.findIndex((c) => c.id === p.chapterId) : -1;
         const index = byId >= 0 ? byId : Math.max(0, Math.min(Number(p.chapter) || 0, chapters.length - 1));

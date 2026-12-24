@@ -18,7 +18,7 @@ export function useBrowseContext(progress: ReadingProgressMap, overview: Library
   return React.useMemo<BrowseContext>(() => ({
     progress: (i) => {
       const p = progress[i.filePath];
-      return p ? bookProgress({ chapterIndex: p.chapter, totalChapters: p.totalChapters, page: p.page, totalPages: p.totalPages, finished: p.finished }) : null;
+      return p ? bookProgress({ chapterIndex: p.chapter, totalChapters: p.totalChapters, page: p.page, totalPages: p.totalPages, number: p.number, numbered: p.numbered, finished: p.finished }) : null;
     },
     lastRead: (i) => progress[i.filePath]?.lastReadAt,
     finished: (i) => !!progress[i.filePath]?.finished,
