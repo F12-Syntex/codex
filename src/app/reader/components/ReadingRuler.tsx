@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useReducedMotion } from "motion/react";
 import { lineAt, linesOf, rulerBand, type TextLine } from "@shared/reader-comfort";
+import { readerParked } from "@/lib/shell/reader-session";
 import { shouldIgnoreShortcut } from "@/lib/shortcuts";
 import { pageBoxes } from "../lib/page-geometry";
 
@@ -37,8 +38,6 @@ interface ReadingRulerProps extends RulerSettings {
   /** Changes with the text layout. */
   layoutKey: string;
   content: unknown;
-  /** Paper colour the other lines fade into. */
-  paper: string;
   /** ↓ on the last line / ↑ on the first. */
   onTurn: (dir: "next" | "prev") => void;
   /** The arrow keys moved the band to this height (scrolling pages bring it into view). */
@@ -46,7 +45,7 @@ interface ReadingRulerProps extends RulerSettings {
 }
 
 export function ReadingRuler({
-  lines: count, dim, sliderRef, pageRef, currentPage, stride, pageWidth, columnPitch, columnGap, linePx, fontSize, layoutKey, content, paper, onTurn, onBand,
+  lines: count, dim, sliderRef, pageRef, currentPage, stride, pageWidth, columnPitch, columnGap, linePx, fontSize, layoutKey, content, onTurn, onBand,
 }: ReadingRulerProps) {
   const reduce = useReducedMotion();
   const [textLines, setTextLines] = useState<TextLine[]>([]);
@@ -97,7 +96,7 @@ export function ReadingRuler({
       });
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || shouldIgnoreShortcut(e)) return;
+      if (readerParked() || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || shouldIgnoreShortcut(e)) return;
       if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
       e.preventDefault();
       pointer.current = null;
@@ -133,7 +132,7 @@ export function ReadingRuler({
           height: band.bottom - band.top,
           transform: `translate(${band.column * columnPitch - 8}px, ${band.top}px)`,
           transition: reduce ? "none" : "transform 0.16s cubic-bezier(0.32, 0.72, 0, 1), height 0.16s cubic-bezier(0.32, 0.72, 0, 1)",
-          boxShadow: `0 0 0 200vmax color-mix(in srgb, ${paper} ${dim}%, transparent)`,
+          boxShadow: `0 0 0 200vmax color-mix(in srgb, var(--canvas) ${dim}%, transparent)`,
         }}
       />
     </div>

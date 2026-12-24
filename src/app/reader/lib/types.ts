@@ -45,6 +45,10 @@ export interface ReaderSettings {
   textPadding: number;
   maxTextWidth: number;
   pageFlow: PageFlow;
+  /** The paragraph being read in full ink, the ones around it a step back. */
+  lyrics: boolean;
+  /** The contents column beside the text. */
+  sleeve: boolean;
   animatedPageTurn: boolean;
   immersiveMode: boolean;
   /** em added between letters / words. */
@@ -63,7 +67,7 @@ export interface ReaderSettings {
   autoTurnWpm: number;
   /** Cards beside the page about who and what is on it. */
   sceneCompanion: boolean;
-  /** Keep the Scene panel open beside the page (the text column makes room for it). */
+  /** The help column was left open, so it opens with the book. */
   scenePinned: boolean;
   /** Tint the page edges to match the mood of the text. */
   sceneAmbience: boolean;
@@ -89,6 +93,7 @@ export interface TTSState {
   currentParagraph: number;
 }
 
+/** Class names per paper, for surfaces that aren't on the tokens (the comic reader). */
 export interface ThemeClasses {
   bg: string;
   bgRaw: string;

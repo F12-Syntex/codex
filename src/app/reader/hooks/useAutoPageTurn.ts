@@ -12,6 +12,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { autoTurnMs } from "@shared/reading-pace";
+import { readerParked } from "@/lib/shell/reader-session";
 
 export type AutoTurnStatus = "off" | "running" | "paused" | "waiting";
 
@@ -38,7 +39,7 @@ interface UseAutoPageTurnOptions {
 }
 
 function interrupted(): boolean {
-  if (document.hidden) return true;
+  if (document.hidden || readerParked()) return true;
   const sel = window.getSelection();
   if (sel && !sel.isCollapsed && sel.toString().trim()) return true;
   const el = document.activeElement as HTMLElement | null;

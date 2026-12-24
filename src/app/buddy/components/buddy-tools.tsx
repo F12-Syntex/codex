@@ -114,7 +114,7 @@ export function BuddyTools({ item, place, chat }: { item: MockItem; place: Place
 
       {t.tool === "recap" && (
         <RecapSheet
-          key={t.run} {...common}
+          key={t.run} {...common} chapterLabel={place.chapterName}
           speech={{ voice: settings.ttsVoice, rate: settings.ttsRate, pitch: settings.ttsPitch, volume: settings.ttsVolume }}
           onEntityClick={(entryId) => navigate({ view: "wiki", book: filePath, entryId })}
         />

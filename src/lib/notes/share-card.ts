@@ -25,74 +25,32 @@ export interface CardContent {
   color?: HighlightColor;
 }
 
-/** Marker band and deep "Ink" gradient per highlight colour. */
-const PALETTE: Record<HighlightColor, { band: string; deep: [string, string] }> = {
-  yellow: { band: "#ffe27a", deep: ["#6b4a12", "#2c1d08"] },
-  green: { band: "#b5e8b0", deep: ["#1f5a42", "#0c261d"] },
-  blue: { band: "#b3d7ff", deep: ["#234a86", "#0e1c3a"] },
-  pink: { band: "#ffc2d1", deep: ["#8a2c4c", "#38101f"] },
-  purple: { band: "#dcc6f7", deep: ["#553085", "#201036"] },
+/** Marker band and deep "Ink" paper per highlight colour. */
+const PALETTE: Record<HighlightColor, { band: string; deep: string }> = {
+  yellow: { band: "#ffe27a", deep: "#6b4a12" },
+  green: { band: "#b5e8b0", deep: "#1f5a42" },
+  blue: { band: "#b3d7ff", deep: "#234a86" },
+  pink: { band: "#ffc2d1", deep: "#8a2c4c" },
+  purple: { band: "#dcc6f7", deep: "#553085" },
 };
 
-interface Paper { ink: string; soft: string; mark: string; rule: string; grain: number }
+interface Paper { ink: string; soft: string; mark: string; rule: string }
 const PAPERS: Record<CardStyle, Paper> = {
-  paper: { ink: "#33281c", soft: "#7a6751", mark: "#b08a57", rule: "#33281c26", grain: 0.05 },
-  marker: { ink: "#1f1f22", soft: "#6a6a72", mark: "#1f1f22", rule: "#1f1f221f", grain: 0.025 },
-  night: { ink: "#f3efe6", soft: "#a7a196", mark: "#d9b57a", rule: "#f3efe626", grain: 0.05 },
-  ink: { ink: "#ffffff", soft: "#ffffffbf", mark: "#ffffff8c", rule: "#ffffff33", grain: 0.05 },
+  paper: { ink: "#33281c", soft: "#7a6751", mark: "#b08a57", rule: "#33281c26" },
+  marker: { ink: "#1f1f22", soft: "#6a6a72", mark: "#1f1f22", rule: "#1f1f221f" },
+  night: { ink: "#f3efe6", soft: "#a7a196", mark: "#d9b57a", rule: "#f3efe626" },
+  ink: { ink: "#ffffff", soft: "#ffffffbf", mark: "#ffffff8c", rule: "#ffffff33" },
 };
 
 function background(ctx: CanvasRenderingContext2D, style: CardStyle, color: HighlightColor): void {
-  const [w, h] = [CARD_WIDTH, CARD_HEIGHT];
-  const linear = (a: string, b: string) => {
-    const g = ctx.createLinearGradient(0, 0, w * 0.4, h);
-    g.addColorStop(0, a);
-    g.addColorStop(1, b);
-    return g;
-  };
-  ctx.fillStyle = style === "paper" ? linear("#f8f1e0", "#eee1c6")
-    : style === "marker" ? linear("#ffffff", "#f5f4f0")
-      : style === "night" ? linear("#1d1c21", "#0d0d10")
-        : linear(...PALETTE[color].deep);
-  ctx.fillRect(0, 0, w, h);
-  if (style === "night" || style === "ink") {
-    const glow = ctx.createRadialGradient(w * 0.85, 0, 0, w * 0.85, 0, h * 0.8);
-    glow.addColorStop(0, style === "night" ? "rgb(217 181 122 / 0.16)" : "rgb(255 255 255 / 0.16)");
-    glow.addColorStop(1, "rgb(255 255 255 / 0)");
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, w, h);
-  }
-}
-
-/** Fine paper grain from a fixed seed, so a card is the same every time it is drawn. */
-function grain(ctx: CanvasRenderingContext2D, alpha: number): void {
-  const size = 200;
-  const tile = document.createElement("canvas");
-  tile.width = tile.height = size;
-  const t = tile.getContext("2d");
-  if (!t) return;
-  const data = t.createImageData(size, size);
-  let seed = 7;
-  for (let i = 0; i < data.data.length; i += 4) {
-    seed = (seed * 16807) % 2147483647;
-    const v = seed % 256;
-    data.data[i] = data.data[i + 1] = data.data[i + 2] = v;
-    data.data[i + 3] = Math.round(255 * alpha);
-  }
-  t.putImageData(data, 0, 0);
-  const pattern = ctx.createPattern(tile, "repeat");
-  if (!pattern) return;
-  ctx.save();
-  ctx.globalCompositeOperation = "overlay";
-  ctx.fillStyle = pattern;
+  ctx.fillStyle = style === "ink" ? PALETTE[color].deep : { paper: "#f4ecd8", marker: "#ffffff", night: "#17161a" }[style];
   ctx.fillRect(0, 0, CARD_WIDTH, CARD_HEIGHT);
-  ctx.restore();
 }
 
 /** Returns true when the passage was too long and had to be cut. */
 export async function drawShareCard(canvas: HTMLCanvasElement, content: CardContent, style: CardStyle): Promise<boolean> {
-  const serif = getComputedStyle(document.documentElement).getPropertyValue("--font-serif").trim();
-  const family = `${serif ? `${serif}, ` : ""}Georgia, serif`;
+  const bookFont = getComputedStyle(document.documentElement).getPropertyValue("--font-book").trim();
+  const family = bookFont || "Georgia, serif";
   const text = stripOuterQuotes(content.text);
   const title = content.bookTitle.trim();
   const author = content.author.trim();
@@ -163,13 +121,6 @@ export async function drawShareCard(canvas: HTMLCanvasElement, content: CardCont
     ctx.fillText(line, margin, y + fit.size * 0.32);
   });
 
-  if (style === "paper") {
-    ctx.strokeStyle = paper.rule;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(48, 48, CARD_WIDTH - 96, CARD_HEIGHT - 96);
-    ctx.strokeRect(58, 58, CARD_WIDTH - 116, CARD_HEIGHT - 116);
-  }
-  grain(ctx, paper.grain);
   return fit.truncated;
 }
 

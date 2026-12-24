@@ -17,3 +17,8 @@ export function visibleChapterNo(title: string | undefined, no: number | null | 
   if (no == null) return null;
   return redundantChapterNo(title, no) ? null : no;
 }
+
+/** "Chapter 3: The Storm" → "The Storm", where the number has a place of its own. */
+export function bareTitle(title: string): string {
+  return title.replace(/^\s*(chapter|chap\.|ch\.)\s+(\d+|[ivxlcdm]+)\s*[.:\-–—]+\s*(?=\S)/i, "").replace(/^\s*(\d+|[ivxlcdm]+)\.\s+(?=\S)/i, "");
+}

@@ -13,6 +13,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from 
 import { useReducedMotion } from "motion/react";
 import { OverscrollGate, scrollPageAt, type ScrollMetrics } from "@shared/reader-comfort";
 import { scaleOffset } from "@shared/pipeline/source-selection";
+import { readerParked } from "@/lib/shell/reader-session";
 import { shouldIgnoreShortcut } from "@/lib/shortcuts";
 import { firstPointBelow, paraLength, parasBetween, topOf } from "../lib/page-geometry";
 import type { PositionControl } from "./usePageAnchor";
@@ -36,13 +37,15 @@ interface UseScrollFlowOptions {
   onVisibleRange?: (first: number, last: number) => void;
   /** Scrolled on past the end (or back past the start) of the chapter. */
   onPastEdge?: (dir: "next" | "prev") => void;
+  /** Something stands over the text: its keys aren't for scrolling. */
+  covered: boolean;
   /** ↑/↓ belong to the reading ruler while it is on. */
   arrowKeys: boolean;
 }
 
 export function useScrollFlow({
   enabled, control, scrollerRef, sliderRef, chapterId, currentPage, viewHeight, stride, layoutKey, content, animated,
-  onScrolled, onVisibleRange, onPastEdge, arrowKeys,
+  onScrolled, onVisibleRange, onPastEdge, covered, arrowKeys,
 }: UseScrollFlowOptions): { relocate: () => void; scrollToY: (y: number, smooth?: boolean) => void } {
   const { anchorRef, restored, resolve, onReflow, onPageInfo } = control;
   const reduce = useReducedMotion();
@@ -133,7 +136,12 @@ export function useScrollFlow({
       y = topOf(slider, index, el?.dataset.paraId === a.paraId ? scaleOffset(a.offset, a.length, paraLength(el)) : 0);
       if (y < 0) return;
     }
-    go(y, { smooth: false, keep: true });
+    // Already there to the pixel (a row under the text came or went): the text must not twitch.
+    const view = scrollerRef.current;
+    const top = view && !a.atStart ? firstPointBelow(slider, view.scrollTop) : null;
+    const settled = !!top && top.paraId === a.paraId && top.offset === a.offset && top.length === a.length;
+    if (!settled) go(y, { smooth: false, keep: true });
+    else y = view!.scrollTop;
     const m = metrics();
     const page = scrollPageAt(Math.min(y, m.max), m);
     a.page = page;
@@ -141,7 +149,7 @@ export function useScrollFlow({
     // The words win over a page number counted at another size (reopening a book).
     seenPage.current = askedPage.current;
     if (page !== askedPage.current) onReflow(page);
-  }, [on, sliderRef, anchorRef, chapterId, resolve, go, metrics, onReflow]);
+  }, [on, sliderRef, scrollerRef, anchorRef, chapterId, resolve, go, metrics, onReflow]);
 
   // A new chapter starts at its top, whatever the last one was scrolled to.
   useLayoutEffect(() => {
@@ -217,7 +225,7 @@ export function useScrollFlow({
     };
     const onPointer = () => { heading.current = null; };
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || shouldIgnoreShortcut(e)) return;
+      if (covered || readerParked() || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || shouldIgnoreShortcut(e)) return;
       const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
       if (step && arrowKeys) {
         e.preventDefault();
@@ -242,7 +250,7 @@ export function useScrollFlow({
       el.removeEventListener("pointerdown", onPointer);
       window.removeEventListener("keydown", onKey);
     };
-  }, [on, scrollerRef, metrics, report, settle, reportRange, go, animated, arrowKeys]);
+  }, [on, scrollerRef, metrics, report, settle, reportRange, go, animated, covered, arrowKeys]);
 
   const scrollToY = useCallback((y: number, smooth = true) => go(y, { smooth: smooth && animated }), [go, animated]);
   return { relocate, scrollToY };

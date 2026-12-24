@@ -34,7 +34,7 @@ function GoToBody({ chapters, onGo }: Pick<GoToDialogProps, "chapters" | "onGo">
   const at = Math.min(sel, targets.length - 1);
 
   return (
-    <GlassModal.Body>
+    <GlassModal.Body className="pt-1">
       <div
         onKeyDown={(e) => {
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {

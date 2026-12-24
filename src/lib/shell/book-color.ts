@@ -8,7 +8,7 @@
 
 import { useEffect, useState } from "react";
 
-const KEY = "codex:book-colors";
+const KEY = "codex:book-colors-2";
 const MAX = 2000;
 let cache: Map<string, string> | null = null;
 const pending = new Map<string, Promise<string | null>>();
@@ -35,7 +35,7 @@ function dominant(data: Uint8ClampedArray): string | null {
     const min = Math.min(r, g, b);
     const sat = max === 0 ? 0 : (max - min) / max;
     // Greys, near-black and paper white say nothing about a book; they only count when nothing else does.
-    const w = 0.02 + sat * sat * (max / 255);
+    const w = 0.01 + sat ** 3 * (max / 255);
     const key = ((r >> 5) << 6) | ((g >> 5) << 3) | (b >> 5);
     const bin = bins.get(key) ?? { w: 0, r: 0, g: 0, b: 0 };
     bin.w += w; bin.r += r * w; bin.g += g * w; bin.b += b * w;

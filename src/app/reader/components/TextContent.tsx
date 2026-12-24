@@ -1,26 +1,27 @@
 "use client";
 
 import { useRef, useEffect, useLayoutEffect, useState, useCallback, useMemo } from "react";
-import { MessageCircle, X, Sparkles, ArrowRight } from "@/components/icons";
+import { X, ArrowRight } from "@/components/icons";
 import type { RenderedPara } from "@shared/pipeline/types";
 import type { BranchChoice } from "@shared/assistant/types";
-import { BLOCK_ELEMENTS } from "@shared/pipeline/html";
-import { wordRangesInNodes } from "@shared/pipeline/speech";
 import { Button } from "@/components/ui/button";
 import { TypingDots } from "@/components/ui/typing-dots";
 import type { SelectionActions } from "@/lib/assistant/selection";
 import { AI_FORMATTING_STYLES } from "@/lib/ai-formatting-css";
 import { GAME_ELEMENT_STYLES } from "@/lib/game-elements-css";
+import { GAME_CARD_PLANES } from "../lib/game-cards";
+import { wordRange } from "./listen/word-range";
 import { CommentInput } from "./CommentInput";
 import { CommentAvatar, ImageParagraph, Paragraph } from "./Paragraph";
-import type { PageFlow, ThemeClasses, ReadingTheme, TTSStatus, TTSHighlightMode } from "../lib/types";
+import type { PageFlow, ReadingTheme, TTSStatus, TTSHighlightMode } from "../lib/types";
 import { SelectionToolbar } from "./SelectionToolbar";
 import { flashPassage } from "../lib/highlight-selection";
 import { hyphenateHtml, type ParaIndent, type TextAlign } from "@shared/reader-comfort";
-import { isLightPaper, paperBase } from "../lib/theme";
+import { paperBase } from "../lib/theme";
 import { hasNativeHyphens } from "../lib/native-hyphens";
 import { usePageAnchor, type PositionControl } from "../hooks/usePageAnchor";
 import { useScrollFlow } from "../hooks/useScrollFlow";
+import { useLitPara } from "../hooks/useLitPara";
 import { scrollPages } from "@shared/reader-comfort";
 import { ReadingRuler, type RulerSettings } from "./ReadingRuler";
 
@@ -54,7 +55,13 @@ interface TextContentProps {
   extraParagraphs?: string[];
   /** Live preview of a branch continuation being written. */
   streamText?: string;
-  theme: ThemeClasses;
+  paper: ReadingTheme;
+  /** The paragraph being read in full ink, the ones around it a step back. */
+  lyrics: boolean;
+  /** Another view stands over the text, which keeps its place underneath. */
+  covered?: boolean;
+  /** Which paragraph that is (-1 = none). Pass a stable function. */
+  onLit: (index: number) => void;
   fontFamily: string;
   fontSize: number;
   lineHeight: number;
@@ -77,8 +84,8 @@ interface TextContentProps {
   currentPage: number;
   totalPages: number;
   onMeasure: (totalPages: number) => void;
-  /** Free space on each side of the text block, in px (from the window edge to the text). */
-  onGutterChange?: (px: number) => void;
+  /** The first line has left the top of the page. */
+  onScrolledUnder?: (under: boolean) => void;
   /** First and last paragraph index visible on the current page. */
   onVisibleRangeChange?: (first: number, last: number) => void;
   onPageRequest?: (page: number) => void;
@@ -99,7 +106,6 @@ interface TextContentProps {
   ttsHighlightMode?: TTSHighlightMode;
   ttsShowReadMark?: boolean;
   onPlayFromParagraph?: (paraIndex: number) => void;
-  readingTheme?: ReadingTheme;
   filePath: string;
   chapterIndex: number;
   /** Entity highlights are in the html (pipeline layer 5/6); these handle clicks on them. */
@@ -140,74 +146,10 @@ interface TextContentProps {
 /** Comment badges sit this far into the column gap / page margin (badge 10px off the column + up to 34px). */
 const BADGE_GUTTER = 44;
 
-// Selection highlight colors per reading theme
-const SELECTION_COLORS: Record<string, { bg: string; fg: string }> = {
-  dark: { bg: "oklch(0.60 0.20 264 / 45%)", fg: "white" },
-  light: { bg: "oklch(0.60 0.20 264 / 35%)", fg: "black" },
-  sepia: { bg: "oklch(0.60 0.14 55 / 40%)", fg: "#3d2b1f" },
-  sage: { bg: "oklch(0.60 0.10 150 / 40%)", fg: "#1d2620" },
-  dusk: { bg: "oklch(0.62 0.12 60 / 45%)", fg: "white" },
-};
-
-// TTS word highlight colors — more prominent than selection
-const TTS_HIGHLIGHT_COLORS: Record<string, { bg: string; fg: string }> = {
-  dark: { bg: "oklch(0.65 0.18 264 / 40%)", fg: "white" },
-  light: { bg: "oklch(0.55 0.18 264 / 30%)", fg: "black" },
-  sepia: { bg: "oklch(0.65 0.14 55 / 35%)", fg: "#3d2b1f" },
-  sage: { bg: "oklch(0.58 0.11 150 / 32%)", fg: "#1d2620" },
-  dusk: { bg: "oklch(0.68 0.12 65 / 38%)", fg: "white" },
-};
-
-// TTS paragraph highlight colors — subtle background
-const TTS_PARA_COLORS: Record<string, string> = {
-  dark: "oklch(0.65 0.15 264 / 12%)",
-  light: "oklch(0.55 0.15 264 / 10%)",
-  sepia: "oklch(0.65 0.12 55 / 12%)",
-  sage: "oklch(0.55 0.10 150 / 12%)",
-  dusk: "oklch(0.70 0.11 65 / 12%)",
-};
+/** Narrower than this and the page is one column. */
+const TWO_COLUMNS_FROM = 1060;
 
 const EMPTY_COMMENTS = new Map<number, ReaderComment[]>();
-
-/**
- * DOM range of word `wordIndex` in a paragraph, counted exactly like the speech projection:
- * text nodes in page order, `[data-tts-skip]` subtrees excluded, `<br>`/block boundaries are
- * whitespace (`wordRangesInNodes`, AI_AUDIT S2-9).
- */
-function wordRangeIn(paraEl: Element, wordIndex: number): Range | null {
-  const root = paraEl.querySelector("[data-para-content]") ?? paraEl;
-  const nodes: (Text | null)[] = [];
-  const texts: string[] = [];
-  const sep = () => { nodes.push(null); texts.push("\n"); };
-  const walk = (n: Node) => {
-    if (n.nodeType === Node.TEXT_NODE) {
-      nodes.push(n as Text);
-      texts.push(n.textContent ?? "");
-      return;
-    }
-    if (n.nodeType !== Node.ELEMENT_NODE) return;
-    const el = n as Element;
-    if (el.hasAttribute("data-tts-skip")) return;
-    const tag = el.tagName.toLowerCase();
-    if (tag === "br") { sep(); return; }
-    const block = BLOCK_ELEMENTS.has(tag);
-    if (block) sep();
-    for (const c of Array.from(el.childNodes)) walk(c);
-    if (block) sep();
-  };
-  for (const c of Array.from(root.childNodes)) walk(c);
-  const ranges = wordRangesInNodes(texts, wordIndex);
-  if (ranges.length === 0) return null;
-  const first = ranges[0];
-  const last = ranges[ranges.length - 1];
-  const a = nodes[first.node];
-  const b = nodes[last.node];
-  if (!a || !b) return null;
-  const r = new Range();
-  r.setStart(a, first.start);
-  r.setEnd(b, last.end);
-  return r;
-}
 
 export function TextContent({
   chapterTitle,
@@ -216,7 +158,10 @@ export function TextContent({
   truncateAfter = null,
   extraParagraphs = [],
   streamText = "",
-  theme,
+  paper,
+  lyrics,
+  covered = false,
+  onLit,
   fontFamily,
   fontSize,
   lineHeight,
@@ -234,7 +179,7 @@ export function TextContent({
   currentPage,
   totalPages,
   onMeasure,
-  onGutterChange,
+  onScrolledUnder,
   onVisibleRangeChange,
   onPageRequest,
   revealParaIndex = null,
@@ -248,7 +193,6 @@ export function TextContent({
   ttsHighlightMode = "both",
   ttsShowReadMark = true,
   onPlayFromParagraph,
-  readingTheme: readingThemeProp,
   filePath,
   chapterIndex,
   onEntityClick,
@@ -310,11 +254,14 @@ export function TextContent({
   const [containerWidth, setContainerWidth] = useState(0);
   const [contentFitsSingleCol, setContentFitsSingleCol] = useState(false);
   const singleColFrozenRef = useRef(false);
-  const [slideClass] = useState<string | null>(null);
+  /** Margin above and below the text. The bar above has its own room, so it is smaller than at the sides. */
+  const [padY, setPadY] = useState(0);
+  /** Paragraphs on the page (pages mode). */
+  const [pageRange, setPageRange] = useState<[number, number]>([0, 0]);
 
   const scrolling = flow === "scroll";
   const columnGap = 48;
-  const forceSingleCol = containerWidth > 0 && containerWidth < 1200;
+  const forceSingleCol = containerWidth > 0 && containerWidth < TWO_COLUMNS_FROM;
   const useSingleCol = scrolling || forceSingleCol || contentFitsSingleCol;
   // In single-col mode clamp column to at least 800px so CSS columns won't split
   const colWidth = useSingleCol
@@ -336,7 +283,7 @@ export function TextContent({
   const scroll = useScrollFlow({
     enabled: scrolling, control: position, scrollerRef: outerRef, sliderRef, chapterId, currentPage,
     viewHeight: laidOut ? contentHeight : 0, stride: scrollStride, layoutKey, content: shown, animated,
-    onScrolled, onVisibleRange: onVisibleRangeChange, onPastEdge, arrowKeys: !ruler,
+    onScrolled, onVisibleRange: onVisibleRangeChange, onPastEdge, covered, arrowKeys: !ruler,
   });
   const { scrollToY } = scroll;
   const relocate = scrolling ? scroll.relocate : pages.relocate;
@@ -355,6 +302,11 @@ export function TextContent({
     const line = fontSize * lineHeight;
     if (top > contentHeight - line * 2 && top < contentHeight + line * 3) scrollToY(y - contentHeight * 0.2);
   }, [contentHeight, fontSize, lineHeight, scrollToY]);
+  useLitPara({
+    enabled: lyrics && !ruler && !speedReaderActive, covered, scrolling, scrollerRef: outerRef, sliderRef,
+    spoken: ttsStatus && ttsStatus !== "idle" ? ttsParagraphIndex : -1,
+    range: pageRange, layoutKey, content: shown, onLit,
+  });
   /** Distance between the left edges of adjacent layout columns. */
   const columnPitch = useSingleCol ? stride : stride / 2;
 
@@ -369,17 +321,18 @@ export function TextContent({
     // Comment badges hang in the right margin: keep at least that much room beside the page.
     const sidePad = commentsEnabled ? Math.max(padding, BADGE_GUTTER + 4) : padding;
     const innerW = outerW - sidePad * 2;
-    const innerH = outer.clientHeight - padding * 2;
+    const edge = Math.min(padding, scrolling ? 24 : Math.round(outer.clientHeight * 0.06));
+    const innerH = outer.clientHeight - edge * 2;
     // Measure: a column never exceeds maxTextWidth or 70ch. A single-column
     // page is one such column; a two-column spread is two plus the gap.
     const colMax = Math.min(maxTextWidth, Math.round(70 * (measureCh(fontFamily, fontSize) + letterSpacing * fontSize)));
-    const singleCol = scrolling || outerW < 1200 || singleColFrozenRef.current;
+    const singleCol = scrolling || outerW < TWO_COLUMNS_FROM || singleColFrozenRef.current;
     const pw = Math.max(1, Math.min(innerW, singleCol ? colMax : colMax * 2 + columnGap));
 
     setContainerWidth(outerW);
     setPageWidth(pw);
     setContentHeight(innerH);
-
+    setPadY(edge);
   }, [padding, maxTextWidth, columnGap, fontFamily, fontSize, letterSpacing, commentsEnabled, scrolling]);
 
   // Count pages from the laid-out DOM. Runs after every commit that can change the layout, so the
@@ -462,11 +415,13 @@ export function TextContent({
       }
     }
     onVisibleRangeChange(Math.max(0, first), Math.max(0, last));
+    setPageRange((cur) => (cur[0] === first && cur[1] === last ? cur : [first, last]));
   }, [scrolling, currentPage, stride, pageWidth, onVisibleRangeChange, shown, totalPages, layoutKey]);
 
   // Reveal a paragraph (bookmark, citation, branch): turn to its page once laid out.
   useEffect(() => {
-    if (revealParaIndex === null || revealParaIndex < 0 || stride <= 0) return;
+    // Before the first measure the column has no width, and everything seems to lie at the end.
+    if (revealParaIndex === null || revealParaIndex < 0 || !laidOut) return;
     const slider = sliderRef.current;
     if (!slider) return;
     // The chapter title repeated as a paragraph isn't rendered: show the one after it.
@@ -490,11 +445,18 @@ export function TextContent({
       // A located spot (search match, link target) has its own marking.
       if (mark || !revealLocate) flashPassage(mark ?? el);
     }
-  }, [revealParaIndex, revealMark, revealLocate, stride, totalPages, onPageRequest, onRevealed, scrolling, scrollToY, contentHeight]);
+  }, [revealParaIndex, revealMark, revealLocate, laidOut, stride, totalPages, onPageRequest, onRevealed, scrolling, scrollToY, contentHeight]);
 
+  // The bar above takes a line once text has gone under it.
   useEffect(() => {
-    if (containerWidth > 0 && pageWidth > 0) onGutterChange?.(Math.floor((containerWidth - pageWidth) / 2));
-  }, [containerWidth, pageWidth, onGutterChange]);
+    const view = outerRef.current;
+    if (!view || !onScrolledUnder) return;
+    if (!scrolling) { onScrolledUnder(false); return; }
+    const tell = () => onScrolledUnder(view.scrollTop > 8);
+    tell();
+    view.addEventListener("scroll", tell, { passive: true });
+    return () => view.removeEventListener("scroll", tell);
+  }, [scrolling, onScrolledUnder]);
 
   // Reset single-col detection on chapter change
   useEffect(() => {
@@ -523,7 +485,8 @@ export function TextContent({
 
   const buildFirstParagraph = useCallback((html: string) => {
     const text = stripTags(html);
-    if (!text || text.length === 0) return html;
+    // Fewer than three lines would leave the letter hanging into what follows.
+    if (text.length < 160) return html;
     // True drop cap: a float spanning exactly three lines, so line 1 keeps
     // its normal height and both columns share one baseline grid.
     const linePx = fontSize * lineHeight;
@@ -560,9 +523,9 @@ export function TextContent({
     const srOpacity = (idx: number): number | undefined => {
       if (!speedReaderActive || speedReaderParaIndex < 0) return undefined;
       if (idx === speedReaderParaIndex) return 1;
-      return idx < speedReaderParaIndex ? 0.28 : 0.5;
+      return idx < speedReaderParaIndex ? 0.6 : 0.75;
     };
-    const opacityOf = (idx: number) => srOpacity(idx) ?? (isRead(idx) ? 0.45 : undefined);
+    const opacityOf = (idx: number) => srOpacity(idx) ?? (isRead(idx) ? (lyrics ? 0.85 : 0.65) : undefined);
     const body = shown.map(({ i, p }, k) => {
       const html = p.html;
       const isEmpty = html === "<p></p>" || html.trim() === "";
@@ -614,6 +577,7 @@ export function TextContent({
     });
     return [...body, ...extra];
   }, [
+    lyrics,
     speedReaderActive,
     speedReaderParaIndex,
     shown,
@@ -655,31 +619,31 @@ export function TextContent({
         // In the flow, not `column-span: all`: a spanning title shortens every later page of the
         // chapter by its own height, not just the first.
         breakInside: "avoid",
-        textAlign: "center",
-        marginBottom: `${paraSpacing * 2}px`,
-        paddingTop: `${Math.round(paraSpacing * 1.5)}px`,
-        paddingBottom: `${paraSpacing}px`,
+        textAlign: "start",
+        hyphens: "manual",
+        marginBottom: `${Math.round(fontSize * 1.6)}px`,
+        paddingTop: `${Math.round(fontSize * 1.2)}px`,
       }}
     >
       {titleParts ? (
         <>
           <div
-            className={theme.muted}
+            className="text-label-secondary"
             style={{
               fontSize: `${fontSize}px`,
               fontWeight: 500,
               fontFamily,
-              marginBottom: `${Math.round(paraSpacing * 0.5)}px`,
+              marginBottom: "0.2em",
             }}
           >
             {titleParts.prefix.replace(/[:\-–—.]\s*$/, "")}
           </div>
           {titleParts.subtitle && (
             <h2
-              className={theme.text}
+              className="text-label"
               style={{
-                fontSize: `${Math.round(fontSize * 1.5)}px`,
-                fontWeight: 600,
+                fontSize: `${Math.round(fontSize * 1.7)}px`,
+                fontWeight: 700,
                 fontFamily,
                 lineHeight: 1.25,
                 letterSpacing: "-0.01em",
@@ -691,10 +655,10 @@ export function TextContent({
         </>
       ) : (
         <h2
-          className={theme.text}
+          className="text-label"
           style={{
-            fontSize: `${Math.round(fontSize * 1.4)}px`,
-            fontWeight: 600,
+            fontSize: `${Math.round(fontSize * 1.7)}px`,
+            fontWeight: 700,
             fontFamily,
             lineHeight: 1.3,
             letterSpacing: "-0.01em",
@@ -703,16 +667,6 @@ export function TextContent({
           {chapterTitle}
         </h2>
       )}
-      <div
-        style={{
-          width: "40px",
-          height: "2px",
-          backgroundColor: "var(--accent-brand)",
-          opacity: 0.4,
-          margin: `${paraSpacing}px auto 0`,
-          borderRadius: "1px",
-        }}
-      />
     </div>
   ) : null;
 
@@ -776,8 +730,9 @@ export function TextContent({
 
   // ── TTS highlight overlays ──
 
+  // Lit paragraphs already say which one is being read, so the band is for when they are off.
   const showWordHighlight = ttsHighlightMode === "word";
-  const showParaHighlight = ttsHighlightMode === "paragraph" || ttsHighlightMode === "both";
+  const showParaHighlight = !lyrics && (ttsHighlightMode === "paragraph" || ttsHighlightMode === "both");
   const showWordBold = ttsHighlightMode === "both";
 
   const [wordRects, setWordRects] = useRects();
@@ -801,7 +756,7 @@ export function TextContent({
     if (!paraEl) { setWordRects([]); return; }
 
     try {
-      const range = wordRangeIn(paraEl, ttsActiveWordIndex);
+      const range = wordRange(paraEl.querySelector("[data-para-content]") ?? paraEl, ttsActiveWordIndex);
       if (!range) { setWordRects([]); return; }
       const clipperRect = clipper.getBoundingClientRect();
       // Use computed line-height for consistent rect height
@@ -997,17 +952,12 @@ export function TextContent({
 
   const translateX = currentPage * stride;
 
-  const readingTheme: ReadingTheme = readingThemeProp ?? "dark";
-  const sel = SELECTION_COLORS[readingTheme] ?? SELECTION_COLORS.dark;
-  const ttsCol = TTS_HIGHLIGHT_COLORS[readingTheme] ?? TTS_HIGHLIGHT_COLORS.dark;
-  const ttsParaCol = TTS_PARA_COLORS[readingTheme] ?? TTS_PARA_COLORS.dark;
-
   return (
     <div
       ref={outerRef}
       className="reader-content h-full select-text"
       style={{
-        padding: `${padding}px`,
+        padding: `${padY}px ${padding}px`,
         ...(scrolling ? { overflowX: "hidden", overflowY: "auto", overscrollBehavior: "contain" } : { overflow: "hidden" }),
         position: "relative",
       }}
@@ -1015,8 +965,8 @@ export function TextContent({
       {/* Clipper: shows exactly one page (1 or 2 columns depending on viewport/content) */}
       <div
         ref={clipperRef}
-        className={`mx-auto${slideClass ? ` ${slideClass}` : ""}`}
-        data-reading-theme={paperBase(readingTheme)}
+        className={`mx-auto${lyrics && !ruler && !speedReaderActive ? " reader-lyrics" : ""}`}
+        data-reading-theme={paperBase(paper)}
         style={{
           width: `${pageWidth}px`,
           height: scrolling ? undefined : `${contentHeight}px`,
@@ -1027,16 +977,18 @@ export function TextContent({
         }}
       >
         {hasAiFormatting && <style>{AI_FORMATTING_STYLES}</style>}
-        {hasAiFormatting && <style>{GAME_ELEMENT_STYLES}</style>}
+        {hasAiFormatting && <style>{GAME_ELEMENT_STYLES + GAME_CARD_PLANES}</style>}
         {/* Slider: absolutely positioned, CSS transition handles page animation */}
         <div
           ref={sliderRef}
-          className={theme.text}
+          className="text-label"
           style={{
             ...(scrolling ? { position: "relative" as const } : {
               position: "absolute" as const,
               top: 0,
               left: 0,
+              // Said outright: a chapter of short lines would shrink the box and lose the second column.
+              width: `${pageWidth}px`,
               height: `${contentHeight}px`,
               columnWidth: `${colWidth}px`,
               columnGap: `${columnGap}px`,
@@ -1072,7 +1024,7 @@ export function TextContent({
               }}
             >
               <TypingDots className="text-brand" />
-              <span className={theme.muted} style={{ fontSize: `${fontSize * 0.85}px` }}>
+              <span className="text-label-secondary" style={{ fontSize: `${fontSize * 0.85}px` }}>
                 Writing…
               </span>
             </div>
@@ -1086,16 +1038,7 @@ export function TextContent({
                 breakInside: "avoid",
               }}
             >
-              {/* Divider */}
-              <div
-                className="flex items-center gap-3 text-brand"
-                style={{ marginBottom: `${paraSpacing}px` }}
-              >
-                <span className="h-px flex-1 bg-current/20" />
-                <Sparkles className="size-3.5 opacity-70" strokeWidth={1.75} />
-                <span className="text-xs font-medium opacity-70">What happens next</span>
-                <span className="h-px flex-1 bg-current/20" />
-              </div>
+              <h3 className="text-title border-t border-separator pt-4 pb-3 font-display text-label">What happens next</h3>
 
               {/* Choice buttons (from AI) */}
               {simulateChoices.length > 0 && (
@@ -1109,15 +1052,15 @@ export function TextContent({
                         }
                       }}
                       onKeyDown={(e) => e.stopPropagation()}
-                      className="group/choice focus-ring pressable flex items-start gap-3 rounded-lg bg-current/[0.04] px-3.5 py-3 text-left shadow-[inset_0_0_0_1px_color-mix(in_srgb,currentColor_10%,transparent)] transition-[background-color,box-shadow] duration-150 hover:bg-brand/10 hover:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent-brand)_55%,transparent)]"
+                      className="group/choice focus-ring flex items-start gap-3 rounded-lg bg-fill-tertiary px-3.5 py-3 text-left transition-colors duration-150 hover:bg-fill-secondary"
                       style={{ fontFamily }}
                     >
-                      <span className="mt-px inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-brand/15 text-2xs font-semibold text-brand transition-colors group-hover/choice:bg-brand group-hover/choice:text-brand-fg">
+                      <span className="w-4 shrink-0 text-sm font-semibold text-brand">
                         {String.fromCharCode(65 + i)}
                       </span>
                       <div style={{ minWidth: 0 }} className="flex-1">
                         <div
-                          className={theme.text}
+                          className="text-label"
                           style={{
                             fontSize: `${fontSize * 0.85}px`,
                             fontWeight: 500,
@@ -1127,7 +1070,7 @@ export function TextContent({
                           {choice.label}
                         </div>
                         <div
-                          className={theme.muted}
+                          className="text-label-secondary"
                           style={{
                             fontSize: `${fontSize * 0.75}px`,
                             lineHeight: 1.4,
@@ -1149,7 +1092,7 @@ export function TextContent({
                       }
                     }}
                     onKeyDown={(e) => e.stopPropagation()}
-                    className={`focus-ring pressable flex items-center justify-center gap-2 self-center rounded-full px-4 py-2 transition-colors duration-150 hover:bg-current/[0.06] ${theme.muted}`}
+                    className="focus-ring flex items-center gap-2 self-start rounded-md px-3.5 py-2 text-label transition-colors duration-150 hover:bg-fill-secondary"
                     style={{
                       fontFamily,
                       fontSize: `${fontSize * 0.8}px`,
@@ -1164,7 +1107,7 @@ export function TextContent({
 
               {/* Custom direction input */}
               <div
-                className="flex items-center gap-2 rounded-full bg-current/[0.04] px-4 py-2 shadow-[inset_0_0_0_1px_color-mix(in_srgb,currentColor_10%,transparent)] transition-shadow duration-150 focus-within:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent-brand)_60%,transparent),0_0_0_3px_color-mix(in_srgb,var(--accent-brand)_18%,transparent)]"
+                className="flex items-center gap-2 rounded-lg bg-fill-tertiary px-3.5 py-2 transition-shadow duration-150 focus-within:shadow-[inset_0_0_0_2px_var(--accent-brand)]"
               >
                 <input
                   ref={simInputRef}
@@ -1179,8 +1122,8 @@ export function TextContent({
                     // Prevent space from triggering TTS
                     e.stopPropagation();
                   }}
-                  placeholder={branchEntityName ? `Or type your own direction for ${branchEntityName}...` : "Or type your own direction..."}
-                  className={theme.text}
+                  placeholder={branchEntityName ? `Or say what ${branchEntityName} does` : "Or say what happens"}
+                  className="text-label"
                   style={{
                     flex: 1,
                     background: "transparent",
@@ -1207,7 +1150,7 @@ export function TextContent({
               width: `${r.width}px`,
               height: `${r.height}px`,
               borderRadius: "6px",
-              backgroundColor: ttsParaCol,
+              backgroundColor: "color-mix(in srgb, var(--accent-brand) 12%, transparent)",
               pointerEvents: "none",
               transition: "top 0.15s ease, height 0.15s ease",
               zIndex: 0,
@@ -1226,7 +1169,7 @@ export function TextContent({
               width: `${r.width + 4}px`,
               height: `${r.height}px`,
               borderRadius: "4px",
-              backgroundColor: ttsCol.bg,
+              backgroundColor: "color-mix(in srgb, var(--accent-brand) 32%, transparent)",
               pointerEvents: "none",
               transition: "left 0.05s ease, top 0.05s ease, width 0.05s ease",
               zIndex: 1,
@@ -1245,7 +1188,7 @@ export function TextContent({
               width: `${r.width + 4}px`,
               height: "2px",
               borderRadius: "1px",
-              backgroundColor: !isLightPaper(readingTheme) ? "rgba(255,255,255,0.55)" : "rgba(0,0,0,0.35)",
+              backgroundColor: "var(--accent-brand)",
               pointerEvents: "none",
               transition: "left 0.05s ease, top 0.05s ease, width 0.05s ease",
               zIndex: 1,
@@ -1286,14 +1229,11 @@ export function TextContent({
             columnPitch={columnPitch} columnGap={columnGap}
             linePx={fontSize * lineHeight} fontSize={fontSize}
             layoutKey={layoutKey} content={shown}
-            // Night's paper is a see-through tint (--bg-inset) over the canvas; the ruler needs it solid.
-            paper={readingTheme === "dark" ? "color-mix(in srgb, black 28%, var(--canvas))" : theme.bgRaw}
           />
         )}
 
         {/* Text selection toolbar */}
         <SelectionToolbar
-          theme={theme}
           containerRef={clipperRef}
           filePath={filePath}
           chapterId={chapterId}
@@ -1303,7 +1243,7 @@ export function TextContent({
         />
 
         {scrolling && !simulateMode && (
-          <ChapterEnd next={nextChapterTitle} muted={theme.muted} onNext={() => onPastEdge?.("next")} />
+          <ChapterEnd next={nextChapterTitle} onNext={() => onPastEdge?.("next")} />
         )}
       </div>
 
@@ -1315,7 +1255,7 @@ export function TextContent({
         const rect = paraEl.getBoundingClientRect();
         return (
           <div
-            className="glass-thick flex w-[280px] animate-pop-in flex-col overflow-hidden rounded-xl text-label"
+            className="glass-menu flex w-72 animate-pop-in flex-col overflow-hidden rounded-xl text-label"
             style={{
               position: "fixed", zIndex: 100,
               top: `${Math.min(rect.top, window.innerHeight - 260)}px`,
@@ -1326,18 +1266,14 @@ export function TextContent({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex h-9 shrink-0 items-center gap-2 px-3">
-              <MessageCircle className="size-3.5 text-label-tertiary" strokeWidth={1.75} />
-              <span className="flex-1 text-section text-label-tertiary">Margin notes</span>
-              <span className="text-2xs tabular-nums text-label-secondary">{comments.length}</span>
+              <span className="flex-1 text-section">Margin notes</span>
+              <span className="text-xs tabular-nums text-label-secondary">{comments.length}</span>
             </div>
             <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-1.5">
               {comments.map((c) => (
                 <div key={c.key} className="group/note flex items-start gap-2.5 rounded-md px-1.5 py-1.5 transition-colors hover:bg-fill-quaternary">
                   <CommentAvatar author={c.author} className="mt-px" />
-                  <p className={c.author === "ai"
-                    ? "flex-1 font-display text-sm leading-snug text-label"
-                    : "flex-1 text-xs leading-relaxed text-label-secondary"}
-                  >
+                  <p className="flex-1 text-sm text-label">
                     {c.text}
                   </p>
                   {c.author === "user" && onDeleteComment && (
@@ -1345,7 +1281,7 @@ export function TextContent({
                       type="button"
                       aria-label="Delete note"
                       onClick={() => onDeleteComment(c)}
-                      className="focus-ring pressable inline-flex size-5 shrink-0 items-center justify-center rounded-full text-label-tertiary opacity-0 transition-[opacity,background-color,color] group-hover/note:opacity-100 hover:bg-danger/15 hover:text-danger focus-visible:opacity-100"
+                      className="focus-ring pressable inline-flex size-5 shrink-0 items-center justify-center rounded-xs text-label-secondary opacity-0 transition-[opacity,background-color,color] group-hover/note:opacity-100 hover:bg-danger/15 hover:text-danger focus-visible:opacity-100"
                     ><X className="size-3.5" strokeWidth={2} /></button>
                   )}
                 </div>
@@ -1376,7 +1312,7 @@ export function TextContent({
         const rect = paraEl.getBoundingClientRect();
         return (
           <div
-            className="glass-thick flex w-[260px] animate-pop-in items-center rounded-xl p-1.5"
+            className="glass-menu flex w-72 animate-pop-in items-center rounded-xl p-1.5"
             style={{
               position: "fixed", zIndex: 100,
               top: `${Math.min(rect.top, window.innerHeight - 60)}px`,
@@ -1419,6 +1355,10 @@ export function TextContent({
         .comment-badge:hover {
           opacity: 1 !important;
         }
+        /* Lit paragraph (useLitPara): the rest steps back to the secondary text level, never fainter. */
+        .reader-lyrics [data-para-idx] { color: var(--label-secondary); }
+        .reader-lyrics [data-para-idx][data-lit], .reader-lyrics .ai-fmt-game, .reader-lyrics :is(h1, h2, h3, h4) { color: var(--label); }
+        @media (prefers-reduced-motion: reduce) { [data-para-idx] { transition: none !important; } }
         /* Break marker of hyphenateHtml(): the soft hyphen is drawn, never part of the text. */
         .hy::before { content: "\\00AD"; }
         .reader-image img {
@@ -1427,8 +1367,8 @@ export function TextContent({
           border-radius: 8px;
         }
         .reader-content ::selection {
-          background-color: ${sel.bg};
-          color: ${sel.fg};
+          background-color: color-mix(in srgb, var(--accent-brand) 38%, transparent);
+          color: var(--label);
         }
         .wiki-entity {
           cursor: pointer;
@@ -1469,39 +1409,25 @@ export function TextContent({
         .codex-search { background: color-mix(in srgb, var(--system-yellow, var(--accent-brand)) 30%, transparent); color: inherit; }
         /* "What if" continuation: set off from the book's own text by a hairline in the margin. */
         .reader-branch-para { box-shadow: inset 2px 0 0 color-mix(in srgb, var(--accent-brand) 35%, transparent); padding-inline-start: 0.75em; }
-        .sim-dot {
-          width: 6px;
-          height: 6px;
-          border-radius: 50%;
-          background: var(--accent-brand);
-          animation: simDotPulse 1.2s ease-in-out infinite;
-        }
-        .sim-dot:nth-child(2) { animation-delay: 0.2s; }
-        .sim-dot:nth-child(3) { animation-delay: 0.4s; }
-        @keyframes simDotPulse {
-          0%, 80%, 100% { opacity: 0.3; transform: scale(0.8); }
-          40% { opacity: 1; transform: scale(1); }
-        }
       `}</style>
     </div>
   );
 }
 
 /** Below the last line when scrolling: what comes next. */
-function ChapterEnd({ next, muted, onNext }: { next?: string | null; muted: string; onNext: () => void }) {
+function ChapterEnd({ next, onNext }: { next?: string | null; onNext: () => void }) {
   return (
-    <div className="flex flex-col items-center gap-3 pt-16 pb-24 text-center select-none">
-      <span aria-hidden className="h-0.5 w-10 rounded-full bg-brand/40" />
+    <div className="flex flex-col items-start gap-2.5 pt-14 pb-16 select-none">
       {next ? (
         <>
-          <Button variant="secondary" shape="pill" onClick={onNext} className="max-w-full">
+          <p className="text-sm text-label-secondary">Next chapter. Click it, or keep scrolling.</p>
+          <Button variant="secondary" size="lg" onClick={onNext} className="max-w-full">
             <span className="truncate">{next}</span>
             <ArrowRight strokeWidth={1.75} />
           </Button>
-          <p className={`text-xs ${muted}`}>Or keep scrolling</p>
         </>
       ) : (
-        <p className={`font-display text-base ${muted}`}>The end</p>
+        <p className="text-title text-label">The end</p>
       )}
     </div>
   );

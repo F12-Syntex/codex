@@ -1,0 +1,69 @@
+"use client";
+
+/** The book's chapters in the sleeve: read ones ticked, the open one marked, minutes at your pace. */
+
+import { memo, useEffect, useMemo, useRef } from "react";
+import { Check } from "@/components/icons";
+import { fmtCh, type ChapterLabels } from "@/lib/chapter-labels";
+import { cn } from "@/lib/utils";
+import { formatMinutes } from "@shared/reading-pace";
+import { bareTitle, visibleChapterNo } from "../../lib/chapter-number";
+
+export const ChapterList = memo(function ChapterList({ count, titleOf, labels, minutes, current, readUpTo, onSelect }: {
+  count: number;
+  titleOf: (index: number) => string;
+  labels: ChapterLabels;
+  /** Minutes per chapter; null while the book is still being counted. */
+  minutes: number[] | null;
+  current: number;
+  /** Last finished chapter (-1 = none). */
+  readUpTo: number;
+  onSelect: (index: number) => void;
+}) {
+  const list = useRef<HTMLOListElement>(null);
+  const rows = useMemo(() => Array.from({ length: count }, (_, i) => {
+    const full = titleOf(i);
+    const title = bareTitle(full);
+    return { full, title, no: visibleChapterNo(title, fmtCh(i, labels)) };
+  }), [count, titleOf, labels]);
+
+  // Keep the open chapter in view, without moving a list that already shows it.
+  useEffect(() => {
+    const row = list.current?.querySelector<HTMLElement>("[aria-current]");
+    const view = row?.closest<HTMLElement>("[data-sleeve-scroll]");
+    if (!row || !view) return;
+    const r = row.getBoundingClientRect();
+    const v = view.getBoundingClientRect();
+    if (r.top < v.top || r.bottom > v.bottom) view.scrollTop += r.top - v.top - v.height / 2 + r.height / 2;
+  }, [current, count]);
+
+  return (
+    <ol ref={list} aria-label="Chapters" className="px-2 pb-3">
+      {rows.map(({ full, title, no }, i) => {
+        const on = i === current;
+        const read = i <= readUpTo && !on;
+        const min = minutes?.[i];
+        return (
+          <li key={i} className="[contain-intrinsic-size:auto_2.25rem] [content-visibility:auto]">
+            <button
+              type="button"
+              aria-current={on || undefined}
+              title={full}
+              onClick={() => onSelect(i)}
+              className={cn(
+                "flex h-9 w-full items-center gap-2 rounded-md pr-2.5 pl-2.5 text-left text-sm font-medium text-label -outline-offset-2 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-label",
+                on ? "bg-book-active" : "hover:bg-book-hover",
+              )}
+            >
+              <span className="grid w-5.5 shrink-0 place-items-center text-label-secondary tabular-nums">
+                {read ? <><Check aria-hidden className="size-4 text-label" /><span className="sr-only">Read</span></> : no}
+              </span>
+              <span className="min-w-0 flex-1 truncate">{title}</span>
+              {min !== undefined && min >= 0.5 && <span className="shrink-0 tabular-nums">{min < 60 ? `${Math.round(min) || 1} min` : formatMinutes(min)}</span>}
+            </button>
+          </li>
+        );
+      })}
+    </ol>
+  );
+});

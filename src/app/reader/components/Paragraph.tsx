@@ -50,7 +50,7 @@ export const Paragraph = memo(function Paragraph({
         marginBottom: `${marginBottom}px`,
         textIndent: textIndent === undefined ? undefined : `${textIndent}px`,
         opacity,
-        transition: "opacity 0.45s cubic-bezier(0.32, 0.72, 0, 1)",
+        transition: "opacity 0.24s cubic-bezier(0.32, 0.72, 0, 1), color 0.24s cubic-bezier(0.32, 0.72, 0, 1)",
         position: "relative",
       }}
     >
@@ -90,7 +90,7 @@ export const Paragraph = memo(function Paragraph({
             zIndex: 5,
           }}
         >
-          <span className="inline-flex size-5 items-center justify-center rounded-full bg-current/10 shadow-xs">
+          <span className="inline-flex size-5 items-center justify-center rounded-full bg-fill">
             <Plus className="size-3.5" strokeWidth={2} />
           </span>
         </span>
@@ -123,7 +123,7 @@ export function CommentAvatar({ author, className }: { author: string; className
   return (
     <span
       aria-label={ai ? "AI note" : "Your note"}
-      className={`inline-flex size-5 shrink-0 items-center justify-center rounded-full shadow-xs ${
+      className={`inline-flex size-5 shrink-0 items-center justify-center rounded-full ${
         ai ? "bg-brand text-brand-fg" : "bg-success text-brand-fg"
       } ${className ?? ""}`}
     >
