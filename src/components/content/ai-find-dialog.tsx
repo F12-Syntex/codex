@@ -211,7 +211,7 @@ function Form({ item, onClose, onSave }: { item: MockItem; onClose: () => void; 
     <>
       <form
         className="flex shrink-0 gap-2 px-6 pb-4"
-        onSubmit={(e) => { e.preventDefault(); if (again && !searching) void search(again, again === item.title); }}
+        onSubmit={(e) => { e.preventDefault(); if (again && !searching) void search(again, true); }}
       >
         <Input aria-label="Title to search for" value={query} onChange={(e) => setQuery(e.target.value)} spellCheck={false} className="min-w-0 flex-1" />
         <Button type="submit" variant="secondary" disabled={!again || searching || saving}><Search />Search again</Button>
