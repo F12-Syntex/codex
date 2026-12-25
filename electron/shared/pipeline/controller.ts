@@ -5,7 +5,7 @@
  * under `node --test` (electron/pipeline-controller.test.ts) and wrapped by the React hook with
  * `useSyncExternalStore` (src/app/reader/hooks/useChapterPipeline.ts).
  *
- * It loads the book (`book:content`), the chapter's artifacts (`chapters:artifacts`), the lexicon
+ * It loads the book's outline (`book:outline`), the chapter (`book:chapter`), the chapter's artifacts (`chapters:artifacts`), the lexicon
  * and the frontier-gated entity index, rebuilds the `RenderedChapter` whenever any input changes,
  * and listens to `ai:event`s (artifact / lexicon / knowledge / frontier) to refresh. Results of
  * superseded requests (the reader moved on) are discarded.
@@ -13,15 +13,17 @@
 
 import type { AIEvent, ChapterArtifacts } from "../ai/types";
 import type {
-  Annotation, BlockMarker, BookContentV2, EntityMatcher, LayerState, Lexicon, RenderedChapter, SourceChapter,
+  Annotation, BlockMarker, BookOutline, EntityMatcher, LayerState, Lexicon, RenderedChapter, SourceChapter,
 } from "./types";
 import { buildChapter } from "./build";
-import { gameProfile } from "./game";
+import type { GameProfile } from "./game";
 import { isFormatFresh, isRewriteFresh } from "./layers";
 import { EMPTY_LEXICON } from "./lexicon";
 
 export interface ChapterPipelineSources {
-  getBook(filePath: string): Promise<BookContentV2>;
+  /** The book without its text. */
+  getBook(filePath: string): Promise<BookOutline>;
+  getChapter(filePath: string, chapterIndex: number): Promise<SourceChapter>;
   /** The current lexicon. With `version` (from a `lexicon` event), it must resolve to that version
    *  or newer: a cached copy older than `version` is refetched (QA-P1-3). */
   getLexicon(version?: string): Promise<Lexicon>;
@@ -54,7 +56,7 @@ export interface ChapterPipelineState {
   error: string | null;
   filePath: string | null;
   chapterIndex: number;
-  book: BookContentV2 | null;
+  book: BookOutline | null;
   source: SourceChapter | null;
   /** The displayed variant: page, speed reader and TTS (`paras[i].speech`) all read this. */
   chapter: RenderedChapter | null;
@@ -105,8 +107,12 @@ export function createChapterPipeline(sources: ChapterPipelineSources, initial?:
   // inputs
   let filePath: string | null = null;
   let chapterIndex = -1;
-  let book: BookContentV2 | null = null;
+  let book: BookOutline | null = null;
+  let game: GameProfile | null = null;
+  let source: SourceChapter | null = null;
+  let sourceKey: string | null = null; // `${filePath}#${chapterIndex}` it belongs to
   let bookError: string | null = null;
+  let chapterError: string | null = null;
   let bookLoading = false;
   let lexicon: Lexicon | null = null;
   let artifacts: ChapterArtifacts | null = null;
@@ -114,7 +120,7 @@ export function createChapterPipeline(sources: ChapterPipelineSources, initial?:
   let artifactsLoading = false;
   let entities: EntityMatcher[] = [];
   // request generations (stale results are dropped)
-  const gen = { book: 0, artifacts: 0, entities: 0, lexicon: 0 };
+  const gen = { book: 0, chapter: 0, artifacts: 0, entities: 0, lexicon: 0 };
 
   let state: ChapterPipelineState = {
     status: "idle", error: null, filePath: null, chapterIndex: -1, book: null, source: null, chapter: null,
@@ -141,14 +147,15 @@ export function createChapterPipeline(sources: ChapterPipelineSources, initial?:
     if (disposed) return;
     const key = filePath === null ? null : `${filePath}#${chapterIndex}`;
     const arts = artifactsKey === key ? artifacts : null;
-    const src = book && chapterIndex >= 0 && chapterIndex < book.chapters.length ? book.chapters[chapterIndex] : null;
+    const src = book && sourceKey === key ? source : null;
+    const inRange = !!book && chapterIndex >= 0 && chapterIndex < book.chapters.length;
 
     let status: ChapterPipelineState["status"];
     let error: string | null = null;
     if (filePath === null) status = "idle";
-    else if (bookError) { status = "error"; error = bookError; }
-    else if (book && !src) { status = "error"; error = `Chapter ${chapterIndex} out of range`; }
-    else if (!book || bookLoading || !lexicon || (artifactsLoading && artifactsKey !== key)) status = "loading";
+    else if (bookError ?? chapterError) { status = "error"; error = bookError ?? chapterError; }
+    else if (book && !inRange) { status = "error"; error = `Chapter ${chapterIndex} out of range`; }
+    else if (!book || !src || bookLoading || !lexicon || (artifactsLoading && artifactsKey !== key)) status = "loading";
     else status = "ready";
 
     const rewrite = opts.showRewrite ? arts?.rewrite ?? null : null;
@@ -156,13 +163,12 @@ export function createChapterPipeline(sources: ChapterPipelineSources, initial?:
     let chapter: RenderedChapter | null = null;
     let original: RenderedChapter | null = null;
     if (src && lexicon && status === "ready") {
-      const game = opts.showGame && !book!.isImageBook ? gameProfile(book!.chapters) : null;
-      const inputs = [src, rewrite, format, game, lexicon, opts.entities ? entities : null, opts.annotations, opts.blocks, opts.withOriginal];
+      const inputs = [src, rewrite, format, opts.showGame ? game : null, lexicon, opts.entities ? entities : null, opts.annotations, opts.blocks, opts.withOriginal];
       if (lastBuild && lastBuild.inputs.length === inputs.length && lastBuild.inputs.every((v, i) => v === inputs[i])) {
         chapter = lastBuild.chapter;
         original = lastBuild.original;
       } else {
-        const common = { lexicon, game, entities: opts.entities ? entities : [], annotations: opts.annotations, blocks: opts.blocks };
+        const common = { lexicon, game: opts.showGame ? game : null, entities: opts.entities ? entities : [], annotations: opts.annotations, blocks: opts.blocks };
         chapter = buildChapter(src, { ...common, rewrite, format });
         original = opts.withOriginal ? (rewrite || format ? buildChapter(src, common) : chapter) : null;
         lastBuild = { inputs, chapter, original };
@@ -195,7 +201,9 @@ export function createChapterPipeline(sources: ChapterPipelineSources, initial?:
       (b) => {
         if (disposed || g !== gen.book) return;
         book = b;
+        game = b.isImageBook ? null : { active: b.usesGame };
         bookLoading = false;
+        loadChapter();
         recompute();
       },
       (err) => {
@@ -204,6 +212,29 @@ export function createChapterPipeline(sources: ChapterPipelineSources, initial?:
         book = null;
         bookLoading = false;
         bookError = errText(err);
+        recompute();
+      },
+    );
+  }
+
+  function loadChapter(): void {
+    const fp = filePath;
+    const idx = chapterIndex;
+    const g = ++gen.chapter;
+    chapterError = null;
+    if (fp === null || !book || idx < 0 || idx >= book.chapters.length) return;
+    const key = `${fp}#${idx}`;
+    track(sources.getChapter(fp, idx)).then(
+      (ch) => {
+        if (disposed || g !== gen.chapter) return;
+        source = ch;
+        sourceKey = key;
+        recompute();
+      },
+      (err) => {
+        if (disposed || g !== gen.chapter) return;
+        sources.onError?.("book", err);
+        chapterError = errText(err);
         recompute();
       },
     );
@@ -326,6 +357,7 @@ export function createChapterPipeline(sources: ChapterPipelineSources, initial?:
         loadBook();
         loadEntities();
       }
+      loadChapter();
       loadArtifacts();
       recompute();
     },

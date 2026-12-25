@@ -13,7 +13,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { BookContentV2, ChapterId, ParaId, RenderedChapter } from "@shared/pipeline/types";
+import type { BookOutline, ChapterId, ParaId, RenderedChapter } from "@shared/pipeline/types";
 import { resolveAnchor } from "@shared/pipeline/build";
 import { isContentsTitle, type ChapterLabels } from "@/lib/chapter-labels";
 import type { PageAnchor, PageInfo, PositionControl } from "./usePageAnchor";
@@ -38,7 +38,7 @@ interface SavedPosition {
 
 interface UseReadingPositionOptions {
   filePath: string;
-  book: BookContentV2 | null;
+  book: BookOutline | null;
   chapter: RenderedChapter | null;
   chapterId: string | null;
   currentChapter: number;

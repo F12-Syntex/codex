@@ -472,7 +472,8 @@ class RendererWindow {
   pipeline(opts: Parameters<typeof createChapterPipeline>[1] = {}): ChapterPipeline {
     const id = this.win.id;
     return createChapterPipeline({
-      getBook: (fp) => this.app.callAs(id, "book:content", fp),
+      getBook: (fp) => this.app.callAs(id, "book:outline", fp),
+      getChapter: (fp, i) => this.app.callAs(id, "book:chapter", fp, i),
       getLexicon: (version) => this.getLexicon(version),
       getArtifacts: (fp, i) => this.app.callAs(id, "chapters:artifacts", fp, i),
       getEntities: async (fp) => toEntityMatchers(await this.app.callAs(id, "knowledge:entityIndex", fp)),

@@ -6,7 +6,8 @@ import os from "os";
 import path from "path";
 import { parseBookContentV2 } from "./book-parser";
 import { createBookParser } from "./book/parse-async";
-import { cacheFileFor, readCachedBook, writeCachedBook } from "./book/parse-disk-cache";
+import { buildOutline } from "./book/outline";
+import { cacheFileFor, openCachedBook, writeCachedBook } from "./book/parse-disk-cache";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "codex-parse-"));
 
@@ -20,42 +21,50 @@ function makeEpub(): string {
   return file;
 }
 
-async function waitFor(file: string): Promise<void> {
-  for (let i = 0; i < 100 && !fs.existsSync(file); i++) await new Promise((r) => setTimeout(r, 20));
-}
-
 test("parse: the worker returns what the parser returns, and the next open reads the disk cache", async () => {
   const file = makeEpub();
   const cacheDir = path.join(dir, "cache");
   const expected = await parseBookContentV2(file, "EPUB");
   const parse = createBookParser(cacheDir);
-  assert.deepEqual(await parse(file, "EPUB", "k1"), expected);
-
-  await waitFor(cacheFileFor(cacheDir, "k1|EPUB"));
+  const whole = async () => {
+    const parsed = await parse(file, "EPUB", "k1");
+    assert.ok("stored" in parsed, "kept on disk");
+    assert.deepEqual(parsed.stored.outline, await buildOutline(expected));
+    assert.deepEqual(await parsed.stored.chapter(0), expected.chapters[0]);
+    return parsed.stored.book();
+  };
+  assert.deepEqual(await whole(), expected);
+  assert.ok(fs.existsSync(cacheFileFor(cacheDir, "k1|EPUB")));
   fs.rmSync(file);
-  assert.deepEqual(await parse(file, "EPUB", "k1"), expected, "served without the book file");
+  assert.deepEqual(await whole(), expected, "served without the book file");
+  assert.deepEqual(await createBookParser(null)(makeEpub(), "EPUB", "k1"), expected, "no cache folder");
 });
 
 test("disk cache: failures, image books and corrupt files are not served", async () => {
   const cacheDir = path.join(dir, "cache2");
   const file = cacheFileFor(cacheDir, "k");
   const bad = await parseBookContentV2(path.join(dir, "missing.epub"), "EPUB");
-  writeCachedBook(file, bad);
+  assert.equal(writeCachedBook(file, bad, await buildOutline(bad)), false);
   assert.equal(fs.existsSync(file), false);
-  writeCachedBook(file, { ...bad, isImageBook: true });
+  assert.equal(writeCachedBook(file, { ...bad, isImageBook: true }, await buildOutline(bad)), false);
   assert.equal(fs.existsSync(file), false);
   fs.mkdirSync(cacheDir, { recursive: true });
   fs.writeFileSync(file, "garbage");
-  assert.equal(await readCachedBook(file), null);
+  assert.equal(await openCachedBook(file), null);
+  const good = await parseBookContentV2(makeEpub(), "EPUB");
+  assert.ok(writeCachedBook(file, good, await buildOutline(good)));
+  fs.truncateSync(file, fs.statSync(file).size - 1);
+  assert.equal(await openCachedBook(file), null, "cut short");
 });
 
 test("disk cache: the oldest books go first once over the cap", async () => {
   const cacheDir = path.join(dir, "cache3");
   const base = { bookId: "b", parserVersion: 1, isImageBook: false, toc: [], chapters: [] };
   const book = { ...base, chapters: [{ id: "c", index: 0, title: "T", sourceHash: "h", paras: [{ id: "p", index: 0, kind: "text" as const, html: "x".repeat(1000), text: "" }] }] };
+  const outline = await buildOutline(book);
   const files = ["a", "b", "c"].map((k) => cacheFileFor(cacheDir, k));
   files.forEach((f, i) => {
-    writeCachedBook(f, book, { total: 2500, book: 2000 });
+    writeCachedBook(f, book, outline, { total: 3000, book: 2000 });
     if (fs.existsSync(f)) fs.utimesSync(f, i + 1, i + 1);
   });
   assert.deepEqual(files.map((f) => fs.existsSync(f)), [false, true, true]);

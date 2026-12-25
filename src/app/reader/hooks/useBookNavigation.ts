@@ -9,7 +9,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { paraAtFraction, type GoToTarget, type Place } from "@shared/find/navigation";
-import type { BookContentV2, Lexicon, ParaId, ParaLink, SourceChapter } from "@shared/pipeline/types";
+import type { BookOutline, Lexicon, ParaId, ParaLink, SourceChapter } from "@shared/pipeline/types";
 import { applyLexicon } from "@shared/pipeline/lexicon";
 import { readerParked } from "@/lib/shell/reader-session";
 import { modalOpen } from "@/lib/shortcuts";
@@ -18,6 +18,7 @@ import type { NoteView } from "../components/navigate/NotePopover";
 import type { ViewerImage } from "../components/navigate/ImageViewer";
 import { contentOf, domText, rangeAtUnit } from "../lib/dom-text";
 import { useFindHighlights, useFindInBook, type FoundAt } from "./useFindInBook";
+import { getChapterCached } from "./useChapterPipeline";
 import type { NavHistoryApi } from "./useNavHistory";
 
 /** Finds the exact spot inside the revealed paragraph (it may start pages earlier). */
@@ -38,7 +39,7 @@ export interface JumpExtra {
 interface Options {
   filePath: string;
   contentRef: React.RefObject<HTMLDivElement | null>;
-  book: BookContentV2 | null;
+  book: BookOutline | null;
   /** Source of the chapter on screen (null while it loads). */
   source: SourceChapter | null;
   lexicon: Lexicon;
@@ -98,6 +99,9 @@ export function useBookNavigation(o: Options) {
   }
 
   // ── Jumping ──
+  /** The last place asked for: one that needs another chapter's text gives way to a newer one. */
+  const asked = useRef(0);
+  useEffect(() => { asked.current++; }, [page]);
   const landing = useRef<{ paraId: ParaId; at: number } | null>(null);
   const jump = useCallback((ref: { chapterId: string; paraId: ParaId }, chapterIndex: number, extra?: JumpExtra) => {
     turnsRef.current = 0;
@@ -192,12 +196,20 @@ export function useBookNavigation(o: Options) {
     setGoToOpen(false);
     const ch = book?.chapters[t.chapterIndex];
     if (!ch) return;
-    const i = t.kind === "percent" ? paraAtFraction(ch.paras, t.within) : 0;
-    if (i > 0) { jump({ chapterId: ch.id, paraId: ch.paras[i].id }, t.chapterIndex, { reading: true }); return; }
-    openChapter(t.chapterIndex);
-    turnsRef.current = 0;
-    setOfferBack(true);
-  }, [book, jump, openChapter]);
+    const ask = ++asked.current;
+    const top = () => {
+      if (ask !== asked.current) return;
+      openChapter(t.chapterIndex);
+      turnsRef.current = 0;
+      setOfferBack(true);
+    };
+    if (t.kind !== "percent") { top(); return; }
+    getChapterCached(filePath, t.chapterIndex).then(({ paras }) => {
+      const i = paraAtFraction(paras, t.within);
+      if (i <= 0) top();
+      else if (ask === asked.current) jump({ chapterId: ch.id, paraId: paras[i].id }, t.chapterIndex, { reading: true });
+    }, top);
+  }, [book, filePath, jump, openChapter]);
 
   // ── Links and pictures in the text ──
   const jumpToTarget = useCallback((target: { chapterId: string; paraId: ParaId; at: number }) => {
@@ -212,15 +224,21 @@ export function useBookNavigation(o: Options) {
     if (!link) return;
     if (link.kind === "external") { setNote(null); setExternalUrl(link.url); return; }
     if (link.kind === "note") {
-      const at = book?.chapters.find((c) => c.id === link.target.chapterId);
-      const html = at ? noteHtml(at, link).map((h) => applyLexicon(h, lexicon, "display")) : [];
-      if (at && html.length > 0) {
-        setNote({ link, chapter: at, html, label: link.label, rect: el.getClientRects()[0] ?? el.getBoundingClientRect() });
-        return;
-      }
+      const rect = el.getClientRects()[0] ?? el.getBoundingClientRect();
+      const show = (at: SourceChapter) => {
+        const html = noteHtml(at, link).map((h) => applyLexicon(h, lexicon, "display"));
+        if (html.length > 0) setNote({ link, chapter: at, html, label: link.label, rect });
+        else jumpToTarget(link.target);
+      };
+      if (link.target.chapterId === chapter.id) { show(chapter); return; }
+      const ci = book?.chapters.findIndex((c) => c.id === link.target.chapterId) ?? -1;
+      if (ci < 0) return;
+      const ask = ++asked.current;
+      getChapterCached(filePath, ci).then((at) => { if (ask === asked.current) show(at); }, () => { if (ask === asked.current) jumpToTarget(link.target); });
+      return;
     }
     jumpToTarget(link.target);
-  }, [book, lexicon, jumpToTarget]);
+  }, [book, filePath, lexicon, jumpToTarget]);
 
   useEffect(() => {
     const root = contentRef.current;

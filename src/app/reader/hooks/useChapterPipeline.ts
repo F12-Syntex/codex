@@ -5,7 +5,7 @@
  * (owner: WS-C). Mounted by the reader since Phase 2c; the logic lives in the framework-free
  * controller `electron/shared/pipeline/controller.ts` (electron/pipeline-controller.test.ts).
  *
- * It loads `book:content` (sanitized, ParaId-anchored), the chapter's artifacts
+ * It loads `book:outline` and the open chapter (sanitized, ParaId-anchored), its artifacts
  * (`chapters:artifacts`), the lexicon and the frontier-gated entity index, builds the
  * `RenderedChapter` with the fixed layer order, and refreshes on `ai:event`s.
  *
@@ -17,7 +17,7 @@
  */
 
 import { useEffect, useState, useSyncExternalStore } from "react";
-import type { BookContentV2, EntityMatcher } from "@shared/pipeline/types";
+import type { BookOutline, EntityMatcher, SourceChapter } from "@shared/pipeline/types";
 import type { EntityIndexItem } from "@shared/knowledge/types";
 import {
   createChapterPipeline,
@@ -31,18 +31,43 @@ import { onAnyAIEvent } from "@/lib/ai/events";
 import { book as bookRpc } from "@/lib/book/bridge";
 import { getLexicon } from "@/lib/book/lexicon";
 
-// One parsed book per window is enough (the reader shows one book); avoids re-fetching a
-// multi-MB payload when the hook remounts.
-let bookCache: { filePath: string; promise: Promise<BookContentV2> } | null = null;
+/** Chapters kept per book, so turning back and forth never waits. */
+const KEEP_CHAPTERS = 12;
 
-function getBookCached(filePath: string): Promise<BookContentV2> {
+// The reader shows one book: its outline and the chapters around the open one. Never the whole text,
+// which for a long novel takes the window about half a second to receive.
+let bookCache: { filePath: string; promise: Promise<BookOutline>; chapters: Map<number, Promise<SourceChapter>> } | null = null;
+
+function getBookCached(filePath: string): Promise<BookOutline> {
   if (bookCache?.filePath === filePath) return bookCache.promise;
-  const promise = bookRpc.content(filePath);
-  bookCache = { filePath, promise };
+  const promise = bookRpc.outline(filePath);
+  bookCache = { filePath, promise, chapters: new Map() };
   promise.catch(() => {
     if (bookCache?.promise === promise) bookCache = null;
   });
   return promise;
+}
+
+/** One chapter's source text. */
+export function getChapterCached(filePath: string, index: number): Promise<SourceChapter> {
+  void getBookCached(filePath).catch(() => undefined); // it owns the chapters kept
+  const { chapters } = bookCache!;
+  const known = chapters.get(index);
+  const promise = known ?? bookRpc.chapter(filePath, index);
+  chapters.delete(index);
+  chapters.set(index, promise); // newest last
+  if (!known) promise.catch(() => { if (chapters.get(index) === promise) chapters.delete(index); });
+  if (chapters.size > KEEP_CHAPTERS) chapters.delete(chapters.keys().next().value!);
+  return promise;
+}
+
+/** The open chapter; the ones beside it follow, ready for the next turn. */
+async function openChapter(filePath: string, index: number): Promise<SourceChapter> {
+  const chapter = await getChapterCached(filePath, index);
+  void getBookCached(filePath).then(({ chapters }) => {
+    for (const i of [index + 1, index - 1]) if (chapters[i]) getChapterCached(filePath, i).catch(() => undefined);
+  }, () => undefined);
+  return chapter;
 }
 
 export function toEntityMatchers(items: EntityIndexItem[]): EntityMatcher[] {
@@ -52,13 +77,14 @@ export function toEntityMatchers(items: EntityIndexItem[]): EntityMatcher[] {
 /** RPC-backed sources. Exported for tests and for secondary windows that want the same wiring. */
 export const rpcPipelineSources: ChapterPipelineSources = {
   getBook: getBookCached,
+  getChapter: openChapter,
   getLexicon,
   getArtifacts: (filePath, chapterIndex) => rpc("chapters:artifacts", filePath, chapterIndex),
   getEntities: async (filePath) => toEntityMatchers(await rpc("knowledge:entityIndex", filePath)),
   subscribe: onAnyAIEvent,
   onError: (what, err) => {
     // Artifacts/knowledge may legitimately be unavailable (feature off, handler not registered yet).
-    if (what === "book") console.error("[useChapterPipeline] book:content failed", err);
+    if (what === "book") console.error("[useChapterPipeline] the book could not be read", err);
   },
 };
 

@@ -163,7 +163,8 @@ fills it. An error says what happened and what to do. No exclamation marks.
    of the scroll. `Page` and `ScrollArea` do this already.
 9. **Scrolling and read-aloud never set React state per frame or per word.** They write to the DOM or go
    through `Playhead`; the reader hears of a new place once the text rests (`useScrollFlow`).
-10. Lists of chapters use `book.outline`, never `book.content`: that copies the whole novel into the window.
+10. **A window never receives a whole book.** `book.outline` has every chapter without its text,
+    `book.chapter` one chapter with it. In the main process, prefer `getChapter` to `getBook` too.
 
 ## 12. Game elements in the text
 

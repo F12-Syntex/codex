@@ -16,13 +16,13 @@ import type { BookContentReader } from "../ai/registry";
 import { extensionOf, formatOf } from "../shared/library/formats";
 import { PARSER_VERSION } from "../shared/pipeline/ids";
 import { toSourceChapter } from "../shared/pipeline/source";
-import { buildOutline, readOutline, writeOutline } from "./outline";
+import { buildOutline } from "./outline";
+import type { ParsedBook } from "./parse-async";
+import type { StoredBook } from "./parse-disk-cache";
 
 export interface ContentCacheDeps {
   /** `key` identifies this version of the file (path, mtime, size, parser version). */
-  parse(filePath: string, format: string, key: string): Promise<BookContentV2>;
-  /** Where the outline of this version of the file is kept; null: only in memory. */
-  outlineFile?(key: string): string | null;
+  parse(filePath: string, format: string, key: string): Promise<ParsedBook>;
   /** Library format for the file (e.g. "EPUB"), or null if unknown. */
   lookupFormat?(filePath: string): string | null;
   /** Null when the file doesn't exist. */
@@ -60,12 +60,13 @@ function sizeOf(book: BookContentV2): number {
   return n;
 }
 
-const MAX_OUTLINES = 40;
+const MAX_OPENED = 40;
 
 export class BookContentCache implements BookContentReader {
   private readonly entries = new Map<string, Entry>(); // filePath → entry, in LRU order
   private readonly pending = new Map<string, Promise<BookContentV2>>(); // cache key → parse
-  private readonly outlines = new Map<string, { key: string; job: Promise<BookOutline> }>();
+  private readonly opened = new Map<string, { key: string; job: Promise<ParsedBook> }>();
+  private readonly outlines = new WeakMap<BookContentV2, Promise<BookOutline>>();
   private readonly maxEntries: number;
   private readonly maxChars: number;
 
@@ -90,65 +91,100 @@ export class BookContentCache implements BookContentReader {
     return `${filePath}|${st.mtimeMs}|${st.size}|${PARSER_VERSION}`;
   }
 
+  /** Parse the file, or find it parsed on disk. Concurrent requests share it. */
+  private open(filePath: string): Promise<ParsedBook> {
+    const key = this.keyOf(filePath);
+    const known = this.opened.get(filePath);
+    if (known?.key === key) return known.job;
+    const job = this.deps.parse(filePath, this.resolveFormat(filePath), key);
+    this.opened.set(filePath, { key, job });
+    // Only a book on disk is worth holding on to here: its text isn't in it. `entries` has the rest.
+    job.then((p) => { if (!("stored" in p)) this.forget(filePath, job); }, () => this.forget(filePath, job));
+    if (this.opened.size > MAX_OPENED) this.opened.delete(this.opened.keys().next().value!);
+    return job;
+  }
+
+  private forget(filePath: string, job: Promise<ParsedBook>): void {
+    if (this.opened.get(filePath)?.job === job) this.opened.delete(filePath);
+  }
+
+  /** Something from the parsed book. If its cache file went away meanwhile, the book is parsed again. */
+  private async read<T>(filePath: string, stored: (b: StoredBook) => Promise<T> | T, whole: (b: BookContentV2) => Promise<T> | T): Promise<T> {
+    const job = this.open(filePath);
+    const parsed = await job;
+    if (!("stored" in parsed)) return whole(this.keep(filePath, parsed));
+    try {
+      return await stored(parsed.stored);
+    } catch {
+      this.forget(filePath, job);
+      const again = await this.open(filePath);
+      return "stored" in again ? stored(again.stored) : whole(this.keep(filePath, again));
+    }
+  }
+
+  private hit(filePath: string): BookContentV2 | null {
+    const hit = this.entries.get(filePath);
+    if (!hit || hit.key !== this.keyOf(filePath)) return null;
+    this.entries.delete(filePath);
+    this.entries.set(filePath, hit); // refresh LRU position
+    return hit.book;
+  }
+
+  private keep(filePath: string, book: BookContentV2, key = this.safeKey(filePath)): BookContentV2 {
+    if (key && this.entries.get(filePath)?.book !== book) this.store(filePath, { key, book, chars: sizeOf(book) });
+    return book;
+  }
+
   async getBook(filePath: string): Promise<BookContentV2> {
     const key = this.keyOf(filePath);
-    const hit = this.entries.get(filePath);
-    if (hit && hit.key === key) {
-      this.entries.delete(filePath);
-      this.entries.set(filePath, hit); // refresh LRU position
-      return hit.book;
-    }
+    const hit = this.hit(filePath);
+    if (hit) return hit;
     const inflight = this.pending.get(key);
     if (inflight) return inflight;
-
-    const p = this.deps.parse(filePath, this.resolveFormat(filePath), key).then(
-      (book) => {
-        this.pending.delete(key);
-        // Only store if the file didn't change while parsing.
-        if (this.safeKey(filePath) === key) this.store(filePath, { key, book, chars: sizeOf(book) });
-        return book;
-      },
-      (err) => {
-        this.pending.delete(key);
-        throw err;
-      },
-    );
+    const p = this.read(filePath, (b) => b.book(), (b) => b).then((book) => {
+      // Only store if the file didn't change while parsing.
+      if (this.safeKey(filePath) === key) this.keep(filePath, book, key);
+      return book;
+    }).finally(() => this.pending.delete(key));
     this.pending.set(key, p);
     return p;
   }
 
-  /** The chapters without their text. Reads the book itself only the first time. */
+  /** The book without its text. */
   async getOutline(filePath: string): Promise<BookOutline> {
-    const key = this.keyOf(filePath);
-    const known = this.outlines.get(filePath);
-    if (known?.key === key) return known.job;
-    const file = this.deps.outlineFile?.(key) ?? null;
-    const job = (async () => {
-      const kept = file ? await readOutline(file) : null;
-      if (kept) return kept;
-      const outline = await buildOutline(await this.getBook(filePath));
-      if (file) void writeOutline(file, outline);
-      return outline;
-    })();
-    this.outlines.set(filePath, { key, job });
-    job.catch(() => { if (this.outlines.get(filePath)?.job === job) this.outlines.delete(filePath); });
-    if (this.outlines.size > MAX_OUTLINES) this.outlines.delete(this.outlines.keys().next().value!);
-    return job;
+    const hit = this.hit(filePath);
+    if (!hit) return this.read(filePath, (b) => b.outline, (b) => this.outlineOf(b));
+    return this.outlineOf(hit);
   }
 
+  private outlineOf(book: BookContentV2): Promise<BookOutline> {
+    let outline = this.outlines.get(book);
+    if (!outline) this.outlines.set(book, (outline = buildOutline(book)));
+    return outline;
+  }
+
+  /** One chapter. Doesn't load the rest of the book. */
   async getChapter(filePath: string, chapterIndex: number): Promise<SourceChapter> {
-    const book = await this.getBook(filePath);
-    const ch = book.chapters[chapterIndex];
-    if (!Number.isInteger(chapterIndex) || !ch) {
-      throw new RangeError(`Chapter ${chapterIndex} out of range (0..${book.chapters.length - 1}) for ${filePath}`);
-    }
-    return toSourceChapter(ch);
+    const pick = <T>(chapters: readonly T[]): T => {
+      const ch = Number.isInteger(chapterIndex) ? chapters[chapterIndex] : undefined;
+      if (!ch) throw new RangeError(`Chapter ${chapterIndex} out of range (0..${chapters.length - 1}) for ${filePath}`);
+      return ch;
+    };
+    const hit = this.hit(filePath);
+    if (hit) return toSourceChapter(pick(hit.chapters));
+    pick((await this.getOutline(filePath)).chapters);
+    return this.read(filePath, (b) => b.chapter(chapterIndex), (b) => toSourceChapter(pick(b.chapters)));
   }
 
   /** Drop one book (or everything). */
   invalidate(filePath?: string): void {
-    if (filePath === undefined) this.entries.clear();
-    else this.entries.delete(filePath);
+    if (filePath === undefined) {
+      this.entries.clear();
+      this.opened.clear();
+    } else {
+      this.entries.delete(filePath);
+      this.opened.delete(filePath);
+    }
   }
 
   /** Diagnostics/tests. */
