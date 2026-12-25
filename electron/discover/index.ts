@@ -14,7 +14,7 @@ import type { DownloadProgressEvent, NovelInfo } from "./types";
 /** Covers asked for at once. */
 const IMAGES_AT_ONCE = 6;
 
-export function registerDiscover(ipc: IpcMain, onBook: (file: string) => Promise<void>): DownloadManager {
+export function registerDiscover(ipc: IpcMain, onBook: (file: string, filled: number[]) => Promise<void>): DownloadManager {
   const fetcher = new PoliteFetcher({
     fetch: (url, init) => net.fetch(url, init),
     userAgent: `Codex/${app.getVersion()} (desktop reader)`,

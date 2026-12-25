@@ -13,7 +13,14 @@ export interface EpubInput {
   url: string;
   chapters: readonly { title: string; html: string }[];
   cover: Buffer | null;
+  /** False: the cover is shown in the library but isn't a page of the book. */
+  coverPage?: boolean;
 }
+
+/** Marks a chapter the site had nothing for. */
+export const NO_TEXT = "had no text for this chapter when the book was made.";
+/** Where chapter `n`, counted from 1, lies in the book. Its id comes from this, so it never changes. */
+export const chapterFile = (n: number): string => `OEBPS/ch${n}.xhtml`;
 
 const IMAGE_EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" };
 
@@ -67,13 +74,16 @@ export async function writeEpub(file: string, book: EpubInput, stopped: () => bo
   const kind = coverKind(book.cover);
   if (book.cover && kind) {
     zip.addBuffer(book.cover, `OEBPS/cover.${kind.ext}`, { compress: false });
-    add("OEBPS/cover.xhtml", pageOf("Cover", `<p><img src="cover.${kind.ext}" alt="Cover"/></p>`));
-    manifest.push(`<item id="cover-image" href="cover.${kind.ext}" media-type="${kind.mime}"/>`, `<item id="cover" href="cover.xhtml" media-type="application/xhtml+xml"/>`);
-    spine.push(`<itemref idref="cover"/>`);
+    manifest.push(`<item id="cover-image" href="cover.${kind.ext}" media-type="${kind.mime}"/>`);
+    if (book.coverPage !== false) {
+      add("OEBPS/cover.xhtml", pageOf("Cover", `<p><img src="cover.${kind.ext}" alt="Cover"/></p>`));
+      manifest.push(`<item id="cover" href="cover.xhtml" media-type="application/xhtml+xml"/>`);
+      spine.push(`<itemref idref="cover"/>`);
+    }
   }
   book.chapters.forEach((ch, i) => {
     const id = `ch${i + 1}`;
-    add(`OEBPS/${id}.xhtml`, pageOf(ch.title, `<h1>${xml(ch.title)}</h1>\n${ch.html}`));
+    add(chapterFile(i + 1), pageOf(ch.title, `<h1>${xml(ch.title)}</h1>\n${ch.html}`));
     manifest.push(`<item id="${id}" href="${id}.xhtml" media-type="application/xhtml+xml"/>`);
     spine.push(`<itemref idref="${id}"/>`);
     toc.push(`<navPoint id="nav-${id}" playOrder="${i + 1}"><navLabel><text>${xml(ch.title)}</text></navLabel><content src="${id}.xhtml"/></navPoint>`);

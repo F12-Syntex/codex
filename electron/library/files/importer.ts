@@ -187,6 +187,14 @@ export class Importer {
     this.deps.db.run("INSERT OR REPLACE INTO library_files (file_path, size, mtime_ms, fingerprint) VALUES (?, ?, ?, ?)", [file, p.size, p.mtimeMs, p.fingerprint]);
   }
 
+  /** Codex wrote this book's file anew: know it by its new contents, so moving it is still noticed. */
+  rewritten(file: string): Promise<void> {
+    return this.queue(async () => {
+      const print = await fingerprintOf(file);
+      if (this.deps.db.run("UPDATE items SET size = ? WHERE filePath = ?", [print.size, file]).changes) this.remember(file, print);
+    });
+  }
+
   /** Fingerprint books added by earlier versions, so moving their files is noticed too. */
   async rememberExisting(): Promise<void> {
     const rows = this.deps.db.all<{ filePath: string }>("SELECT filePath FROM items WHERE filePath NOT IN (SELECT file_path FROM library_files)");

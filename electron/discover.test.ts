@@ -13,6 +13,14 @@ import { PartStore } from "./discover/parts";
 import { PoliteFetcher, type FetchFn } from "./discover/polite-fetch";
 import { chapterTitle, siteById } from "./discover/sites";
 import { SiteError, type DownloadProgressEvent, type NovelInfo } from "./discover/types";
+import { forgetEmptyChapters } from "./discover/rewrite";
+import { parseBookContentV2 } from "./book-parser";
+import { BookContentCache } from "./book/content-cache";
+import { runMigrations } from "./db/migrate";
+import { openSqlJsDb } from "./db/sqljs";
+import { heatMigrations } from "./heat/schema";
+import { HeatStore } from "./heat/store";
+import { knowledgeMigrations } from "./knowledge/schema";
 import { extractMetadata } from "./metadata";
 
 // The pages below have the shape of the real ones and made-up words.
@@ -246,11 +254,12 @@ function rig(page: (n: number, signal?: AbortSignal) => Promise<string>, file: (
   const asked: number[] = [];
   const events: DownloadProgressEvent[] = [];
   const books: string[] = [];
+  const filled: number[][] = [];
   const m = new DownloadManager({
-    store, parts: new PartStore(path.join(dir, "parts")), booksDir: dir, tell: (e) => events.push(e), onBook: async (f) => { books.push(f); },
+    store, parts: new PartStore(path.join(dir, "parts")), booksDir: dir, tell: (e) => events.push(e), onBook: async (f, n) => { books.push(f); filled.push(n); },
     fetcher: { page: (url, _s, _w, signal) => { const n = Number(/(\d+)\.html/.exec(url)![1]); asked.push(n); return page(n, signal); }, file },
   });
-  return { m, asked, events, books, dir, store, parts: () => (fs.existsSync(path.join(dir, "parts")) ? fs.readdirSync(path.join(dir, "parts")) : []) };
+  return { m, asked, events, books, filled, dir, store, parts: () => (fs.existsSync(path.join(dir, "parts")) ? fs.readdirSync(path.join(dir, "parts")) : []) };
 }
 const chapterIn = (file: string, n: number) => new AdmZip(file).readAsText(`OEBPS/ch${n}.xhtml`);
 
@@ -341,4 +350,51 @@ test("discover: a cover that fails doesn't cost the book", async () => {
   const id = r.m.queue("novelfull", novel(1));
   await r.m.idle();
   assert.equal(r.store.get(id)!.status, "completed");
+});
+
+test("discover: filling in a missing chapter moves nothing else, whatever happens to the cover", async () => {
+  for (const [coverFirst, coverLater] of [[true, false], [false, true]]) {
+    let again = false;
+    const r = rig(
+      async (n) => { if (n === 2 && !again) throw new SiteError("gone", "gone"); return chapterPage(n); },
+      async () => { if (again ? coverLater : coverFirst) return WEBP; throw new SiteError("gone", "gone"); },
+    );
+    const id = r.m.queue("novelfull", novel(4));
+    await r.m.idle();
+    const file = r.store.get(id)!.epub_path!;
+    const cache = new BookContentCache({ parse: parseBookContentV2 });
+    const before = await cache.getBook(file);
+    const outline = await cache.getOutline(file);
+    again = true;
+    r.m.retry(id);
+    await r.m.idle();
+    const after = await cache.getBook(file);
+    assert.deepEqual(r.filled, [[], [2]]);
+    assert.deepEqual(after.chapters.map((c) => [c.index, c.id, c.title]), before.chapters.map((c) => [c.index, c.id, c.title]));
+    const changed = after.chapters.filter((c, i) => c.sourceHash !== before.chapters[i].sourceHash);
+    assert.deepEqual(changed.map((c) => c.title), ["Chapter 2"], "every other paragraph keeps its id");
+    assert.notDeepEqual(await cache.getOutline(file), outline, "the cached book is replaced");
+    assert.match(extractMetadata(file).cover, /^data:image/, "the cover is there either way");
+  }
+});
+
+test("discover: what Codex made of an empty chapter is forgotten once it has text; the reader's score stays", async () => {
+  const dir = tmp();
+  const file = path.join(dir, "x.epub");
+  await writeEpub(file, { title: "x", author: "", url: "u", cover: WEBP, chapters: [1, 2, 3].map((n) => ({ title: `Chapter ${n}`, html: `<p>${n}</p>` })) });
+  const book = await parseBookContentV2(file, "EPUB");
+  const db = await openSqlJsDb();
+  runMigrations(db, [{ area: "knowledge", migrations: knowledgeMigrations }, { area: "heat", migrations: heatMigrations }], () => {});
+  const heat = new HeatStore(db);
+  for (const c of book.chapters) {
+    heat.putScore(file, c, 10, "quiet");
+    db.run("INSERT INTO knowledge_runs (file_path, chapter_id, chapter_index, task_version, status, created_ids, updated_at) VALUES (?, ?, ?, 1, 'done', '', 0)", [file, c.id, c.index]);
+  }
+  const of = (n: number) => book.chapters.find((c) => c.title === `Chapter ${n}`)!;
+  heat.setReader(file, of(3), 90);
+  forgetEmptyChapters(db, file, [2, 3]);
+  const left = book.chapters.filter((c) => c !== of(2) && c !== of(3)).map((c) => c.id).sort();
+  assert.deepEqual(db.all<{ id: string }>("SELECT chapter_id AS id FROM knowledge_runs").map((x) => x.id).sort(), left);
+  assert.deepEqual(heat.list(file).filter((h) => h.ai === null).map((h) => [h.title, h.reader]), [["Chapter 3", 90]]);
+  assert.equal(heat.list(file).some((h) => h.title === "Chapter 2"), false);
 });
