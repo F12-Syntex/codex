@@ -10,31 +10,45 @@ import { Page, PageHeader } from "@/components/shell/page";
 import { Button } from "@/components/ui/button";
 import { MenuSelect } from "@/components/ui/menu-select";
 import { SearchField } from "@/components/ui/search-field";
+import { errorText } from "@/lib/library/files";
 
+type Source = Awaited<ReturnType<ElectronAPI["installerGetSources"]>>[number];
 interface Found { query: string; results: InstallerSearchResult[]; page: number; totalPages: number }
 
 export function InstallerPage() {
-  const [sources, setSources] = React.useState<{ id: string; name: string }[]>([]);
+  const [sources, setSources] = React.useState<Source[]>([]);
   const [chosen, setChosen] = React.useState<string | null>(null);
   const [query, setQuery] = React.useState("");
   const [found, setFound] = React.useState<Found | null>(null);
   const [searching, setSearching] = React.useState(false);
-  const [failed, setFailed] = React.useState(false);
+  const [failed, setFailed] = React.useState<string | null>(null);
   const [open, setOpen] = React.useState<InstallerSearchResult | null>(null);
-  const sourceId = chosen ?? sources[0]?.id;
+  const source = sources.find((s) => s.id === chosen) ?? sources[0];
+  const sourceId = source?.id;
+  /** Counts searches: an answer that comes after a newer question is dropped. */
+  const asked = React.useRef(0);
 
   React.useEffect(() => { window.electronAPI?.installerGetSources().then(setSources, () => undefined); }, []);
 
-  const search = async (words: string, page = 1) => {
-    if (!words || !sourceId || !window.electronAPI) return;
+  const search = async (words: string, page = 1, where = sourceId) => {
+    if (!words || !where || !window.electronAPI) return;
+    const turn = ++asked.current;
     setSearching(true);
-    setFailed(false);
+    setFailed(null);
     try {
-      setFound({ query: words, ...(await window.electronAPI.installerSearch(sourceId, words, page)) });
-    } catch {
-      setFailed(true);
+      const answer = await window.electronAPI.installerSearch(where, words, page);
+      if (turn === asked.current) setFound({ query: words, ...answer });
+    } catch (e) {
+      if (turn === asked.current) setFailed(errorText(e));
     }
-    setSearching(false);
+    if (turn === asked.current) setSearching(false);
+  };
+
+  /** Asks the other site the same thing. */
+  const lookIn = (id: string) => {
+    setChosen(id);
+    setFound(null);
+    void search(query.trim(), 1, id);
   };
 
   if (open && sourceId) {
@@ -48,13 +62,13 @@ export function InstallerPage() {
     <Page panel={<DownloadsPanel />}>
       <PageHeader title="Discover" note={<span role="status">{note}</span>} />
       <form className="mb-7 flex max-w-2xl items-center gap-2" onSubmit={(e) => { e.preventDefault(); void search(query.trim()); }}>
-        <SearchField value={query} onChange={setQuery} placeholder="Title or author" autoFocus className="min-w-0 flex-1" />
+        <SearchField value={query} onChange={setQuery} placeholder={source?.searches === "title and author" ? "Title or author" : "Title"} autoFocus className="min-w-0 flex-1" />
         {sources.length > 1 && (
-          <MenuSelect label="Where to look" value={sourceId} onValueChange={(id) => { setChosen(id); setFound(null); }} options={sources.map((s) => ({ value: s.id, label: s.name }))} className="h-9" />
+          <MenuSelect label="Where to look" value={sourceId} onValueChange={lookIn} options={sources.map((s) => ({ value: s.id, label: s.name }))} className="h-9" />
         )}
         <Button type="submit" disabled={searching || !query.trim() || !sourceId}>Search</Button>
       </form>
-      {failed && <p role="alert" className="mb-6 text-base text-danger">The search didn&apos;t go through. Check your connection and try again.</p>}
+      {failed && <p role="alert" className="mb-6 text-base text-danger">{failed}</p>}
       {found && found.results.length > 0 && (
         <>
           <ul className={`grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-x-5 gap-y-7 transition-opacity duration-150 ${searching ? "opacity-50" : ""}`}>

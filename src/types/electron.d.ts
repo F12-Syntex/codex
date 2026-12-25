@@ -237,6 +237,7 @@ interface InstallerSearchResult {
 }
 
 interface InstallerNovelInfo {
+  url: string;
   title: string;
   author: string;
   genres: string[];
@@ -429,8 +430,8 @@ interface ElectronAPI {
   getReadingActivity: (filePath?: string, limit?: number) => Promise<ReadingActivityRecord[]>;
   getReadingStats: () => Promise<ReadingStats>;
 
-  // Installer (dev-only)
-  installerGetSources: () => Promise<{ id: string; name: string; url: string }[]>;
+  // Discover (dev-only)
+  installerGetSources: () => Promise<{ id: string; name: string; url: string; searches: "title" | "title and author" }[]>;
   installerSearch: (sourceId: string, keyword: string, page: number) => Promise<{ results: InstallerSearchResult[]; page: number; totalPages: number }>;
   installerNovelInfo: (sourceId: string, url: string) => Promise<InstallerNovelInfo>;
   installerQueueDownload: (sourceId: string, novelInfo: InstallerNovelInfo) => Promise<number>;
@@ -439,7 +440,6 @@ interface ElectronAPI {
   installerRemoveDownload: (id: number) => Promise<void>;
   installerGetDownloads: () => Promise<InstallerDownloadRow[]>;
   installerClearCompleted: () => Promise<void>;
-  installerImportCompleted: (id: number) => Promise<LibraryItem[] | null>;
   installerProxyImage: (url: string) => Promise<string>;
   /** Returns an unsubscriber. */
   onInstallerProgress: (callback: (progress: InstallerDownloadProgress) => void) => () => void;

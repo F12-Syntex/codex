@@ -32,8 +32,7 @@ import { parseAnyFormat } from "./book-parser";
 import { closeAllComics, comicCover, comicPageResponse } from "./book/comic-store";
 import { removeComicTemp, removeStaleComicTemp } from "./book/comic-archive";
 import { COMIC_PAGE_SCHEME } from "./shared/comic/types";
-import { searchNovels, getNovelInfo, getDownloadManager, fetchImageAsDataUrl, getAvailableSources, type NovelInfo } from "./installer";
-import { getDownloads, removeDownload, clearCompletedDownloads, getDownload } from "./database";
+import { registerDiscover } from "./discover";
 import { COVER_WIDTH, COVERS_PREFIX, CoverStore } from "./covers";
 import { isSameApp, isWebUrl, resolveInside } from "./url-guard";
 import { comicPageImages } from "./book/comic-vision";
@@ -604,61 +603,13 @@ function createWindow() {
   ipcMain.handle("sim:add-segment", (_event, segment: { filePath: string; branchId: string; segmentIndex: number; userInput: string; htmlParagraphs: string }) => addSegment(segment));
   ipcMain.handle("sim:delete-branch", (_event, filePath: string, branchId: string) => { return deleteBranch(filePath, branchId); });
 
-  // ── Installer (dev-only) ──────────────────────────────
+  // ── Discover (dev-only) ───────────────────────────────
 
-  ipcMain.handle("installer:sources", () => {
-    return getAvailableSources();
-  });
-
-  ipcMain.handle("installer:search", async (_event, sourceId: string, keyword: string, page: number) => {
-    return searchNovels(sourceId, keyword, page);
-  });
-
-  ipcMain.handle("installer:novel-info", async (_event, sourceId: string, url: string) => {
-    return getNovelInfo(sourceId, url);
-  });
-
-  ipcMain.handle("installer:queue-download", async (_event, sourceId: string, novelInfo: NovelInfo) => {
-    const mgr = getDownloadManager();
-    const id = await mgr.queueDownload(sourceId, novelInfo);
-    return id;
-  });
-
-  ipcMain.handle("installer:cancel-download", (_event, id: number) => {
-    return getDownloadManager().cancelDownload(id);
-  });
-
-  ipcMain.handle("installer:retry-download", (_event, id: number) => {
-    return getDownloadManager().retryDownload(id);
-  });
-
-  ipcMain.handle("installer:remove-download", (_event, id: number) => {
-    return removeDownload(id);
-  });
-
-  ipcMain.handle("installer:get-downloads", () => {
-    return getDownloads();
-  });
-
-  ipcMain.handle("installer:clear-completed", () => {
-    return clearCompletedDownloads();
-  });
-
-  ipcMain.handle("installer:import-completed", async (_event, id: number) => {
-    const row = getDownload(id);
-    if (!row?.epub_path) return null;
-    await libraryFiles?.importer.importPaths([row.epub_path], { section: "books", view: "bookshelf" });
-    // Notify all windows so the bookshelf refreshes
+  const downloads = registerDiscover(ipcMain, async (file) => {
+    await libraryFiles?.importer.importPaths([file], { section: "books", view: "bookshelf" });
     for (const win of BrowserWindow.getAllWindows()) {
-      if (!win.isDestroyed()) {
-        win.webContents.send("library:items-changed");
-      }
+      if (!win.isDestroyed()) win.webContents.send("library:items-changed");
     }
-    return getAllItems("books").filter((item) => item.filePath === row.epub_path);
-  });
-
-  ipcMain.handle("installer:proxy-image", async (_event, url: string) => {
-    return fetchImageAsDataUrl(url);
   });
 
   // Libraries from before covers lived on disk: move them once the window has settled.
@@ -666,8 +617,8 @@ function createWindow() {
   // Library cards show the final position once a book's reader is closed.
   onBookLastWindowClosed((filePath) => getLibraryReading()?.refresh(filePath));
 
-  // Resume any interrupted downloads
-  getDownloadManager().resumeOnStartup();
+  // Carry on with downloads that were running when Codex closed.
+  downloads.resume();
 
   // ── Window events ─────────────────────────────────
 
