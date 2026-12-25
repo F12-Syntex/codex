@@ -1,16 +1,19 @@
 "use client";
 
 /** The book's chapters in the sleeve: read ones step back with a tick, the open one is
- *  marked, and the rest show the minutes they take at your pace. */
+ *  marked, and the rest show the minutes they take at your pace. A chapter with a heat score shows
+ *  that in place of the tick. */
 
 import { memo, useEffect, useMemo, useRef } from "react";
 import { Check } from "@/components/icons";
+import { HeatMark } from "@/components/heat/heat-mark";
+import type { HeatList } from "@/lib/heat/useChapterHeat";
 import { fmtCh, type ChapterLabels } from "@/lib/chapter-labels";
 import { cn } from "@/lib/utils";
 import { formatMinutes } from "@shared/reading-pace";
 import { bareTitle, visibleChapterNo } from "../../lib/chapter-number";
 
-export const ChapterList = memo(function ChapterList({ count, titleOf, labels, minutes, current, readUpTo, onSelect }: {
+export const ChapterList = memo(function ChapterList({ count, titleOf, labels, minutes, current, readUpTo, heat, onSelect }: {
   count: number;
   titleOf: (index: number) => string;
   labels: ChapterLabels;
@@ -19,6 +22,7 @@ export const ChapterList = memo(function ChapterList({ count, titleOf, labels, m
   current: number;
   /** Last finished chapter (-1 = none). */
   readUpTo: number;
+  heat: HeatList;
   onSelect: (index: number) => void;
 }) {
   const list = useRef<HTMLOListElement>(null);
@@ -44,8 +48,9 @@ export const ChapterList = memo(function ChapterList({ count, titleOf, labels, m
         const on = i === current;
         const read = i <= readUpTo && !on;
         const min = minutes?.[i];
+        const score = i <= readUpTo ? heat.scoreOf(i) : null;
         return (
-          <li key={i} className="[contain-intrinsic-size:auto_2.25rem] [content-visibility:auto]">
+          <li key={i} className="relative [contain-intrinsic-size:auto_2.25rem] [content-visibility:auto]">
             <button
               type="button"
               aria-current={on || undefined}
@@ -53,6 +58,7 @@ export const ChapterList = memo(function ChapterList({ count, titleOf, labels, m
               onClick={() => onSelect(i)}
               className={cn(
                 "relative flex h-9 w-full items-center gap-2 rounded-md pr-2.5 pl-2.5 text-left text-sm -outline-offset-2 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-label",
+                score !== null && "pr-16",
                 on ? "bg-book-active font-bold text-label before:absolute before:inset-y-2 before:left-0 before:w-0.75 before:rounded-full before:bg-label"
                   : read ? "font-normal text-label-secondary hover:bg-book-hover hover:text-label"
                   : "font-semibold text-label hover:bg-book-hover",
@@ -60,9 +66,10 @@ export const ChapterList = memo(function ChapterList({ count, titleOf, labels, m
             >
               <span className={cn("shrink-0 text-center font-medium tabular-nums", count < 100 ? "w-5.5" : count < 1000 ? "w-7" : "w-9", !on && "text-label-secondary")}>{no}</span>
               <span className="min-w-0 flex-1 truncate">{title}</span>
-              {read ? <><Check aria-hidden className="size-4 shrink-0" /><span className="sr-only">Read</span></>
+              {score !== null ? <span className="sr-only">Read</span> : read ? <><Check aria-hidden className="size-4 shrink-0" /><span className="sr-only">Read</span></>
                 : min !== undefined && min >= 0.5 && <span className="shrink-0 font-medium tabular-nums">{min < 60 ? `${Math.round(min) || 1} min` : formatMinutes(min)}</span>}
             </button>
+            {score !== null && <HeatMark score={score} chapter={title} onOpen={(el) => heat.open(i, title, el)} className="absolute inset-y-1 right-1.5 text-label" />}
           </li>
         );
       })}

@@ -16,6 +16,7 @@ import { registerLibrary } from "../library/ipc";
 import { registerStats } from "../stats/ipc";
 import { registerSpeech } from "../speech/ipc";
 import { registerSearch } from "../search/ipc";
+import { registerHeat } from "../heat/ipc";
 
 export type { AreaContext, RegistryDeps } from "./context";
 
@@ -63,6 +64,7 @@ export function registerAll(deps: RegistryDeps): AreaContext {
   registerStats(ctx);
   registerSpeech(ctx, { audioDir: deps.speechAudioDir });
   registerSearch(ctx);
+  registerHeat(ctx);
   // Assistant wiki-edit proposals apply through the knowledge service (transactional, undoable).
   const knowledge = getKnowledgeService();
   if (knowledge) configureAssistant({ applyEdits: (filePath, edits) => knowledge.applyEdits(filePath, edits) });

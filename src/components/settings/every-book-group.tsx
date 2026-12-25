@@ -19,6 +19,7 @@ const ROWS: { key: Toggle; label: string; description: string }[] = [
   { key: "recapOnReopen", label: "Recap when you come back", description: "A short reminder after some time away" },
   { key: "titles", label: "Chapter titles", description: "Names for chapters that have none" },
   { key: "comments", label: "Comments", description: "Reactions from a fellow reader, beside the text" },
+  { key: "heat", label: "Chapter heat", description: "How big each chapter you finish was, from 0 to 100" },
   { key: "prefetchNext", label: "Prepare ahead", description: "Works on the next chapter while you read this one" },
 ];
 
