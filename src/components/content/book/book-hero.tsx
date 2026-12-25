@@ -3,7 +3,7 @@
 /** The top of a book's page, on the colour of its cover. */
 
 import * as React from "react";
-import { ChevronLeft, FolderOpen, MoreHorizontal, Pencil, Play, Sparkles, Trash2 } from "@/components/icons";
+import { CheckCircle, ChevronLeft, FolderOpen, MoreHorizontal, Pencil, Play, Sparkles, Trash2 } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Cover } from "@/components/shell/cover";
@@ -45,6 +45,9 @@ export function BookHero({ item, blurb, started, finished }: { item: MockItem; b
             <Button variant="ghost" size="lg" className={cn(quiet, "font-semibold")} onClick={() => lib.read(item, { mode: "listen", autoplay: true })}><Play className="size-4" />Listen</Button>
             <Button variant="ghost" size="lg" className={cn(quiet, "font-semibold")} onClick={() => (queued ? removeFromQueue : addToQueue)(item.filePath)}>
               {queued ? "Take out of up next" : "Add to up next"}
+            </Button>
+            <Button variant="ghost" size="lg" className={cn(quiet, "font-semibold")} onClick={() => lib.markFinished(item, item.view !== "finished")}>
+              <CheckCircle className="size-4" />{item.view === "finished" ? "Mark as not finished" : "Mark as finished"}
             </Button>
             <Button variant="ghost" size="lg" className={cn(quiet, "font-semibold")} title="Search the web for tags, rating and other details" onClick={() => lib.aiFind(item)}><Sparkles className="size-4" />AI find</Button>
             <DropdownMenu>

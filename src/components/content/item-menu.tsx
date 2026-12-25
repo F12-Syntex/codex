@@ -2,7 +2,7 @@
 
 /** Right-click on a book, wherever it is shown. */
 
-import { BookOpen, FolderOpen, Headphones, Info, Pencil, Queue, Sparkles, Trash2 } from "@/components/icons";
+import { BookOpen, CheckCircle, FolderOpen, Headphones, Info, Pencil, Queue, Sparkles, Trash2 } from "@/components/icons";
 import {
   ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuRadioGroup, ContextMenuRadioItem, ContextMenuSeparator,
   ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger, ContextMenuTrigger,
@@ -40,6 +40,10 @@ function Items({ item }: { item: MockItem }) {
       <ContextMenuItem onClick={() => (queued ? removeFromQueue : addToQueue)(item.filePath)}>
         <Queue />
         {queued ? "Take out of up next" : "Add to up next"}
+      </ContextMenuItem>
+      <ContextMenuItem onClick={() => lib.markFinished(item, item.view !== "finished")}>
+        <CheckCircle />
+        {item.view === "finished" ? "Mark as not finished" : "Mark as finished"}
       </ContextMenuItem>
       <ContextMenuSeparator />
       <ContextMenuItem onClick={() => lib.showBook(item)}>
