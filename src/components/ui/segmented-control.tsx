@@ -99,7 +99,7 @@ export function SegmentedControl<T extends string>({
             {selected && (
               <motion.span
                 layoutId={pillId}
-                transition={reduceMotion ? { duration: 0 } : { type: "spring", bounce: 0.18, duration: 0.42 }}
+                transition={reduceMotion ? { duration: 0 } : { duration: 0.12, ease: "easeOut" }}
                 className="absolute inset-0 rounded-sm bg-[var(--segment-thumb)]"
               />
             )}

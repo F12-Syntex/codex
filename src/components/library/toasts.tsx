@@ -57,11 +57,10 @@ function ToastRow({ toast, onDismiss }: { toast: LibraryToast; onDismiss: () => 
 
   return (
     <motion.div
-      layout={reduce ? false : "position"}
-      initial={reduce ? { opacity: 0 } : { opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      transition={{ duration: reduce ? 0 : 0.18, ease: [0.32, 0.72, 0, 1] }}
+      transition={{ duration: reduce ? 0 : 0.12 }}
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => setHovered(false)}
       className="pointer-events-auto flex min-h-11 max-w-xl items-center gap-1 rounded-xl bg-popover py-1 pr-1.5 pl-4 shadow-[0_0_0_1px_var(--separator),var(--elev-lg)]"

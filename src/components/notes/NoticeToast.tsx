@@ -34,10 +34,10 @@ export function NoticeToast({ notice, onHide, className = "bottom-20" }: { notic
         {notice && (
           <motion.div
             key={notice.id}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 6, transition: { duration: 0.14 } }}
-            transition={{ duration: 0.18, ease: "easeOut" }}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.12 }}
             className={`glass-menu pointer-events-auto flex h-11 items-center gap-3 rounded-lg text-sm font-medium text-label ${notice.undo ? "pr-1.5 pl-4" : "px-4"}`}
           >
             {notice.text}

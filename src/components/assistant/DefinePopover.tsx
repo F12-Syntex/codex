@@ -91,9 +91,9 @@ export function DefinePopover({
       ref={panel}
       role="dialog"
       aria-label={`What ${term} means`}
-      initial={{ opacity: 0, y: reduce ? 0 : placeAbove ? 4 : -4 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: reduce ? 0 : 0.15 }}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: reduce ? 0 : 0.12 }}
       style={{ position: "fixed", left, width: WIDTH, ...(placeAbove ? { bottom: above } : { top: below }) }}
       className="glass-menu z-[110] rounded-xl p-4 text-label"
     >

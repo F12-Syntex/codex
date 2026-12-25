@@ -38,7 +38,7 @@ export function ProgressBar({
         />
       ) : (
         <div
-          className="h-full rounded-full bg-brand transition-[width] duration-500 ease-apple"
+          className="h-full rounded-full bg-brand transition-[width] duration-150 ease-apple"
           style={{ width: `${pct}%` }}
         />
       )}

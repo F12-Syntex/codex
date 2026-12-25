@@ -140,7 +140,7 @@ export function NumberStepper({
     ? { duration: 0 }
     : repeating
       ? { duration: 0.09, ease: "easeOut" as const }
-      : { type: "spring" as const, stiffness: 420, damping: 30 };
+      : { duration: 0.12, ease: "easeOut" as const };
 
   const btn =
     "focus-ring flex size-7 shrink-0 items-center justify-center rounded-full text-label-secondary transition-colors duration-150 hover:bg-fill-tertiary hover:text-label disabled:opacity-30";
@@ -165,7 +165,7 @@ export function NumberStepper({
         onPointerLeave={stopRepeat}
         onPointerCancel={stopRepeat}
         whileTap={reduceMotion ? undefined : { scale: 0.85 }}
-        transition={{ type: "spring", stiffness: 500, damping: 30 }}
+        transition={{ duration: 0.1 }}
         className={btn}
       >
         {decrementIcon ?? <Minus className="size-3.5" strokeWidth={2} />}
@@ -211,7 +211,7 @@ export function NumberStepper({
         onPointerLeave={stopRepeat}
         onPointerCancel={stopRepeat}
         whileTap={reduceMotion ? undefined : { scale: 0.85 }}
-        transition={{ type: "spring", stiffness: 500, damping: 30 }}
+        transition={{ duration: 0.1 }}
         className={btn}
       >
         {incrementIcon ?? <Plus className="size-3.5" strokeWidth={2} />}
