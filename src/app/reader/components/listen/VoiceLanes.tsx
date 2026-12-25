@@ -99,7 +99,7 @@ export function VoiceLanes({ timeline, lanes, ahead, position, corner, onJump, o
       onWheel={() => { touched.current = Date.now(); }}
       // The scroller itself is only hit on its scroll bars.
       onPointerDown={(e) => { if (e.target === e.currentTarget) touched.current = Date.now(); }}
-      className="max-h-68 shrink-0 overflow-auto border-t border-separator bg-canvas"
+      className="max-h-46 shrink-0 overflow-auto border-t border-separator bg-canvas"
     >
       <div className="relative min-w-full" style={{ width: NAMES + width }}>
         <div className="sticky top-0 z-30 flex h-11 bg-canvas">

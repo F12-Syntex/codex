@@ -3,7 +3,7 @@
 /** Everything the bar has no room for: marking, notes, reading aids and the window. */
 
 import { useRef } from "react";
-import { Bookmark, BookmarkCheck, Eye, GitBranch, Maximize2, Milestone, Minimize2, MoreHorizontal, NotebookPen, Percent, Quote, Scan, Zap } from "@/components/icons";
+import { Bookmark, BookmarkCheck, Eye, GitBranch, HelpChat, Maximize2, Milestone, Minimize2, Moon, MoreHorizontal, NotebookPen, Percent, Quote, Scan, Sun, Type, Zap } from "@/components/icons";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -27,9 +27,11 @@ export interface MoreMenuProps {
   onFocusMode: () => void;
   fullscreen: boolean;
   onToggleFullscreen: () => void;
+  /** While listening the bar keeps only the voices, so its other buttons are here. */
+  listening?: { onOpenSettings: () => void; dark: boolean; onToggleDark: () => void; onToggleHelp: () => void };
 }
 
-export function MoreMenu({ bookmarked, onToggleBookmark, onOpenNotebook, onOpenQuotes, onOpenBranches, onGoTo, aids, onFocusMode, fullscreen, onToggleFullscreen }: MoreMenuProps) {
+export function MoreMenu({ bookmarked, onToggleBookmark, onOpenNotebook, onOpenQuotes, onOpenBranches, onGoTo, aids, onFocusMode, fullscreen, onToggleFullscreen, listening }: MoreMenuProps) {
   // What these open takes the keyboard, so the menu must not hand it back to its button.
   const moved = useRef(false);
   const open = (what: () => void) => () => { moved.current = true; what(); };
@@ -40,6 +42,14 @@ export function MoreMenu({ bookmarked, onToggleBookmark, onOpenNotebook, onOpenQ
         if (moved.current) e.preventDefault();
         moved.current = false;
       }}>
+        {listening && (
+          <>
+            <DropdownMenuItem onSelect={open(listening.onOpenSettings)}><Type />Text and page</DropdownMenuItem>
+            <DropdownMenuItem onSelect={listening.onToggleDark}>{listening.dark ? <Sun /> : <Moon />}{listening.dark ? "Light page" : "Dark page"}</DropdownMenuItem>
+            <DropdownMenuItem onSelect={open(listening.onToggleHelp)}><HelpChat />Help with this page<DropdownMenuShortcut>S</DropdownMenuShortcut></DropdownMenuItem>
+            <DropdownMenuSeparator />
+          </>
+        )}
         <DropdownMenuItem onSelect={onToggleBookmark}>
           {bookmarked ? <BookmarkCheck /> : <Bookmark />}
           {bookmarked ? "Remove bookmark" : "Add bookmark"}
@@ -53,12 +63,12 @@ export function MoreMenu({ bookmarked, onToggleBookmark, onOpenNotebook, onOpenQ
           <>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={open(aids.speedReader)}><Zap />Speed reader</DropdownMenuItem>
-            <DropdownMenuItem onSelect={aids.autoTurn.toggle}>
+            {!listening && <><DropdownMenuItem onSelect={aids.autoTurn.toggle}>
               <Milestone />{aids.autoTurn.on ? "Stop turning pages" : "Turn pages for me"}<DropdownMenuShortcut>Shift+T</DropdownMenuShortcut>
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={aids.ruler.toggle}>
               <Scan />{aids.ruler.on ? "Put the ruler away" : "Reading ruler"}<DropdownMenuShortcut>Shift+R</DropdownMenuShortcut>
-            </DropdownMenuItem>
+            </DropdownMenuItem></>}
           </>
         )}
         <DropdownMenuSeparator />

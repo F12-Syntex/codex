@@ -21,6 +21,9 @@ dark are equals: check both.
 - The side panel is for what goes with the page: up next, tools, an index. One panel at a time. It is
   a column, so it narrows the page and never covers it. Below 1100px wide it can be hidden with the
   panel button.
+- **Listening is calm.** The Listen tab opens as the text over the player bar. The chapters, the voices
+  and the track are off until asked for, each remembers its own state (`listenSleeve`, `listenVoices`,
+  `listenTrack`), and nothing else may open there by default or repeat what the player bar does.
 - The player bar is always there: the book, play and pause, where you are, speed and sleep. It reads
   `usePlayer()`; only the reader publishes to it.
 

@@ -52,7 +52,7 @@ export function ReadingLines({ paras, current, word, light, readUpTo, style, onP
     >
       {/* Painted by the browser over the text itself, so nothing reflows from word to word. */}
       <style>{`::highlight(${WORD}) { color: var(--accent-brand); }`}</style>
-      <div className="mx-auto max-w-3xl text-label" style={style}>
+      <div className="mx-auto max-w-3xl text-label [&_.wiki-entity]:no-underline!" style={style}>
         {before}
         {paras.map((p, i) => p.hidden ? null : (
           <Line key={p.id} index={i} html={p.html} playable={!!p.speech} current={i === current} dim={i < readUpTo ? "read" : light && i !== current ? "rest" : null} onPlayFrom={onPlayFrom} />

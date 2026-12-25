@@ -775,7 +775,7 @@ function OpenReader({ session }: ReaderProps) {
 
   const ttsError = tts.state.error;
   useEffect(() => {
-    if (ttsError && mode !== "listen") notify({ text: ttsError });
+    if (ttsError && !(mode === "listen" && settings.listenVoices)) notify({ text: ttsError });
   // eslint-disable-next-line react-hooks/exhaustive-deps -- once per error
   }, [ttsError]);
 
@@ -799,9 +799,11 @@ function OpenReader({ session }: ReaderProps) {
   }, [pausedAway, stopVoice]);
 
   const right = side
-    ?? (tab === "formatting" ? "formatting" : tab === "listen" ? (speed.active ? null : "voices") : settings.scenePinned && !isImageBook ? "help" : null);
+    ?? (tab === "formatting" ? "formatting" : tab === "listen" ? (speed.active || !settings.listenVoices ? null : "voices") : settings.scenePinned && !isImageBook ? "help" : null);
   const crowded = !wide && right !== null;
-  const sleeveShown = nav.findOpen || (!focusMode && (crowded ? peek : settings.sleeve));
+  // Listening keeps its own choice: the text alone, until the chapters are asked for.
+  const sleeveKey = tab === "listen" ? "listenSleeve" : "sleeve";
+  const sleeveShown = nav.findOpen || (!focusMode && (crowded ? peek : settings[sleeveKey]));
   const rightShown = !focusMode && !(crowded && sleeveShown) ? right : null;
   const helpOpen = rightShown === "help";
 
@@ -845,13 +847,25 @@ function OpenReader({ session }: ReaderProps) {
   const endSpeedReading = useCallback(() => chooseMode("text"), [chooseMode]);
   const toggleBookmark = useCallback(() => void bookmarkState.toggleBookmark(), [bookmarkState]);
   const toggleFocusMode = useCallback(() => {
-    if (!isImageBook && listenShown) return;
+    // The bar shows while the keyboard is on it, so a clicked button must let go of it.
+    const at = document.activeElement;
+    if (!focusMode && at instanceof HTMLElement && at.closest("[data-reader-bar]")) at.blur();
     updateSetting("immersiveMode", !focusMode);
-  }, [isImageBook, listenShown, focusMode]);
+  }, [focusMode]);
   const toggleDark = useCallback(() => {
     if (settings.paperFollowsApp) setTheme({ appearance: appAppearance === "dark" ? "light" : "dark" });
     else updateSettings({ readingTheme: flippedPaper(paper) });
   }, [settings.paperFollowsApp, appAppearance, paper]);
+  const hideSleeve = () => {
+    closeFind();
+    if (crowded) setPeek(false);
+    else updateSetting(sleeveKey, false);
+  };
+  const toggleVoices = () => {
+    const on = rightShown !== "voices";
+    openSide(null);
+    updateSettings({ listenVoices: on, immersiveMode: false });
+  };
   const backToBook = useCallback(() => leaveTo({ view: "book", book: filePath }), [filePath]);
 
   useEffect(() => {
@@ -1149,11 +1163,7 @@ function OpenReader({ session }: ReaderProps) {
           readUpTo={frontier?.chapterIndex ?? -1}
           bookmarks={bookmarkState.bookmarks}
           onBack={backToBook}
-          onHide={() => {
-            closeFind();
-            if (crowded) setPeek(false);
-            else updateSetting("sleeve", false);
-          }}
+          onHide={hideSleeve}
           onSelectChapter={(i) => chooseChapter(i)}
           onOpenBookmark={(b) => {
             const a = bookmarkState.anchorOf.get(String(b.id));
@@ -1186,11 +1196,16 @@ function OpenReader({ session }: ReaderProps) {
             onToggleSettings: () => toggleSide("settings"),
             helpOpen,
             onToggleHelp: toggleHelp,
+            voicesOpen: rightShown === "voices",
+            onToggleVoices: toggleVoices,
+            trackOpen: settings.listenTrack && !focusMode,
+            onToggleTrack: () => updateSettings({ listenTrack: focusMode || !settings.listenTrack, immersiveMode: false }),
+            onHideSleeve: hideSleeve,
           }}
           sleeveHidden={!sleeveShown}
           onShowSleeve={() => {
             if (crowded) setPeek(true);
-            else updateSettings({ sleeve: true, immersiveMode: false });
+            else updateSettings({ [sleeveKey]: true, immersiveMode: false });
           }}
           onBack={backToBook}
           status={<ReaderStatus filePath={filePath} chapterLabel={chapterLabel} onOpenFormatting={chooseFormatting} />}
@@ -1215,7 +1230,7 @@ function OpenReader({ session }: ReaderProps) {
             fullscreen: isFullscreen,
             onToggleFullscreen: toggleFullscreen,
           }}
-          focusMode={focusMode && !listenShown}
+          focusMode={focusMode}
           ruled={ruled && !listenShown}
         />
 
@@ -1324,6 +1339,8 @@ function OpenReader({ session }: ReaderProps) {
                 narrator={settings.ttsVoice}
                 rate={settings.ttsRate}
                 highlightMode={settings.ttsHighlightMode}
+                showTrack={settings.listenTrack && !focusMode}
+                onHideTrack={() => updateSetting("listenTrack", false)}
                 showReadMark={settings.ttsShowReadMark}
                 readMarkIndex={readMarkIndex}
                 fromParagraph={here}
@@ -1404,6 +1421,7 @@ function OpenReader({ session }: ReaderProps) {
       )}
       {rightShown === "voices" && (
         <VoicePanel
+          onClose={toggleVoices}
           state={tts.state}
           voices={tts.voices}
           selectedVoice={settings.ttsVoice}
