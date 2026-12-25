@@ -8,7 +8,8 @@
  * - Streaming via SSE when `req.stream` is set (deltas forwarded as they arrive).
  * - Finish reasons are normalised; `length` throws `truncated` (with the partial completion
  *   attached) unless `allowTruncated`, and `content_filter` throws `content_filtered`.
- * - Usage comes from OpenRouter (`usage: {include: true}` → `cost`), else from catalog pricing.
+ * - Usage comes from OpenRouter (`usage: {include: true}` → `cost`, plus the provider's own bill when
+ *   the reader's provider key paid), else, or when it reports 0, from catalog pricing.
  * - Never retries: retry policy lives in the scheduler.
  *
  * No `electron` import: `fetch` and the key getter are injected (testable under `node --test`).
@@ -136,7 +137,7 @@ export function createOpenRouterClient(opts: OpenRouterClientOptions): LLMClient
           throw transportError(err, req.signal, link);
         }
 
-        completion.usage = withCost(completion.usage, opts.pricing?.(completion.model) ?? opts.pricing?.(req.model));
+        completion.usage = withCost(completion.usage, req.model.endsWith(":free") ? undefined : opts.pricing?.(completion.model) ?? opts.pricing?.(req.model));
         return finishOrThrow(completion, req);
       } finally {
         link.cleanup();
@@ -201,11 +202,21 @@ export function mapFinishReason(raw: unknown): FinishReason {
   return "unknown";
 }
 
-interface WireUsage { prompt_tokens?: number; completion_tokens?: number; cost?: number }
+interface WireUsage {
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  /** What OpenRouter charged: 0 (or only its fee) when the reader's own provider key paid. */
+  cost?: number;
+  is_byok?: boolean;
+  cost_details?: { upstream_inference_cost?: number | null } | null;
+}
 
 function toUsage(model: string, u: WireUsage | undefined): Usage {
   const usage: Usage = { model, promptTokens: num(u?.prompt_tokens), completionTokens: num(u?.completion_tokens) };
   if (typeof u?.cost === "number" && Number.isFinite(u.cost)) usage.costUsd = u.cost;
+  // With the reader's own provider key, the provider's bill is the real cost.
+  const upstream = num(u?.cost_details?.upstream_inference_cost);
+  if (upstream > 0 && (u?.is_byok || !usage.costUsd)) usage.costUsd = (usage.costUsd ?? 0) + upstream;
   return usage;
 }
 
@@ -214,7 +225,8 @@ function num(v: unknown): number {
 }
 
 function withCost(usage: Usage, pricing: { prompt: number; completion: number } | undefined): Usage {
-  if (usage.costUsd !== undefined || !pricing) return usage;
+  // A reported 0 is estimated too, so a budget still counts models that aren't free.
+  if (usage.costUsd || !pricing || usage.model.endsWith(":free")) return usage;
   return { ...usage, costUsd: usage.promptTokens * pricing.prompt + usage.completionTokens * pricing.completion };
 }
 
