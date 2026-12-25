@@ -81,7 +81,7 @@ export function PanelTabs<T extends string>({ value, onValueChange, tabs, label,
               refs.current[next]?.focus();
             }}
             className={cn(
-              "focus-ring -mb-px h-9 border-b-2 text-base font-medium transition-colors duration-150",
+              "focus-ring -mb-px h-9 shrink-0 border-b-2 text-base whitespace-nowrap font-medium transition-colors duration-150",
               on ? "border-brand text-label" : "border-transparent text-label-secondary hover:text-label",
             )}
           >

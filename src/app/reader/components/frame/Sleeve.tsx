@@ -103,19 +103,20 @@ export function Sleeve({
         </>
       ) : (
         <>
-          <div className="flex shrink-0 items-center gap-1 border-b border-separator pr-5 pl-3">
+          <div className="flex shrink-0 items-center border-b border-separator pr-5 pl-3.5">
             {(["chapters", "bookmarks"] as const).map((t) => (
               <button
                 key={t}
                 type="button"
                 aria-pressed={tab === t}
                 onClick={() => setTab(t)}
-                className={cn("relative h-9.5 rounded-sm px-2 text-sm -outline-offset-2 outline-label transition-colors duration-150 focus-visible:outline-2", tab === t ? "font-semibold text-label after:absolute after:inset-x-2 after:-bottom-px after:h-0.5 after:bg-label" : "font-medium text-label-secondary hover:text-label")}
+                className={cn("relative h-9.5 shrink-0 rounded-sm px-1.5 text-sm whitespace-nowrap -outline-offset-2 outline-label transition-colors duration-150 focus-visible:outline-2", tab === t ? "font-semibold text-label after:absolute after:inset-x-1.5 after:-bottom-px after:h-0.5 after:bg-label" : "font-medium text-label-secondary hover:text-label")}
               >
-                {t === "chapters" ? "Chapters" : `Bookmarks${bookmarks.length ? ` ${bookmarks.length}` : ""}`}
+                {t === "chapters" ? "Chapters" : "Bookmarks"}{" "}
+                {t === "bookmarks" && bookmarks.length > 0 && <span className="text-xs tabular-nums">{bookmarks.length}</span>}
               </button>
             ))}
-            <Button variant="secondary" size="xs" onClick={nav.openGoTo} title="Go to a chapter or percentage (Ctrl+G)" className="ml-auto">Go to</Button>
+            <Button variant="secondary" size="xs" onClick={nav.openGoTo} title="Go to a chapter or percentage (Ctrl+G)" className="ml-auto px-2">Go to</Button>
           </div>
           <div data-sleeve-scroll className="min-h-0 flex-1 overflow-y-auto pt-2">
             {tab === "chapters" ? (
