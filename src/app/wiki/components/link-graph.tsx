@@ -60,7 +60,7 @@ export function LinkGraph({ center, links, max = 6, onPick, onCenter, className 
         </React.Fragment>
       ))}
       {onCenter
-        ? <button type="button" onClick={onCenter} title="Open this entry" className={cn(middle, "focus-ring top-1/2 left-1/2 hover:opacity-90")}><span className="truncate">{center.name}</span></button>
+        ? <button type="button" onClick={onCenter} title="Open this entry" className={cn(middle, "focus-ring top-1/2 left-1/2 transition-shadow duration-150 hover:shadow-[0_0_0_3px_var(--fill)]")}><span className="truncate">{center.name}</span></button>
         : <span className={cn(middle, "top-1/2 left-1/2")}><span className="truncate">{center.name}</span></span>}
     </div>
   );

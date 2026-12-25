@@ -125,6 +125,8 @@ Keep motion short and plain: moving screens make some readers feel sick.
 - Anything bigger than a small control (a page, panel, dialog, menu, card, toast) may only **fade, for
   150ms at most**. No sliding, scaling, springs, blur or height animation.
 - A small control (a switch, a tab's marker, the play button) may move, in 150ms at most.
+- Hover makes text and icons brighter or leaves them alone. It never fades them or sinks them into
+  the background; `text-brand-fg` belongs only on a solid colour.
 - Colour changes on hover take 150ms. The equaliser may move while something plays. Nothing else moves
   by itself, and nothing waits for motion to finish.
 - Use the timing tokens in `globals.css`, or `motion/react` for a fade out. Respect reduced motion.
