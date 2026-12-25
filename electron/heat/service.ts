@@ -78,13 +78,26 @@ export function batches(chapters: SourceChapter[]): SourceChapter[][] {
 export class HeatService {
   private readonly runs = new Map<string, HeatRun>();
   private readonly tried = new Map<string, number>();
+  /** How far the scores last handed out reach. */
+  private readonly served = new Map<string, number>();
 
   constructor(private readonly deps: HeatDeps) {}
 
   private now = () => this.deps.now?.() ?? Date.now();
 
+  private visibleTo(filePath: string): number {
+    return Math.min(this.deps.readTo(filePath), this.deps.shownTo(filePath));
+  }
+
+  /** The reader's place changed: which scores may be shown can change with it. */
+  moved(filePath: string): void {
+    const served = this.served.get(filePath);
+    if (served !== undefined && served !== this.visibleTo(filePath)) this.deps.changed(filePath);
+  }
+
   get(filePath: string): BookHeat {
-    const readTo = Math.min(this.deps.readTo(filePath), this.deps.shownTo(filePath));
+    const readTo = this.visibleTo(filePath);
+    this.served.set(filePath, readTo);
     const chapters = this.deps.store.list(filePath)
       .filter((r) => r.chapterIndex <= readTo)
       .map(({ chapterId, chapterIndex, ai, reason, reader }) => ({ chapterId, chapterIndex, ai, reason, reader }));

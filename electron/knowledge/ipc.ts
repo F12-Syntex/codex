@@ -35,11 +35,11 @@ export function provideKnowledgeBooks(source: BookSource, labelsFor?: (filePath:
   if (labelsFor) labels = labelsFor;
 }
 
-/** Told about every chapter the reader reaches the end of (again, on each page report there). */
-type ChapterReadListener = (filePath: string, chapterIndex: number) => void;
-let onChapterRead: ChapterReadListener | null = null;
-export function setChapterReadListener(listener: ChapterReadListener | null): void {
-  onChapterRead = listener;
+/** Told about every position report, once it is recorded. `finished`: read to the end of the chapter, not jumped there. */
+type PositionListener = (filePath: string, chapterIndex: number, finished: boolean) => void;
+let onPosition: PositionListener | null = null;
+export function setPositionListener(listener: PositionListener | null): void {
+  onPosition = listener;
 }
 
 const lazyBooks: BookSource = {
@@ -109,7 +109,7 @@ export function registerKnowledge(ctx: AreaContext): void {
       atChapterEnd: pos.atChapterEnd === true,
       via: pos.via === "tts" || pos.via === "speed" || pos.via === "jump" ? pos.via : "page",
     });
-    if (pos.atChapterEnd === true && pos.via !== "jump") onChapterRead?.(fp, chapterIndex);
+    onPosition?.(fp, chapterIndex, pos.atChapterEnd === true && pos.via !== "jump");
     return frontier;
   });
   ctx.handle("knowledge:frontier", (_m, filePath) => svc.getFrontier(str(filePath, "filePath")));
