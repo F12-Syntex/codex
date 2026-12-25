@@ -108,10 +108,18 @@ export interface BookContentV2 {
 }
 
 /** Result of `book:outline`: a book's chapters without their text. */
-export interface BookOutline {
-  isImageBook: boolean;
-  toc: TocEntry[];
-  chapters: { id: ChapterId; paraId: ParaId; title: string; words: number }[];
+export interface BookOutline extends Omit<BookContentV2, "chapters"> {
+  /** The book uses game elements (`gameProfile`). */
+  usesGame: boolean;
+  chapters: ChapterOutline[];
+}
+
+export interface ChapterOutline extends Omit<SourceChapter, "paras"> {
+  /** First paragraph ("" in an empty chapter). */
+  paraId: ParaId;
+  words: number;
+  /** Length of its text. */
+  chars: number;
 }
 
 // ── Layer 1: rewrite (polish | concise) ─────────────────────────────────────

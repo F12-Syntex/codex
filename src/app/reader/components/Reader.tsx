@@ -1132,7 +1132,7 @@ function OpenReader({ session }: ReaderProps) {
   }, [pageRef, chapter, visibleRange, rightShown]);
 
   // Last page of a chapter long enough for a check-in, and nothing else going on.
-  const hasStory = (i: number) => (chapters[i]?.paras.reduce((n, p) => n + p.text.length, 0) ?? 0) >= QUIZ_MIN_CHARS;
+  const hasStory = (i: number) => (chapters[i]?.chars ?? 0) >= QUIZ_MIN_CHARS;
   const plain = !isImageBook && !sim.active && !speed.active;
   const endOfChapter = plain && !isTTSActive && laidOut && currentPage === totalPages - 1 && hasStory(currentChapter) ? currentChapter : null;
   const justStarted = !isImageBook && !!frontier && !chapters.slice(0, frontier.chapterIndex + 1).some((_, i) => hasStory(i));

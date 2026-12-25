@@ -22,7 +22,6 @@ import { getKnowledgeService, provideKnowledgeBooks } from "../knowledge/ipc";
 import { BookFinder } from "./find";
 import { configureBookContentCache, type ContentCacheDeps } from "./content-cache";
 import { createBookParser } from "./parse-async";
-import { cacheFileFor } from "./parse-disk-cache";
 import { LexiconStore, settingsKV } from "./lexicon-store";
 import { getReadMarks, setReadMark } from "./read-marks";
 import { addAnnotation, deleteAnchor, deleteAnnotation, listAnchors, listAnnotations, setAnchor, updateAnnotations } from "./anchors";
@@ -49,11 +48,7 @@ export function registerBook(ctx: AreaContext, opts?: { parse?: ContentCacheDeps
     }
   };
   const parse = opts?.parse ?? createBookParser(opts?.cacheDir ?? null);
-  const cacheDir = opts?.cacheDir;
-  const cache = configureBookContentCache({
-    parse, lookupFormat,
-    outlineFile: cacheDir ? (key) => cacheFileFor(cacheDir, `${key}|outline`).replace(/\.v8$/, ".json") : undefined,
-  });
+  const cache = configureBookContentCache({ parse, lookupFormat });
   // TaskContext.books for every AI task (registerAI runs first in registerAll; null in unit tests).
   peekAIRuntime()?.provideServices({ books: cache });
   // Knowledge search indexing + story labels read the same content cache.

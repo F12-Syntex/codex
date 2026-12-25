@@ -7,6 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createChapterPipeline, type ChapterPipelineSources } from "./shared/pipeline/controller";
 import { toBookContentV2 } from "./shared/pipeline/source";
+import { buildOutline } from "./book/outline";
 import { makeLexicon, EMPTY_LEXICON } from "./shared/pipeline/lexicon";
 import type { AIEvent, ChapterArtifacts } from "./shared/ai/types";
 import type { BookContentV2, EntityMatcher, Lexicon } from "./shared/pipeline/types";
@@ -34,9 +35,10 @@ function setup(over: Partial<ChapterPipelineSources> = {}) {
   const artifacts = new Map<string, ChapterArtifacts>();
   let entities: EntityMatcher[] = [];
   const listeners = new Set<(e: AIEvent) => void>();
-  const calls = { book: 0, artifacts: 0, entities: 0, lexicon: 0 };
+  const calls = { book: 0, chapter: 0, artifacts: 0, entities: 0, lexicon: 0 };
   const sources: ChapterPipelineSources = {
-    getBook: async (fp) => { calls.book++; const b = books[fp]; if (!b) throw new Error(`no such book ${fp}`); return b; },
+    getBook: async (fp) => { calls.book++; const b = books[fp]; if (!b) throw new Error(`no such book ${fp}`); return buildOutline(b); },
+    getChapter: async (fp, i) => { calls.chapter++; return books[fp].chapters[i]; },
     getLexicon: async () => { calls.lexicon++; return lexicon; },
     getArtifacts: async (fp, i) => { calls.artifacts++; return artifacts.get(`${fp}#${i}`) ?? null; },
     getEntities: async () => { calls.entities++; return entities; },
@@ -189,6 +191,20 @@ test("errors: missing book → error state; failing artifacts/entities degrade t
   await pl.idle();
   assert.equal(pl.getState().status, "error");
   assert.match(pl.getState().error ?? "", /out of range/);
+  pl.dispose();
+});
+
+test("a chapter that can't be read shows an error, and the next one opens", async () => {
+  const env = setup();
+  const pl = createChapterPipeline({ ...env.sources, getChapter: async (fp, i) => { if (i === 0) throw new Error("disk gone"); return env.sources.getChapter(fp, i); } });
+  pl.setTarget("/a.epub", 0);
+  await pl.idle();
+  assert.equal(pl.getState().error, "disk gone");
+  pl.setTarget("/a.epub", 1);
+  await pl.idle();
+  assert.equal(pl.getState().status, "ready");
+  assert.equal(pl.getState().source?.index, 1);
+  assert.equal(env.calls.chapter, 1, "only the open chapter is read");
   pl.dispose();
 });
 

@@ -10,10 +10,9 @@ import type { ComicView } from "@shared/comic/types";
 import { rpc } from "@/lib/ai/rpc";
 
 export const book = {
-  /** Parsed, sanitized, id-assigned content; format resolved in main (no guessing). */
-  content: (filePath: string) => rpc("book:content", filePath),
-  /** Chapters without their text: use this, not `content`, for anything that only lists chapters. */
+  /** The book without its text. No window ever asks for all of it (`book:content`): that freezes it. */
   outline: (filePath: string) => rpc("book:outline", filePath),
+  /** One chapter: sanitized, id-assigned text. */
   chapter: (filePath: string, index: number) => rpc("book:chapter", filePath, index),
   find: (filePath: string, req: FindRequest) => rpc("book:find", filePath, req),
   /** Comics: page manifest + the series' saved view. */
