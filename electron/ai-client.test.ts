@@ -54,6 +54,20 @@ test("client: success maps text, finish reason, usage and cost; headers and safe
   assert.equal(call.body.response_format, undefined);
 });
 
+test("client: calls paid with the reader's own provider key still count", async () => {
+  const cost = async (usage: object, model = "~anthropic/claude-sonnet-latest", price = { prompt: 1e-6, completion: 2e-6 }) => {
+    const { f } = stubFetch(() => new Response(JSON.stringify({ choices: [{ message: { content: "x" }, finish_reason: "stop" }], usage: { prompt_tokens: 1000, completion_tokens: 100, ...usage } })));
+    return (await createOpenRouterClient({ getApiKey: () => "k", fetch: f, pricing: () => price }).complete(req({ model }))).usage.costUsd!;
+  };
+  const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-12, `${a} vs ${b}`);
+  near(await cost({ cost: 0, is_byok: true, cost_details: { upstream_inference_cost: 0.02 } }), 0.02);
+  near(await cost({ cost: 0.001, is_byok: true, cost_details: { upstream_inference_cost: 0.02 } }), 0.021);
+  near(await cost({ cost: 0.02, is_byok: false, cost_details: { upstream_inference_cost: 0.02 } }), 0.02); // never twice
+  near(await cost({ cost: 0 }), 0.0012); // nothing reported: estimated
+  near(await cost({ cost: 0 }, "m/x:free"), 0);
+  near(await cost({ cost: 0 }, "m/x", { prompt: 0, completion: 0 }), 0);
+});
+
 test("client: cost falls back to catalog pricing", async () => {
   const { f } = stubFetch(() => new Response(JSON.stringify({ choices: [{ message: { content: "x" }, finish_reason: "stop" }], usage: { prompt_tokens: 1000, completion_tokens: 100 } })));
   const client = createOpenRouterClient({ getApiKey: () => "k", fetch: f, pricing: () => ({ prompt: 1e-6, completion: 2e-6 }) });
