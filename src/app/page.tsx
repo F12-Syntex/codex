@@ -129,6 +129,12 @@ export default function Home() {
     }
   }, [patchItems, toast]);
 
+  /** The Finished shelf is what "read" means everywhere. Taken off it, a started book goes back to Reading. */
+  const markFinished = useCallback((item: MockItem, finished: boolean) => {
+    const view = finished ? "finished" : progress[item.filePath] ? "reading" : "bookshelf";
+    void applyBulk({ ids: [item.id], view }, finished ? `“${item.title}” marked as finished` : `“${item.title}” moved to ${shelfLabel(view)}`);
+  }, [applyBulk, progress]);
+
   // The form keeps its book while it closes, so its exit shows.
   const [editing, setEditing] = useState<{ item: MockItem; open: boolean } | null>(null);
   const [finding, setFinding] = useState<{ item: MockItem; open: boolean } | null>(null);
@@ -168,8 +174,8 @@ export default function Home() {
   const editDetails = useCallback((item: MockItem) => setEditing({ item, open: true }), []);
   const aiFind = useCallback((item: MockItem) => setFinding({ item, open: true }), []);
   const library = useMemo<LibraryModel>(() => ({
-    items, byPath, overview, progress, ctx, current, read, showBook, editDetails, aiFind, move, askRemove, applyBulk, importFiles, importPaths, refresh, toast, openPalette, openShortcuts,
-  }), [items, byPath, overview, progress, ctx, current, read, showBook, editDetails, aiFind, move, askRemove, applyBulk, importFiles, importPaths, refresh, toast, openPalette, openShortcuts]);
+    items, byPath, overview, progress, ctx, current, read, showBook, editDetails, aiFind, move, markFinished, askRemove, applyBulk, importFiles, importPaths, refresh, toast, openPalette, openShortcuts,
+  }), [items, byPath, overview, progress, ctx, current, read, showBook, editDetails, aiFind, move, markFinished, askRemove, applyBulk, importFiles, importPaths, refresh, toast, openPalette, openShortcuts]);
 
   const openTextSearch = useCallback((query?: string) => {
     if (query !== undefined) setTextQuery(query);
@@ -221,6 +227,7 @@ export default function Home() {
     viewDetails: showBook,
     editDetails,
     aiFind,
+    markFinished,
     moveItem: (item, view, label) => void applyBulk({ ids: [item.id], view }, `“${item.title}” moved to ${label}`),
     toast,
   });

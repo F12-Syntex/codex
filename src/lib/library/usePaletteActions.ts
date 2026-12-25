@@ -7,7 +7,7 @@
 
 import * as React from "react";
 import {
-  BookOpen, ChartColumn, Dices, Download, FilePlus, Folder, FolderOpen, FolderSearch, HelpChat, House, Info, Keyboard, LayoutGrid, Library, List, Moon, Network, PanelLeft,
+  BookOpen, ChartColumn, CheckCircle, Dices, Download, FilePlus, Folder, FolderOpen, FolderSearch, HelpChat, House, Info, Keyboard, LayoutGrid, Library, List, Moon, Network, PanelLeft,
   Pencil, Sparkles, Plus, Quote, Settings, Sun, TextSearch,
 } from "@/components/icons";
 import { BOOK_SHELVES, navigate, type NavView, type Route } from "@/lib/shell/nav";
@@ -41,6 +41,7 @@ interface PaletteDeps {
   viewDetails: (item: MockItem) => void;
   editDetails: (item: MockItem) => void;
   aiFind: (item: MockItem) => void;
+  markFinished: (item: MockItem, finished: boolean) => void;
   moveItem: (item: MockItem, view: NavView, label: string) => void;
   toast: (t: LibraryToast) => void;
 }
@@ -130,7 +131,10 @@ export function usePaletteActions(deps: PaletteDeps): { actions: PaletteAction[]
       { id: "edit", title: "Edit details…", group: "Actions", icon: Pencil, keywords: "rename cover author tags description", run: () => d().editDetails(item) },
       { id: "ai-find", title: "AI find…", group: "Actions", icon: Sparkles, keywords: "search web details tags rating series cover description metadata", run: () => d().aiFind(item) },
       { id: "folder", title: "Show in folder", group: "Actions", icon: FolderOpen, keywords: "file reveal explorer finder", run: () => void window.electronAPI?.showItemInFolder(item.filePath) },
-      ...BOOK_SHELVES.filter((n) => n.id !== item.view).map((n): PaletteAction => ({
+      ...(item.view === "finished" ? [] : [{
+        id: "mark-finished", title: "Mark as finished", group: "Actions", icon: CheckCircle, keywords: "read done complete completed shelf move", run: () => d().markFinished(item, true),
+      } satisfies PaletteAction]),
+      ...BOOK_SHELVES.filter((n) => n.id !== item.view && n.id !== "finished").map((n): PaletteAction => ({
         id: `move:${n.id}`, title: `Move to ${n.label}`, group: "Actions", icon: n.icon, keywords: "shelf", run: () => d().moveItem(item, n.id, n.label),
       })),
     ];
