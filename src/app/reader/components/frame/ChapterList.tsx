@@ -1,6 +1,7 @@
 "use client";
 
-/** The book's chapters in the sleeve: read ones ticked, the open one marked, minutes at your pace. */
+/** The book's chapters in the sleeve: read ones step back with a tick, the open one is
+ *  marked, and the rest show the minutes they take at your pace. */
 
 import { memo, useEffect, useMemo, useRef } from "react";
 import { Check } from "@/components/icons";
@@ -51,15 +52,16 @@ export const ChapterList = memo(function ChapterList({ count, titleOf, labels, m
               title={full}
               onClick={() => onSelect(i)}
               className={cn(
-                "flex h-9 w-full items-center gap-2 rounded-md pr-2.5 pl-2.5 text-left text-sm font-medium text-label -outline-offset-2 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-label",
-                on ? "bg-book-active" : "hover:bg-book-hover",
+                "relative flex h-9 w-full items-center gap-2 rounded-md pr-2.5 pl-2.5 text-left text-sm -outline-offset-2 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-label",
+                on ? "bg-book-active font-bold text-label before:absolute before:inset-y-2 before:left-0 before:w-0.75 before:rounded-full before:bg-label"
+                  : read ? "font-normal text-label-secondary hover:bg-book-hover hover:text-label"
+                  : "font-semibold text-label hover:bg-book-hover",
               )}
             >
-              <span className="grid w-5.5 shrink-0 place-items-center text-label-secondary tabular-nums">
-                {read ? <><Check aria-hidden className="size-4 text-label" /><span className="sr-only">Read</span></> : no}
-              </span>
+              <span className={cn("shrink-0 text-center font-medium tabular-nums", count < 100 ? "w-5.5" : count < 1000 ? "w-7" : "w-9", !on && "text-label-secondary")}>{no}</span>
               <span className="min-w-0 flex-1 truncate">{title}</span>
-              {min !== undefined && min >= 0.5 && <span className="shrink-0 tabular-nums">{min < 60 ? `${Math.round(min) || 1} min` : formatMinutes(min)}</span>}
+              {read ? <><Check aria-hidden className="size-4 shrink-0" /><span className="sr-only">Read</span></>
+                : min !== undefined && min >= 0.5 && <span className="shrink-0 font-medium tabular-nums">{min < 60 ? `${Math.round(min) || 1} min` : formatMinutes(min)}</span>}
             </button>
           </li>
         );

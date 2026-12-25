@@ -1371,7 +1371,7 @@ export function TextContent({
           color: var(--label);
         }
         .wiki-entity {
-          cursor: pointer;
+          cursor: var(--cursor-hand);
           border-radius: 0.2em;
           text-decoration-line: underline;
           text-decoration-style: dotted;

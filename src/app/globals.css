@@ -198,6 +198,7 @@
 
   --book: var(--accent-brand);
   --book-mix: 46%;
+  --book-max: 0.4;
 
   /* Only things above the page (menus, dialogs, a dragged book) cast a shadow. */
   --elev-xs: none;
@@ -246,7 +247,8 @@
 :root,
 [data-appearance],
 [data-book] {
-  --book-tint: color-mix(in oklab, var(--book) var(--book-mix), var(--canvas));
+  /* `--book-max` keeps a pale cover dark enough for light text to stand out on it. */
+  --book-tint: oklch(from color-mix(in oklab, var(--book) var(--book-mix), var(--canvas)) min(l, var(--book-max)) c h);
 }
 
 [data-appearance="light"] {
@@ -292,6 +294,7 @@
   --heat-4: #9c0f33;
 
   --book-mix: 22%;
+  --book-max: 1;
 
   --elev-md: 0 6px 18px -6px rgb(24 23 27 / 0.16);
   --elev-lg: 0 12px 32px -8px rgb(24 23 27 / 0.2);
@@ -347,6 +350,23 @@ html[data-appearance="light"] {
   ::selection {
     background: color-mix(in srgb, var(--accent-brand) 35%, transparent);
   }
+  html {
+    cursor: var(--cursor-arrow);
+  }
+  :where(p, h1, h2, h3, h4, h5, h6, li, blockquote, pre, td, figcaption):where(.select-text, .select-text *) {
+    cursor: text;
+  }
+  :where(
+    a[href], button, summary, select, label:has(input, button),
+    [role="button"], [role="tab"], [role="option"], [role="radio"], [role="switch"], [role="checkbox"],
+    [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"],
+    input:is([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"])
+  ) {
+    cursor: var(--cursor-hand);
+  }
+  :where(:disabled, [aria-disabled="true"], [data-disabled]) {
+    cursor: var(--cursor-arrow);
+  }
 }
 
 /* ═══ Utilities ══════════════════════════════════════════════════════ */
@@ -376,8 +396,8 @@ html[data-appearance="light"] {
 @utility book-plane {
   background: var(--book-tint);
   --separator: color-mix(in oklab, var(--label) 14%, transparent);
-  --label-secondary: color-mix(in oklab, var(--label) 86%, var(--book-tint));
-  --label-tertiary: color-mix(in oklab, var(--label) 80%, var(--book-tint));
+  --label-secondary: color-mix(in oklab, var(--label) 70%, var(--book-tint));
+  --label-tertiary: color-mix(in oklab, var(--label) 66%, var(--book-tint));
 }
 
 /* 1px edge so pale covers don't melt into the page */
@@ -585,18 +605,31 @@ html[data-appearance="light"] {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45) !important;
 }
 
-/* ═══ Custom cursors ═════════════════════════════════════════════════ */
-[data-cursor="modern"],
-[data-cursor="modern"] * {
-  cursor: url("/cursors/modern.svg") 6 3, auto !important;
+/* ═══ Mouse cursors ══════════════════════════════════════════════════
+   The arrow by default, a hand on anything that can be clicked (see `@layer base`), a text cursor on
+   text that can be selected. "Pointer" in Settings swaps the arrow and the hand together, so always
+   use these two through `cursor-default` and `cursor-pointer`, or `var(--cursor-*)` in plain CSS. */
+:root {
+  --cursor-arrow: default;
+  --cursor-hand: pointer;
 }
-[data-cursor="classic"],
-[data-cursor="classic"] * {
-  cursor: url("/cursors/classic.svg") 8 4, auto !important;
+[data-cursor="modern"] {
+  --cursor-arrow: url("/cursors/modern.svg") 6 3, default;
+  --cursor-hand: url("/cursors/modern-hand.svg") 15 3, pointer;
 }
-[data-cursor="dark"],
-[data-cursor="dark"] * {
-  cursor: url("/cursors/modern-dark.svg") 6 3, auto !important;
+[data-cursor="classic"] {
+  --cursor-arrow: url("/cursors/classic.svg") 8 4, default;
+  --cursor-hand: url("/cursors/classic-hand.svg") 15 3, pointer;
+}
+[data-cursor="dark"] {
+  --cursor-arrow: url("/cursors/modern-dark.svg") 6 3, default;
+  --cursor-hand: url("/cursors/modern-dark-hand.svg") 15 3, pointer;
+}
+@utility cursor-default {
+  cursor: var(--cursor-arrow);
+}
+@utility cursor-pointer {
+  cursor: var(--cursor-hand);
 }
 
 /* Group card hover — fan spreads wider + lift */

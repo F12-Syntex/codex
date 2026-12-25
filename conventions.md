@@ -90,6 +90,12 @@ Labels, values and icons in a list share their edges.
 - An icon alone needs a `Tooltip` and an `aria-label`. More than three unusual actions get words.
 - Rows that do something are buttons, and the whole row is the target. Every control has hover, focus
   (`focus-ring`), active and disabled looks. Controls that appear on hover also appear on focus.
+- **Mouse cursors come from the base layer.** Buttons, links, menu items, tabs and labels get the hand,
+  text marked `select-text` gets the text cursor, everything else the arrow. Only a clickable element
+  that is none of these needs `cursor-pointer`. In plain CSS use `var(--cursor-hand)`, never `pointer`,
+  so the "Pointer" setting reaches it.
+- In a list with read and unread rows, read ones are `text-label-secondary` with a tick on the right,
+  unread ones are bright and semibold, and the current one has a filled row and a bar at its start.
 
 ## 7. Above the page
 
