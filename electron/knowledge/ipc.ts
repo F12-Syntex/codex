@@ -35,6 +35,13 @@ export function provideKnowledgeBooks(source: BookSource, labelsFor?: (filePath:
   if (labelsFor) labels = labelsFor;
 }
 
+/** Told about every chapter the reader reaches the end of (again, on each page report there). */
+type ChapterReadListener = (filePath: string, chapterIndex: number) => void;
+let onChapterRead: ChapterReadListener | null = null;
+export function setChapterReadListener(listener: ChapterReadListener | null): void {
+  onChapterRead = listener;
+}
+
 const lazyBooks: BookSource = {
   getBook(filePath) {
     if (!books) return Promise.reject(new Error("knowledge: no book content source provided"));
@@ -94,12 +101,16 @@ export function registerKnowledge(ctx: AreaContext): void {
 
   ctx.handle("knowledge:position", (_m, filePath, pos: ReadingPosition) => {
     if (!pos || typeof pos !== "object") throw new Error("knowledge: position is required");
-    return svc.recordPosition(str(filePath, "filePath"), {
-      chapterIndex: int(pos.chapterIndex, "chapterIndex"),
+    const fp = str(filePath, "filePath");
+    const chapterIndex = int(pos.chapterIndex, "chapterIndex");
+    const frontier = svc.recordPosition(fp, {
+      chapterIndex,
       paraId: typeof pos.paraId === "string" ? pos.paraId : undefined,
       atChapterEnd: pos.atChapterEnd === true,
       via: pos.via === "tts" || pos.via === "speed" || pos.via === "jump" ? pos.via : "page",
     });
+    if (pos.atChapterEnd === true && pos.via !== "jump") onChapterRead?.(fp, chapterIndex);
+    return frontier;
   });
   ctx.handle("knowledge:frontier", (_m, filePath) => svc.getFrontier(str(filePath, "filePath")));
   ctx.handle("knowledge:context", (_m, req) => {

@@ -101,6 +101,8 @@ Labels, values and icons in a list share their edges.
   on one `min-h-8` line, so text, stars and menus are level.
 - In a list with read and unread rows, read ones are `text-label-secondary` with a tick on the right,
   unread ones are bright and semibold, and the current one has a filled row and a bar at its start.
+- **Heat** (how much a chapter mattered to the reader, 0 to 100) is a flame and a number, `HeatMark`:
+  quiet by default, `text-heat-4` and bold from `HOT` up. Only chapters already read ever show one.
 
 ## 7. Above the page
 

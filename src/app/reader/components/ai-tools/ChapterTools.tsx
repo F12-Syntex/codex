@@ -80,6 +80,7 @@ export function ChapterTools({
               {menuFor(k)}
             </SwitchLine>
           ))}
+          <SwitchLine label="Chapter heat" note="Scores how big each chapter was once you finish it" checked={!!prefs?.heat} disabled={!prefs} onCheckedChange={(on) => void setPrefs({ heat: on })} />
           <SwitchLine label="Prepare ahead" note="Works on the next chapter while you read this one" checked={!!prefs?.prefetchNext} disabled={!prefs} onCheckedChange={(on) => void setPrefs({ prefetchNext: on })} />
         </PanelRows>
       </PanelSection>

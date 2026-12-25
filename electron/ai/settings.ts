@@ -74,6 +74,7 @@ export const DEFAULT_BOOK_PREFS: BookAIPrefs = {
   comments: false,
   recapOnReopen: false,
   prefetchNext: true,
+  heat: true,
 };
 
 export const SETTINGS_LIMITS = {
@@ -147,6 +148,7 @@ function normalisePrefs(v: unknown, base: BookAIPrefs): BookAIPrefs {
     comments: bool("comments"),
     recapOnReopen: bool("recapOnReopen"),
     prefetchNext: bool("prefetchNext"),
+    heat: bool("heat"),
   };
 }
 

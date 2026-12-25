@@ -1153,6 +1153,7 @@ function OpenReader({ session }: ReaderProps) {
     <div className="flex h-full overflow-hidden bg-canvas text-label">
       {sleeveShown && (
         <Sleeve
+          filePath={filePath}
           title={title}
           author={author}
           cover={session.book.cover}

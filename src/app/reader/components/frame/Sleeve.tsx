@@ -7,6 +7,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, PanelLeft } from "@/components/icons";
+import { useHeatEditor } from "@/components/heat/heat-editor";
 import { Cover } from "@/components/shell/cover";
 import { Button } from "@/components/ui/button";
 import { SearchField } from "@/components/ui/search-field";
@@ -22,6 +23,7 @@ import { ChapterList } from "./ChapterList";
 import { BarButton } from "./bits";
 
 export interface SleeveProps {
+  filePath: string;
   title: string;
   author: string;
   cover: string;
@@ -41,11 +43,12 @@ export interface SleeveProps {
 }
 
 export function Sleeve({
-  title, author, cover, nav, chapterCount, chapterLabels, chapterMinutes, currentChapter, readUpTo, bookmarks,
+  filePath, title, author, cover, nav, chapterCount, chapterLabels, chapterMinutes, currentChapter, readUpTo, bookmarks,
   onBack, onHide, onSelectChapter, onOpenBookmark, onRemoveBookmark,
 }: SleeveProps) {
   const color = useBookColor(cover);
   const plane = bookPlane(color);
+  const { heat, editor } = useHeatEditor(filePath);
   const [tab, setTab] = useState<"chapters" | "bookmarks">("chapters");
   const field = useRef<HTMLInputElement>(null);
   const { find, findOpen, findFocus, closeFind, openFind } = nav;
@@ -116,13 +119,14 @@ export function Sleeve({
           </div>
           <div data-sleeve-scroll className="min-h-0 flex-1 overflow-y-auto pt-2">
             {tab === "chapters" ? (
-              <ChapterList count={chapterCount} titleOf={nav.titleOf} labels={chapterLabels} minutes={chapterMinutes} current={currentChapter} readUpTo={readUpTo} onSelect={onSelectChapter} />
+              <ChapterList count={chapterCount} titleOf={nav.titleOf} labels={chapterLabels} minutes={chapterMinutes} current={currentChapter} readUpTo={readUpTo} heat={heat} onSelect={onSelectChapter} />
             ) : (
               <BookmarkList bookmarks={bookmarks} labels={chapterLabels} onOpen={onOpenBookmark} onRemove={onRemoveBookmark} />
             )}
           </div>
         </>
       )}
+      {editor}
     </aside>
   );
 }
