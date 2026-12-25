@@ -102,7 +102,7 @@ function Highlight({ text, ranges }: { text: string; ranges?: MatchRange[] }) {
   return <>{out}</>;
 }
 
-const EASE = { duration: 0.16, ease: [0.32, 0.72, 0, 1] } as const;
+const FADE = { duration: 0.12, ease: "linear" } as const;
 
 /** The sheet. While it fades out it is no longer a modal, so the next shortcut already works. */
 function Panel(props: HTMLMotionProps<"div">) {
@@ -246,16 +246,16 @@ export function SearchOverlay({ open, onClose, books, onOpenItem, actions, bookA
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={EASE}
+            transition={reduce ? { duration: 0 } : FADE}
             onClick={onClose}
           />
 
           <Panel
-            className="relative mx-6 mt-[12vh] flex h-fit w-full max-w-160 flex-col overflow-hidden rounded-xl border border-separator bg-popover text-label shadow-xl"
-            initial={reduce ? { opacity: 0 } : { opacity: 0, y: -8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={reduce ? { opacity: 0 } : { opacity: 0, y: -6 }}
-            transition={reduce ? { duration: 0 } : EASE}
+            className="relative mx-6 mt-[12vh] flex h-[min(34rem,72vh)] w-full max-w-160 flex-col overflow-hidden rounded-xl border border-separator bg-popover text-label shadow-xl"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={reduce ? { duration: 0 } : FADE}
             onClick={(e) => e.stopPropagation()}
           >
             {/* Field */}
@@ -292,8 +292,8 @@ export function SearchOverlay({ open, onClose, books, onOpenItem, actions, bookA
             </div>
 
             {showSheet && (
-              <div className="border-t border-separator">
-                  <div ref={resultsRef} id={listId} role="listbox" aria-label="Results" className="max-h-[52vh] overflow-y-auto p-2">
+              <div className="flex min-h-0 flex-1 flex-col border-t border-separator">
+                  <div ref={resultsRef} id={listId} role="listbox" aria-label="Results" className="min-h-0 flex-1 overflow-y-auto p-2">
                     {!hasResults && (
                       <p className="px-2.5 py-8 text-center text-sm text-label-secondary">
                         {target ? <>Nothing you can do with this book matches &ldquo;{query}&rdquo;.</> : <>No book or command matches &ldquo;{query}&rdquo;.</>}
@@ -342,7 +342,7 @@ export function SearchOverlay({ open, onClose, books, onOpenItem, actions, bookA
                   </div>
 
                   {/* Footer */}
-                  <div className="flex h-10 items-center justify-between gap-4 border-t border-separator px-4 text-2xs text-label-secondary">
+                  <div className="flex h-10 shrink-0 items-center justify-between gap-4 border-t border-separator px-4 text-2xs text-label-secondary">
                     <span className="truncate">{target ? "" : "Type > for commands only"}</span>
                     <div className="flex shrink-0 items-center gap-3.5">
                       <span className="flex items-center gap-1.5">

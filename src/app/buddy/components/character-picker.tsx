@@ -19,11 +19,11 @@ export function CharacterPicker({ open, onClose, filePath, onPick }: {
   const shown = q ? people.filter((e) => [e.name, ...e.aliases].some((n) => n.toLowerCase().includes(q))) : people;
   return (
     <GlassModal open={open} onClose={onClose} title="Character story" subtitle="Everything one person has been through, as far as you have read." width={460}>
-      <GlassModal.Body>
+      <GlassModal.Body className="flex flex-col">
         {people.length > 0 ? (
           <>
             <SearchField autoFocus value={query} onChange={setQuery} placeholder="Find a name" />
-            <ul className="mt-2 max-h-80 overflow-y-auto">
+            <ul className="mt-2 min-h-0 overflow-y-auto">
               {shown.map((e) => (
                 <li key={e.id}>
                   <button type="button" onClick={() => onPick({ id: e.id, name: e.name })} className="focus-ring block w-full rounded-md px-2 py-1.5 text-left transition-colors duration-150 hover:bg-fill-secondary">

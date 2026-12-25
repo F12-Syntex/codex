@@ -95,7 +95,7 @@ export function QuickLook({ item, open, ctx, chapterLabel, onClose, onStep, onOp
       : `${chapterLabel ? `${chapterLabel}, ` : ""}${Math.round(pct)}% read`;
 
   return (
-    <GlassModal open={open} onClose={onClose} width={600} title={<span className="line-clamp-3 break-words whitespace-normal">{item.title}</span>} subtitle={item.author}>
+    <GlassModal open={open} onClose={onClose} width={600} height={480} title={<span className="line-clamp-3 break-words whitespace-normal">{item.title}</span>} subtitle={item.author}>
       <GlassModal.Body className="flex min-h-68 gap-6 pt-1">
         <Cover src={item.cover} title={item.title} className="w-40 self-start" />
         <div className="flex min-w-0 flex-1 flex-col gap-4">

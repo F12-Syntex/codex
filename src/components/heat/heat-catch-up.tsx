@@ -53,7 +53,7 @@ function CatchUpDialog({ open, onClose, filePath, plan, error }: { open: boolean
     onClose();
   };
   return (
-    <GlassModal open={open} onClose={onClose} title="Score earlier chapters" width={480}>
+    <GlassModal open={open} onClose={onClose} title="Score earlier chapters" width={480} height={360}>
       <GlassModal.Body>
         <p className="text-base text-pretty text-label-secondary">
           New chapters get a heat score as you finish them. {plan.unscored === 1 ? "1 chapter" : `${plan.unscored} chapters`} you read before {plan.unscored === 1 ? "has" : "have"} none yet.

@@ -2,7 +2,7 @@
 
 /** Right-click on a book, wherever it is shown. */
 
-import { BookOpen, FolderOpen, Headphones, Info, Pencil, Queue, Trash2 } from "@/components/icons";
+import { BookOpen, FolderOpen, Headphones, Info, Pencil, Queue, Sparkles, Trash2 } from "@/components/icons";
 import {
   ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuRadioGroup, ContextMenuRadioItem, ContextMenuSeparator,
   ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger, ContextMenuTrigger,
@@ -49,6 +49,10 @@ function Items({ item }: { item: MockItem }) {
       <ContextMenuItem onClick={() => lib.editDetails(item)}>
         <Pencil />
         Edit details…
+      </ContextMenuItem>
+      <ContextMenuItem onClick={() => lib.aiFind(item)}>
+        <Sparkles />
+        AI find…
       </ContextMenuItem>
       <ContextMenuItem onClick={() => window.electronAPI?.showItemInFolder(item.filePath)}>
         <FolderOpen />

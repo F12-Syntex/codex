@@ -11,9 +11,10 @@ import { Input } from "@/components/ui/input";
 import { hasRpc } from "@/lib/ai/rpc";
 import { libraryAI, lookupBook } from "@/lib/library/bridge";
 import { errorText } from "@/lib/library/files";
-import { saveBookMeta, useBookMeta } from "@/lib/library/useBookMeta";
+import { fetchCover, mergeBookMeta, useBookMeta } from "@/lib/library/useBookMeta";
 import type { MockItem } from "@/lib/mock-data";
-import { normalizeGenre, type BookLookupResult } from "@shared/library/types";
+import { nothingFound, webInfoOf } from "@shared/library/found";
+import type { BookLookupResult } from "@shared/library/types";
 
 export interface DetailFields {
   title?: string;
@@ -51,18 +52,18 @@ function Form({ item, onClose, onSave }: { item: MockItem; onClose: () => void; 
     setBusy(true);
     setError(null);
     try {
-      const r = await lookupBook({ title: title.trim() || item.title, author: author.trim() || undefined }, item.filePath);
+      const r = await lookupBook({ title: title.trim() || item.title, author: author.trim() || undefined, filename: item.filePath.split(/[\\/]/).pop() }, item.filePath);
       if (!alive.current) return;
       if (r.state === "error") throw new Error(r.error?.message ?? "The search didn’t work. Try again.");
       const out = r.state === "done" ? r.output : null;
-      if (!out || (!out.description && !out.genres?.length && !out.coverUrl)) throw new Error("Nothing found for this title. Check the spelling and try again.");
+      if (!out || nothingFound(out)) throw new Error("Nothing found for this title. Check the spelling and try again.");
       setFound(out);
       if (out.title) setTitle(out.title);
       if (out.author) setAuthor(out.author);
       if (out.description) setDescription(out.description);
       if (out.coverUrl) {
-        const local = await window.electronAPI?.installerProxyImage(out.coverUrl).catch(() => null);
-        if (alive.current) setCover(local || out.coverUrl);
+        const picture = await fetchCover(out.coverUrl);
+        if (alive.current && picture) setCover(picture);
       }
     } catch (e) {
       if (alive.current) setError(errorText(e));
@@ -79,19 +80,17 @@ function Form({ item, onClose, onSave }: { item: MockItem; onClose: () => void; 
     ...(newAuthor && newAuthor !== (item.author ?? "") ? { author: newAuthor } : {}),
     ...(cover ? { cover } : {}),
   };
-  const metaChanged = !!found?.genres?.length || (description !== null && description.trim() !== (saved?.description ?? ""));
-  const dirty = Object.keys(fields).length > 0 || metaChanged;
+  const web = found && webInfoOf(found, 0);
+  const described = description !== null && description.trim() !== (saved?.description ?? "");
+  const dirty = Object.keys(fields).length > 0 || described || !!web || !!found?.genres?.length;
 
   const save = () => {
     if (!dirty || busy) return;
     if (Object.keys(fields).length > 0) onSave(item.id, fields);
-    if (metaChanged) {
-      const about = text.trim();
-      const genres = found?.genres?.length ? found.genres : saved?.genres;
-      void saveBookMeta(item.filePath, { ...(about ? { description: about } : {}), ...(genres?.length ? { genres } : {}) });
-    }
-    // Looked-up genres the library knows become tags, so filters and collections find the book.
-    const tags = [...new Set((found?.genres ?? []).flatMap((g) => normalizeGenre(g) ?? []))];
+    const info = found && webInfoOf(found, Date.now());
+    if (described || info) void mergeBookMeta(item.filePath, { ...(described ? { description: text.trim() } : {}), ...(info ? { web: info } : {}) });
+    // Looked-up genres become tags, so filters and collections find the book.
+    const tags = found?.genres ?? [];
     if (tags.length && hasRpc()) void libraryAI.addTags(item.filePath, "genre", tags, "web").catch(() => {});
     onClose();
   };
@@ -121,7 +120,7 @@ function Form({ item, onClose, onSave }: { item: MockItem; onClose: () => void; 
                 found.genres?.length && `Kinds: ${found.genres.join(", ")}`,
                 found.status && `Status: ${found.status}`,
                 found.alternativeNames?.length && `Also known as ${found.alternativeNames.join(", ")}`,
-                found.source && `Found on ${found.source}`,
+                found.sources?.length && `Found on ${found.sources.map((s) => s.name).join(", ")}`,
               ].filter(Boolean).join(". ")}. Check it, then save.
             </p>
           )}
@@ -142,7 +141,7 @@ function Form({ item, onClose, onSave }: { item: MockItem; onClose: () => void; 
 
 export function EditDetailsDialog({ item, open, onClose, onSave }: { item: MockItem; open: boolean; onClose: () => void; onSave: (id: number, fields: DetailFields) => void }) {
   return (
-    <GlassModal open={open} onClose={onClose} width={640} title="Edit details">
+    <GlassModal open={open} onClose={onClose} width={640} height={600} title="Edit details">
       <Form item={item} onClose={onClose} onSave={onSave} />
     </GlassModal>
   );

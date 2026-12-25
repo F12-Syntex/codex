@@ -15,7 +15,8 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
   return (
     <div className="min-w-0">
       <dt className="text-xs text-label-secondary">{label}</dt>
-      <dd className="flex min-h-7 items-center text-headline text-label tabular-nums">{children}</dd>
+      {/* One control-high line, so plain values, stars and the shelf menu sit level and clear of the label. */}
+      <dd className="mt-1.5 flex min-h-8 items-center text-headline text-label tabular-nums">{children}</dd>
     </div>
   );
 }
@@ -40,7 +41,7 @@ export function BookFacts({ item, timeLeft, length }: { item: MockItem; timeLeft
       {length && <Fact label="Length">{length}</Fact>}
       {kinds && <Fact label="Kind">{kinds}</Fact>}
       <Fact label="Your rating"><StarRating className="-ml-0.5" label="Your rating" value={facts?.rating} onValueChange={(rating) => set({ rating })} /></Fact>
-      <Fact label="Shelf"><ShelfSelect item={item} className="-my-1" /></Fact>
+      <Fact label="Shelf"><ShelfSelect item={item} /></Fact>
       {(finished || facts?.finishedAt !== undefined) && (
         <Fact label="Finished on">
           {/* Uncontrolled while typing: a controlled date input loses half-typed dates. */}

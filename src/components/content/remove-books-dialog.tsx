@@ -14,6 +14,7 @@ export function RemoveBooksDialog({ items, open, onClose, onConfirm }: { items: 
       onClose={onClose}
       title={one ? `Remove ${items[0].title}?` : `Remove ${plural(items.length, "book")}?`}
       width={440}
+      height="fit"
       hideClose
     >
       <GlassModal.Body>

@@ -30,6 +30,8 @@ export interface LibraryModel {
   showBook: (item: MockItem) => void;
   /** The form for title, author, cover, description and tags. */
   editDetails: (item: MockItem) => void;
+  /** Searches the web for the book and offers what it finds. */
+  aiFind: (item: MockItem) => void;
   move: (id: number, view: NavView) => void;
   /** Asks first, then takes the books out of the library. `done` runs when it happened. */
   askRemove: (items: MockItem[], done?: () => void) => void;

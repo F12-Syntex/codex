@@ -204,9 +204,9 @@ function Quiz({ open, attempt, onAttempt, items, chapterLabel, onReveal, onFinis
       <ProgressBar value={(at + (answered ? 1 : 0)) / items.length} label={`${at + 1} of ${items.length}`} />
       <motion.div
         key={at}
-        initial={reduce ? { opacity: 0 } : { opacity: 0, x: 8 }}
-        animate={{ opacity: 1, x: 0 }}
-        transition={reduce ? { duration: 0.12 } : { duration: 0.18 }}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: reduce ? 0 : 0.12 }}
         className="space-y-3"
       >
         <p className="text-lg font-semibold text-label">{t(q.question)}</p>
@@ -242,7 +242,7 @@ function Quiz({ open, attempt, onAttempt, items, chapterLabel, onReveal, onFinis
       <div className="flex min-h-24 items-end justify-between gap-4">
         <div aria-live="polite" className="min-w-0 flex-1 self-start">
           {answered && (
-            <motion.div initial={reduce ? { opacity: 0 } : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="space-y-2">
+            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: reduce ? 0 : 0.12 }} className="space-y-2">
               <p className="text-sm text-label-secondary">
                 <span className={cn("font-medium", correct ? "text-success" : "text-danger")}>{correct ? "Right." : "Not quite."}</span> {t(q.explanation)}
               </p>

@@ -35,7 +35,7 @@ export function SavedAudioGroup() {
       <ListRow label="Space to use">
         <MenuSelect label="Space for saved audio" value={saved.limitMb === null ? "none" : String(saved.limitMb)} onValueChange={(v) => attempt(setLimit(v === "none" ? null : Number(v)))} options={LIMITS} className="w-28" />
       </ListRow>
-      <GlassModal open={asking} onClose={() => setAsking(false)} title="Clear saved audio?" width={420}>
+      <GlassModal open={asking} onClose={() => setAsking(false)} title="Clear saved audio?" width={420} height="fit">
         <GlassModal.Body><p className="text-base text-label-secondary">You will pay again to hear these passages in a premium voice. Your books and places stay.</p></GlassModal.Body>
         <GlassModal.Footer>
           <Button variant="secondary" autoFocus onClick={() => setAsking(false)}>Cancel</Button>
