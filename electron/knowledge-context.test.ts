@@ -15,6 +15,7 @@ import { countMentions } from "./knowledge/context";
 import { createKnowledgeService } from "./knowledge/service";
 import { getFrontier, recordPosition, recapStatus, markRecapSeen, recapWindow, SESSION_GAP_MS } from "./knowledge/frontier";
 import { createRecapTask } from "./ai/tasks/recap";
+import { buildRequestBody } from "./ai/client";
 import { createTaskContext, createMemoryArtifactStore, fakeBooks, makeSourceChapter } from "./ai/testing";
 import * as store from "./knowledge/store";
 import type { Frontier } from "./shared/knowledge/types";
@@ -257,10 +258,10 @@ test("edits: create, update (versioned), alias, relate, merge, delete — each u
   db.close();
 });
 
-test("book.recap task: summaries ≤ frontier, missing chapters ingested inline, ids validated", async () => {
+test("book.recap task: summaries ≤ frontier, one call with the text of missing chapters, ids validated", async () => {
   const db = await openDb();
   seed(db);
-  // A chapter that was never ingested: a gap to fill inline.
+  // A chapter that was never ingested: its own text stands in for the summary.
   db.run("DELETE FROM wiki_chapter_summaries WHERE chapter_index = 1");
   db.run("DELETE FROM wiki_processed WHERE chapter_index = 1");
   const chapters = [0, 1, 2, 3].map((i) => makeSourceChapter(i, [`Chapter ${i} opening.`, `Chapter ${i} middle.`, `Chapter ${i} end.`]));
@@ -271,10 +272,9 @@ test("book.recap task: summaries ≤ frontier, missing chapters ingested inline,
   const { ctx, provider } = createTaskContext({ task: "book.recap", services: { books, artifacts, knowledge: svc } });
   const frontier = { chapterIndex: 2, paraId: chapters[3].paras[1].id, mode: "frontier" } as const;
   provider.enqueue(
-    JSON.stringify({ batch: [{ chapter_index: 1, chapter_summary: { summary: "Aria meets Holt again.", mood: "calm", key_events: [] }, new_entries: [], updates: [] }] }),
     (req) => {
       const user = req.messages[req.messages.length - 1].content;
-      assert.match(user, /Chapter 2: Aria meets Holt again\./);
+      assert.match(user, /Text of Chapter 2\nChapter 1 opening\.\nChapter 1 middle\.\nChapter 1 end\./);
       assert.match(user, /Chapter 3: Holt betrays Aria\./);
       assert.doesNotMatch(user, /The delivery ends/);
       assert.match(user, /Chapter 3 middle\./); // last paragraphs read, up to the frontier para
@@ -286,10 +286,23 @@ test("book.recap task: summaries ≤ frontier, missing chapters ingested inline,
   assert.deepEqual(out.bullets, ["Aria arrives.", "Holt betrays her."]);
   assert.deepEqual(out.entityIds, ["holt"]);
   assert.equal(out.leftOffQuote, "Chapter 3 middle.");
-  assert.deepEqual([out.fromChapter, out.toChapter, out.source], [0, 2, "summaries"]);
+  assert.deepEqual([out.fromChapter, out.toChapter, out.source], [0, 2, "mixed"]);
+  assert.equal(provider.calls[0].thinking, "low");
+  assert.equal(provider.calls.length, 1, "the reader waits for one call only");
+  assert.equal(svc.db.get("SELECT 1 FROM wiki_chapter_summaries WHERE chapter_index = 1"), undefined, "the wiki is left alone");
   assert.equal(artifacts.rows.size, 1);
   assert.equal([...artifacts.rows.values()][0].variant, "upTo:2");
   // The key changes with the frontier.
   assert.notEqual(task.key({ filePath: FP, frontier }, { model: "m", settings: ctx.settings }), task.key({ filePath: FP, frontier: at(1) }, { model: "m", settings: ctx.settings }));
   db.close();
+});
+
+test("low thinking is only sent to Claude models known to think", () => {
+  const caps = { json: true, jsonSchema: true, tools: true, reasoning: true };
+  const body = (model: string, c: typeof caps | undefined) =>
+    buildRequestBody({ model, messages: [], thinking: "low", signal: new AbortController().signal }, c).reasoning;
+  assert.deepEqual(body("~anthropic/claude-sonnet-latest", caps), { effort: "low" });
+  assert.equal(body("google/gemini-2.5-flash-lite", caps), undefined, "it would switch thinking on");
+  assert.equal(body("anthropic/claude-3-haiku", { ...caps, reasoning: false }), undefined);
+  assert.equal(body("anthropic/claude-unknown", undefined), undefined);
 });
