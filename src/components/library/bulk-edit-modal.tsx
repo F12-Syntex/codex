@@ -6,17 +6,15 @@
  */
 
 import * as React from "react";
-import { ChevronDown, Minus } from "lucide-react";
+import { Minus } from "@/components/icons";
 import { GlassModal } from "@/components/ui/glass-modal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ListGroup, ListRow } from "@/components/ui/list-group";
 import { NumberStepper } from "@/components/ui/number-stepper";
 import { SegmentedControl } from "@/components/ui/segmented-control";
-import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { sectionNavItems, type NavView, type Section } from "@/components/sidebar/app-sidebar";
+import { MenuSelect } from "@/components/ui/menu-select";
+import { BOOK_SHELVES } from "@/lib/shell/nav";
 import type { MockItem } from "@/lib/mock-data";
 import { cn } from "@/lib/utils";
 import { GENRE_TAXONOMY, type BulkEditRequest, type LibraryOverview } from "@shared/library/types";
@@ -27,7 +25,6 @@ interface BulkEditModalProps {
   onClose: () => void;
   /** Selected books in the order they are shown, which is the order volumes are numbered in. */
   items: MockItem[];
-  section: Section;
   overview: LibraryOverview;
   onApply: (req: BulkEditRequest) => void;
 }
@@ -39,38 +36,13 @@ function shared<T>(values: readonly T[]): T | null {
 
 const KEEP = "keep";
 
-function Picker({ label, value, options, onChange }: {
-  label: string;
-  value: string;
-  options: { value: string; label: string }[];
-  onChange: (v: string) => void;
-}) {
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="secondary" size="sm" className="min-w-32 justify-between" aria-label={label}>
-          {options.find((o) => o.value === value)?.label}
-          <ChevronDown strokeWidth={2} />
-        </Button>
-      </DropdownMenuTrigger>
-      {/* Above the modal's own layer. */}
-      <DropdownMenuContent align="end" className="z-[110] min-w-40">
-        <DropdownMenuRadioGroup value={value} onValueChange={onChange}>
-          {options.map((o) => <DropdownMenuRadioItem key={o.value} value={o.value}>{o.label}</DropdownMenuRadioItem>)}
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
-function BulkEditForm({ onClose, items, section, overview, onApply }: Omit<BulkEditModalProps, "open">) {
+function BulkEditForm({ onClose, items, overview, onApply }: Omit<BulkEditModalProps, "open">) {
   const [author, setAuthor] = React.useState("");
   const [series, setSeries] = React.useState("");
   const [clearSeries, setClearSeries] = React.useState(false);
   const [numbering, setNumbering] = React.useState<NumberingMode>("order");
   const [start, setStart] = React.useState(1);
   const [genreEdits, setGenreEdits] = React.useState<Record<string, "add" | "remove">>({});
-  const [toSection, setToSection] = React.useState<Section | typeof KEEP>(KEEP);
   const [toView, setToView] = React.useState<string>(KEEP);
 
   const commonAuthor = shared(items.map((i) => i.author));
@@ -105,10 +77,9 @@ function BulkEditForm({ onClose, items, section, overview, onApply }: Omit<BulkE
     [name, items, numbering, start, overview],
   );
 
-  const targetSection = toSection === KEEP ? section : toSection;
   const addGenres = Object.keys(genreEdits).filter((g) => genreEdits[g] === "add");
   const removeGenres = Object.keys(genreEdits).filter((g) => genreEdits[g] === "remove");
-  const changed = !!author.trim() || !!name || clearSeries || addGenres.length > 0 || removeGenres.length > 0 || toSection !== KEEP || toView !== KEEP;
+  const changed = !!author.trim() || !!name || clearSeries || addGenres.length > 0 || removeGenres.length > 0 || toView !== KEEP;
   const books = `${items.length} ${items.length === 1 ? "book" : "books"}`;
 
   const apply = () => {
@@ -119,7 +90,6 @@ function BulkEditForm({ onClose, items, section, overview, onApply }: Omit<BulkE
       ...(name ? { series: { name, numbers: numbers ?? {} } } : clearSeries ? { series: { name: null } } : {}),
       ...(addGenres.length ? { addGenres } : {}),
       ...(removeGenres.length ? { removeGenres } : {}),
-      ...(toSection !== KEEP ? { section: toSection } : {}),
       ...(toView !== KEEP ? { view: toView } : {}),
     });
     onClose();
@@ -146,6 +116,11 @@ function BulkEditForm({ onClose, items, section, overview, onApply }: Omit<BulkE
             />
           </ListRow>
           <ListRow label="Series">
+            {anySeries && !name && (
+              <Button variant="ghost" size="sm" onClick={() => setClearSeries((v) => !v)}>
+                {clearSeries ? "Keep" : "Remove"}
+              </Button>
+            )}
             {clearSeries ? (
               <span className="text-sm text-label-secondary">Will be removed</span>
             ) : (
@@ -157,11 +132,6 @@ function BulkEditForm({ onClose, items, section, overview, onApply }: Omit<BulkE
                 placeholder={commonSeries === null ? "Several series" : commonSeries || "None"}
                 className="w-72"
               />
-            )}
-            {anySeries && !name && (
-              <Button variant="ghost" size="sm" onClick={() => setClearSeries((v) => !v)}>
-                {clearSeries ? "Keep" : "Remove"}
-              </Button>
             )}
           </ListRow>
           {name && (
@@ -196,33 +166,19 @@ function BulkEditForm({ onClose, items, section, overview, onApply }: Omit<BulkE
               </div>
             </ListRow>
           )}
-        </ListGroup>
-
-        <ListGroup>
-          <ListRow label="Section">
-            <Picker
-              label="Section"
-              value={toSection}
-              onChange={(v) => {
-                setToSection(v as Section | typeof KEEP);
-                setToView(KEEP);
-              }}
-              options={[{ value: KEEP, label: "Leave as is" }, { value: "books", label: "Books" }, { value: "comic", label: "Comics" }]}
-            />
-          </ListRow>
           <ListRow label="Shelf">
-            <Picker
+            <MenuSelect
               label="Shelf"
               value={toView}
-              onChange={setToView}
-              options={[{ value: KEEP, label: "Leave as is" }, ...sectionNavItems[targetSection].map((n: { id: NavView; label: string }) => ({ value: n.id, label: n.label }))]}
+              onValueChange={setToView}
+              options={[{ value: KEEP, label: "Leave as is" }, ...BOOK_SHELVES.map((n) => ({ value: n.id, label: n.label }))]}
             />
           </ListRow>
         </ListGroup>
 
-        <section aria-label="Genres">
-          <h3 className="px-1 text-headline text-label">Genres</h3>
-          <p className="mt-0.5 px-1 text-xs text-label-secondary">Click to add to every selected book, or to remove. A dash means only some have it.</p>
+        <section aria-label="Kinds">
+          <h3 className="text-section">Kinds</h3>
+          <p className="mt-0.5 text-xs text-label-secondary">Click to add to every selected book, or to remove. A dash means only some have it.</p>
           <div className="mt-3 flex flex-wrap gap-1.5">
             {genres.map((g) => {
               const n = genreCount.get(g) ?? 0;
@@ -236,12 +192,12 @@ function BulkEditForm({ onClose, items, section, overview, onApply }: Omit<BulkE
                   aria-pressed={some ? "mixed" : on}
                   onClick={() => cycleGenre(g)}
                   className={cn(
-                    "focus-ring pressable inline-flex h-7 items-center gap-1 rounded-full px-3 text-xs font-medium",
-                    on ? "bg-brand text-brand-fg" : some ? "bg-brand/15 text-brand" : "bg-fill-tertiary text-label-secondary hover:bg-fill-secondary hover:text-label",
+                    "focus-ring pressable inline-flex h-8 items-center gap-1 rounded-full px-3 text-sm font-medium",
+                    on ? "bg-brand text-brand-fg" : "bg-fill-tertiary text-label hover:bg-fill-secondary",
                     edit === "remove" && "line-through",
                   )}
                 >
-                  {some && <Minus className="size-3" strokeWidth={2.5} />}
+                  {some && <Minus className="size-3" />}
                   {g}
                 </button>
               );
@@ -263,7 +219,7 @@ export function BulkEditModal({ open, ...form }: BulkEditModalProps) {
     <GlassModal
       open={open}
       onClose={form.onClose}
-      width={620}
+      width={620} height={680}
       title={`Edit ${n} ${n === 1 ? "book" : "books"}`}
       subtitle="Fields you leave alone keep each book’s own value."
     >

@@ -84,13 +84,20 @@ function paraRowId(db: SqlDb, span: ChapterSpan, paraId: ParaId): number | null 
   return r ? Number(r.id) : null;
 }
 
+/** Paragraphs of a contents page at the front. They only repeat chapter titles, so searches start after them. */
+function contentsLength(db: SqlDb, bookId: number): number {
+  const first = db.get<{ title: string; paras: number }>("SELECT title, paras FROM search_chapters WHERE book_id = ? AND chapter_index = 0", [bookId]);
+  return first && /^\s*(table\s+of\s+)?contents\s*$/i.test(first.title) ? Number(first.paras) : 0;
+}
+
 /**
  * The part of an indexed book inside the frontier: chapters ≤ frontier, plus the next chapter up to
  * the frontier paragraph. An unknown paragraph hides that chapter (fail closed).
  */
 export function visibleRange(db: SqlDb, bookId: number, f: Frontier): IdRange {
-  const lo = bookId * ID_SPAN;
-  if (f.mode === "off") return { lo, hi: lo + ID_SPAN - 1 };
+  const start = bookId * ID_SPAN;
+  const lo = start + contentsLength(db, bookId);
+  if (f.mode === "off") return { lo, hi: start + ID_SPAN - 1 };
   if (f.paraId) {
     const next = chapterSpan(db, bookId, f.chapterIndex + 1);
     const at = next && paraRowId(db, next, f.paraId);

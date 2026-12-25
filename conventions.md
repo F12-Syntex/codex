@@ -1,254 +1,160 @@
-# Codex Design Conventions — "Glass"
+# Codex design conventions: Studio
 
-Codex is a **desktop-only** Electron app (Windows / macOS / Linux). The visual
-language is Apple's macOS (Tahoe-era) design system: translucent glass materials,
-semantic label/fill colors, generous continuous radii, quiet typography and
-spring-based motion. There is **no mobile/touch layout** — design for pointer +
-keyboard, hover states, window chrome, and macOS density (13px body).
+Codex looks like a reading player. Flat, solid surfaces; big grotesque titles; one accent; and the
+current book's cover colour filling the page it belongs to. Everything lives in one window. Light and
+dark are equals: check both.
 
-All tokens live in `src/app/globals.css`. Never hardcode colors.
+`src/app/globals.css` holds the tokens. The rules below are what the tokens can't say.
 
----
+## 1. The window
 
-## 1. Color — semantic tokens only
+`sidebar 228 | page | side panel 296`, over a player bar 88 tall. A slim window bar sits on top.
 
-**Never** write `text-white/40`, `bg-white/[0.06]`, `border-white/10`,
-`bg-black/50`, hex, `rgb()` or `oklch()` in class names. Use these Tailwind
-classes (they adapt to dark / dim / light appearances):
+- **One window.** Books, the wiki, Buddy, the notebook and settings are pages, reached with
+  `navigate()` (`src/lib/shell/nav.ts`). Books open with `openBook()` (`src/lib/shell/reader-session.ts`).
+  Nothing opens another window.
+- A page is `<Page>` with an optional `bar` and `panel` (`src/components/shell/page.tsx`). Gutters are
+  32px. The page title is `<PageHeader>`, once, and it scrolls away with the page.
+- **Nothing floats over content.** What has to stay put while the page scrolls (a search field, tabs,
+  a selection bar) goes in `bar`, which has its own height above the scroller. No sticky headers, no
+  floating pills.
+- The side panel is for what goes with the page: up next, tools, an index. One panel at a time. It is
+  a column, so it narrows the page and never covers it. Below 1100px wide it can be hidden with the
+  panel button.
+- **Listening is calm.** The Listen tab opens as the text over the player bar. The chapters, the voices
+  and the track are off until asked for, each remembers its own state (`listenSleeve`, `listenVoices`,
+  `listenTrack`), and nothing else may open there by default or repeat what the player bar does.
+- The player bar is always there: the book, play and pause, where you are, speed and sleep. It reads
+  `usePlayer()`; only the reader publishes to it.
 
-| Purpose | Class |
-|---|---|
-| Primary text | `text-label` |
-| Secondary text (descriptions, meta) | `text-label-secondary` |
-| Tertiary text (placeholders, decoration, icons at rest — never meaningful info) | `text-label-tertiary` |
-| Quaternary (disabled, faint decoration) | `text-label-quaternary` |
-| Strong fill (pressed, selected control bg) | `bg-fill` |
-| Secondary fill (hover on fill controls, inputs) | `bg-fill-secondary` |
-| Tertiary fill (input bg, hover rows, chips) | `bg-fill-tertiary` |
-| Quaternary fill (subtle hover, zebra) | `bg-fill-quaternary` |
-| Hairline borders / dividers | `border-separator` (`border-separator-strong` for emphasis) |
-| Accent | `bg-brand`, `text-brand`, `bg-brand/15` (tint), `text-brand-fg` (text on accent) |
-| Status | `text-danger` / `bg-danger`, `text-success`, `text-warning`, `text-info` |
-| Solid surfaces | `bg-surface`, `bg-elevated`, `bg-inset`, `bg-canvas` |
+## 2. Colour
 
-Mapping cheat-sheet for migrating old code:
-`white/90,white/80 → label` · `white/70,white/60,white/50 → label-secondary` ·
-`white/40,white/30 → label-tertiary` · `white/20,white/15,white/10 (text) → label-quaternary` ·
-`bg-white/[0.03..0.05] → bg-fill-quaternary` · `bg-white/[0.06..0.08] → bg-fill-tertiary` ·
-`bg-white/10..12 → bg-fill-secondary` · `bg-white/15+ → bg-fill` ·
-`border-white/[0.04..0.08] → border-separator` · `border-white/10+ → border-separator-strong` ·
-`bg-[var(--bg-overlay)] → glass-thick` · `bg-[var(--accent-brand)] → bg-brand` ·
-`text-[var(--accent-brand)] → text-brand` · `bg-[var(--accent-brand-dim)] → bg-brand/18` ·
-`bg-[var(--accent-brand-subtle)] → bg-brand/10` · `red-400/500 → danger` · `green/emerald → success` · `amber/yellow/orange → warning`.
-
-Exception: content that must stay a fixed color (book cover overlays drawn on top
-of images, reader paper themes in `src/app/reader/lib/theme.ts`, graph node
-palettes, AI formatting CSS) may keep literal colors.
-
-**Theme scope:** theme attributes (`data-accent`, `data-appearance`, `data-tint`,
-`data-cursor`) and the custom-accent variables live on `<html>`. Never theme a
-subtree — portals (menus, modals, tooltips, search) render outside it.
-
-## 2. Materials (glassmorphism)
-
-Glass needs something behind it. The main window body uses `app-canvas` (a soft
-accent aurora). Floating chrome is glass:
-
-| Utility | Use |
-|---|---|
-| `glass-thin` | Sidebars, toolbars, inline floating bars (no shadow) |
-| `glass` | Dock, popovers, cards that float, menus |
-| `glass-thick` | Modals, dialogs, command palette (max legibility, modal shadow) |
-| `glass-menu` | Dropdown & context menus, popovers over content (thick material, popover shadow) |
-| `glass-chrome` | Title bar, sticky headers |
-| `hairline` | 0.5px inner ring for solid cards / covers |
-
-Glass utilities already include blur, saturation, edge ring and highlight.
-Verify glass actually blurs with a **stripe test**: place high-contrast stripes behind
-the panel and confirm they are blurred in a screenshot. `getComputedStyle(el).backdropFilter`
-alone is not proof — an ancestor that creates a stacking/backdrop root (`z-index` on a
-positioned wrapper, `filter`, `mask-image`, `opacity < 1`, `isolation`) silently stops the blur.
-Any ancestor with a `filter` (even `blur(0px)` left by an animation) becomes a
-backdrop root and kills descendant glass — entrance animations must end at
-`filter: none` (motion: `transitionEnd: { filter: "none" }`). Do
-not add extra borders on glass. Do not nest glass in glass (inner panels use
-`bg-fill-quaternary` instead).
-
-## 3. Radius — continuous, generous
-
-Derived from the theme's `--radius` (default 12px):
-
-| Class | px | Use |
-|---|---|---|
-| `rounded-xs` | 6 | kbd, tiny chips, progress tracks |
-| `rounded-sm` | 8 | badges, small thumbnails, inner elements of a control |
-| `rounded-md` | 10 | **buttons, inputs, list rows, menu items, sidebar items** |
-| `rounded-lg` | 12 | **cards, book covers, tiles, grouped lists** |
-| `rounded-xl` | 16 | popovers, dropdown/context menus, toolbars groups |
-| `rounded-2xl` | 20 | **modals, panels, floating sidebar, sheets** |
-| `rounded-3xl` | 28 | hero surfaces, large sheets |
-| `rounded-full` | pill | dock, segmented controls, search fields, switches, avatars, toolbar pills, tags |
-
-Concentricity rule: inner radius = outer radius − padding. A `rounded-2xl` (20)
-panel with `p-2` (8) contains `rounded-lg` (12) items. Never `rounded-[Npx]`.
-
-## 4. Typography
-
-System font stack (`--font-ui`): SF Pro on macOS, Inter elsewhere. macOS density.
-
-| Class | Size | Use |
-|---|---|---|
-| `text-large-title` / `text-2xl` | 32/600 serif | Page titles ("Bookshelf", "Settings") |
-| `text-title` / `text-xl` | 21/600 serif | Modal titles, section heroes |
-| `text-lg` | 17 | Book title in detail views |
-| `text-base` | 15 | Emphasised body, empty-state headlines |
-| `text-headline` | 13/600 | Row titles, card titles, group headers |
-| `text-sm` | 13 | **Body default** |
-| `text-xs` | 12 | Secondary meta, labels, buttons in compact bars |
-| `text-2xs` | 11 | Captions, badges, kbd, counts |
-| `text-section` | 11/600 caps | Sidebar / grouped list section headers |
-
-**Seven sizes only: 11 · 12 · 13 · 15 · 17 · 21 · 32.** Weights: 400 body, 500 controls, 600 headings. Use
-`tabular-nums` on counters/percentages. No arbitrary `text-[Npx]`.
-
-## 5. Spacing & alignment
-
-4px grid. Every screen uses the same rhythm:
-
-- Page content gutter: `px-8` (32px); page header `pt-6 pb-4`.
-- Panel / modal padding: `p-5` (20px), header `px-5 pt-5 pb-3`, footer `px-5 pb-5 pt-3`.
-- Toolbar height: 52px (`h-13`), items `gap-2`.
-- List rows: `h-9` (36px) dense, `h-11` (44px) comfortable; `px-3`; icon→text `gap-2.5`.
-- Sidebar: `p-2` around groups, items `h-8 px-2.5 rounded-md`, section header `px-2.5 pt-4 pb-1.5`.
-- Grid: `gap-x-6 gap-y-8` for covers.
-- Align everything to a shared left edge; icons are `size-4` (16) in rows, `size-[18px]` never — use `size-4` / `size-5`.
-- Vertical centering: use `items-center` + explicit heights, never padding hacks.
-
-## 6. Controls
-
-- **Primary button**: `bg-brand text-brand-fg rounded-md h-8 px-3.5 font-medium` (via `<Button>`). Toolbar pills use `<Button shape="pill">`; icon buttons are round.
-- **Secondary**: `bg-fill-tertiary hover:bg-fill-secondary`.
-- **Toolbar / icon buttons**: `<Button variant="ghost" size="icon-sm">` → `size-8 rounded-md text-label-secondary hover:bg-fill-tertiary hover:text-label`.
-- **Search fields & toolbar pills**: `rounded-full bg-fill-tertiary h-8 px-3`.
-- **Segmented control**: `<SegmentedControl>` from `@/components/ui/segmented-control` (sliding pill, spring).
-- **Switch**: `<Switch>` (iOS style, spring thumb).
-- **Inputs**: `<Input>` — `h-8 rounded-md bg-fill-tertiary`, focus = accent ring.
-- **Grouped settings**: `<ListGroup>` / `<ListRow>` from `@/components/ui/list-group` (macOS System Settings style).
-- Every interactive element gets `pressable` or `active:scale-[0.97]` and a visible `focus-ring`.
-- Hover = fill change in 150ms; never change layout on hover.
-
-## 7. Modals & overlays
-
-Use `<GlassModal>` from `@/components/ui/glass-modal` for every centered modal
-(details, analysers, confirmations, dock panels):
-
-- Scrim: `bg-[var(--scrim)]` + `backdrop-blur-sm`, fades in.
-- Panel: `glass-thick rounded-2xl`, spring `sheet-in` animation (motion).
-- Header: title (`text-title`) + optional subtitle + close button (round, `size-7 rounded-full bg-fill-tertiary`).
-- Esc closes; click on scrim closes.
-- Dock panels (appearance, shortcuts) float centered above the dock.
-
-Menus (dropdown/context): `glass-thick rounded-xl p-1`, items `h-7 rounded-md px-2 text-sm`,
-highlighted item `bg-brand text-brand-fg` (macOS style).
-Tooltips: `glass-thick rounded-md px-2 py-1 text-xs`.
-
-## 8. Motion
-
-Library: `motion` (`import { motion, AnimatePresence } from "motion/react"`).
+Tokens only. Never `white/40`, `bg-black/50`, hex or `oklch()` in a class name.
 
 | Token | Use |
 |---|---|
-| `ease-apple` (cubic-bezier .32,.72,0,1) | default for transitions |
-| `ease-spring` (CSS linear spring) | press release, pop-ins, toggles |
-| `animate-fade-up` | list/grid items appearing (stagger 20–30ms, cap 12 items) |
-| `animate-sheet-in` | panels/modals |
-| `animate-pop-in` | menus, popovers, toasts |
-| `animate-blur-in` | page/view changes |
-| motion spring | `{ type: "spring", stiffness: 400, damping: 32 }` (snappy), `{ type: "spring", bounce: 0.2, duration: 0.45 }` (layout) |
+| `bg-canvas` | the page |
+| `bg-surface` | the sidebar, side panels, cards on the page |
+| `bg-bar` | the player bar |
+| `bg-elevated` | a tile on `bg-surface` |
+| `bg-popover` | menus, dialogs |
+| `bg-inset` | the track of a segmented control, wells |
+| `bg-fill` … `-quaternary` | controls and hover, over any plane |
+| `text-label`, `-secondary`, `-tertiary` | text. `-quaternary` is for disabled and decoration, never for words to read |
+| `border-separator`, `-strong` | hairlines, and only between planes of one colour |
+| `bg-brand`, `text-brand`, `text-brand-fg` | the accent |
+| `text-danger/success/warning/info` | status |
 
-Segmented-control thumbs use `bg-[var(--segment-thumb)]` (always lighter than the track).
-Use `layoutId` for sliding selection indicators (sidebar selection, segmented
-controls, tabs). Respect `prefers-reduced-motion` (`useReducedMotion`). Never
-animate width/height of large containers per frame; animate transform/opacity.
+- **The accent means "this one" or "do this".** The current row, the current tab's underline, progress,
+  and the one main button on a page. Nothing decorative.
+- **The book's colour** fills a hero, the reader's sleeve or a recap card: `useBookColor(cover)` then
+  `bookPlane(color)` on the container and `bg-book` (or `.book-plane`) on the plane. Text on it stays
+  `text-label`; buttons on it use the `cover` variant.
+- Planes are flat. No gradients, blur, glass, glow, grain or tint. No shadows except on what sits
+  above the page: menus, dialogs, a dragged book.
 
-## 9. Shadows
+## 3. Shape
 
-`shadow-xs`, `shadow-sm` (controls), `shadow-md` (cards hover), `shadow-lg`
-(popovers), `shadow-xl` (modals), `shadow-cover` (book covers). Glass utilities
-include their own shadow. Values live in `--elev-*` and are appearance-aware (light
-mode and light reader papers get a fraction of the ink) — never hardcode a shadow
-or add `shadow-*` on top of a glass utility.
+`rounded-xs` 4 small covers, kbd · `sm` 6 covers, segments · `md` 8 rows, inputs, icon buttons · `lg`
+10 cards and heroes · `xl` 12 menus · `2xl` 14 dialogs · `full` pills, avatars, the play button.
+Never `rounded-[Npx]`. Main buttons are pills; rows and icon buttons are `md`.
 
-## 10. Icons
+## 4. Type
 
-lucide-react, `strokeWidth={1.75}` default (2 for tiny 12px). `size-4` in rows
-and toolbars, `size-3.5` in compact chips, `size-5` in dock & empty states,
-`size-10`+ only in empty-state illustrations (`text-label-quaternary`).
+Wix Madefor Display for titles (`font-display`), Wix Madefor Text for everything else, Literata
+(`font-book`) for words that come from a book: a quote, an excerpt, a definition's example.
 
-## 11. Background image (advanced theme)
+| Class | Use |
+|---|---|
+| `text-large-title` | the page title |
+| `text-title` | a title inside a page: a character, a dialog |
+| `text-section` | a section on a page |
+| `text-headline` | a card's title |
+| `text-base` 15 | rows, controls, body |
+| `text-sm` 14 / `text-xs` 13 / `text-2xs` 12 | notes under a row / captions / badges, the smallest |
 
-When the user sets a background image, the content area shows it and all glass
-surfaces stay translucent so the image refracts through. Do not make surfaces
-opaque.
+- Never `text-[Npx]`. Numbers that change or line up are `tabular-nums`.
+- Sentence case everywhere. No labels in capitals, no small label above a title.
+- Say a count, a name or a place once per screen.
 
-## 12. The Codex twist (what makes it ours, not stock Apple)
+## 5. Spacing
 
-Apple's discipline, with a bookish identity on top:
+A 4px grid. Row heights: 36 sidebar, 33 shelves, 42 chapters, 48 two-line panel rows, 56 the reader's
+tool bar. 32 between sections of a page, 12 between a title and its content, 8 between controls.
+Labels, values and icons in a list share their edges.
 
-1. **Ink canvas**: `<InkCanvas />` (`@/components/ui/ink-canvas`) is the main window's
-   living backdrop. It's a slow WebGL ink-in-water flow field tinted by the accent,
-   with film grain. All glass floats above it. Toggle: `theme.ambientBackground`.
-2. **Serif display type**: page titles (`text-large-title`), modal titles
-   (`text-title`) and book titles in hero/detail views use `font-display`
-   (Source Serif 4). Everything else is the system sans. Never put serif in controls.
-3. **Paper grain on glass**: big glass panels may add the `grain` overlay class
-   (subtle noise) so surfaces feel like paper, not plastic.
-4. **Cursor light**: interactive cards (book covers, tiles) get a soft
-   pointer-following highlight (`--mx/--my` radial glare) and a gentle 3D tilt
-   on covers. Keep it within ±6°.
-5. **Accent "ink" glow**: the active item (selected sidebar row, primary CTA, active
-   dock item) may carry a faint accent glow (`shadow-[0_0_24px_-6px_var(--accent-brand)]`).
-   Use it at most once per region.
-6. **21st.dev components**: prefer adapting proven 21st.dev components (glass dock,
-   segmented control, spotlight, tilt cards, number tickers, animated lists,
-   text effects, toasts…) over hand-rolling. Adapt them to these tokens. No
-   hardcoded palettes, `rounded-[Npx]` or one-off fonts.
+## 6. Controls
 
-## 13. Discipline rules (from the CEO review)
+- `Button`: `default` (accent pill, one per page), `secondary`, `ghost`, `outline`, `cover` (on a book's
+  colour), `destructive`.
+- `SegmentedControl` for two to five choices of one thing. `PanelTabs` for places within a page.
+  `Switch` for on and off. `Slider` for amounts. `MenuSelect` for longer lists.
+- `ListGroup` and `ListRow` for settings.
+- An icon alone needs a `Tooltip` and an `aria-label`. More than three unusual actions get words.
+- Rows that do something are buttons, and the whole row is the target. Every control has hover, focus
+  (`focus-ring`), active and disabled looks. Controls that appear on hover also appear on focus.
+- **Mouse cursors come from the base layer.** Buttons, links, menu items, tabs and labels get the hand,
+  text marked `select-text` gets the text cursor, everything else the arrow. Only a clickable element
+  that is none of these needs `cursor-pointer`. In plain CSS use `var(--cursor-hand)`, never `pointer`,
+  so the "Pointer" setting reaches it.
+- A label above a control keeps at least 6px (`mt-1.5`) clear of it. In a row of facts every value sits
+  on one `min-h-8` line, so text, stars and menus are level.
+- In a list with read and unread rows, read ones are `text-label-secondary` with a tick on the right,
+  unread ones are bright and semibold, and the current one has a filled row and a bar at its start.
 
-1. **No eyebrows.** No small-caps label above a title.
-2. **Say it once.** A count, version or location label appears once per window.
-3. **One selection style** for every source list (app sidebar, settings nav, wiki
-   sidebar, TOC): `bg-fill-secondary` pill, accent-colored icon, `font-medium` label.
-4. **Colored icon tiles only in navigation**, never on every content row.
-5. **One window chrome:** a 52px transparent title bar with `<WindowControls />` in every window.
-6. **Reader panels float; text never moves.** Every reader panel is one object (`READER_PANEL` +
-   `PanelHeader` in `src/app/reader/components/chrome.tsx`): `glass-thick` w-80 rounded-2xl, pinned
-   to a window edge on the shared lines (top 60, bottom 68, inset 12), one open at a time. Opening a
-   panel never reflows or re-paginates the text column. Header/footer pills are `glass-thin` (no drop
-   shadow), like the main window's toolbars.
-   One exception, chosen by the reader: *pinning* the Scene panel ("Keep beside the page") is a layout
-   setting like Margins. It gives the panel its own space and turns back to the same paragraph.
-   Everything about the page on screen goes through the scene engine (`electron/shared/scene`, pure
-   and tested) and is written once as a section in `components/scene/sections.tsx`, which the margin
-   cards and the panel both render. Margin cards appear only where they can't cover text.
-7. **Labels over glyphs** for toolbars with more than three non-universal actions.
-8. **Magnification is for things, not utilities.** The dock does not fisheye.
-9. **Esc never closes a window.** Esc dismisses the topmost transient UI (menu, popover,
-   panel, selection, speed reader) and stops there. Only Ctrl/Cmd+W (or the window
-   control) closes a window.
-10. **One font registry.** Every bundled typeface is declared once (family → file →
-    weight range) and drives both `@font-face` injection and pickers; a test asserts each
-    file exists and starts with `wOF2`.
-11. **One right-hand inspector per window.** AI panels (AI Tools, Assistant) are tenants of a
-    single inspector slot — mutually exclusive, one Esc layer, one unclipped shadow. Floating
-    pills hide while a panel is open; floating clusters share the footer's centre line.
-12. **No hydration branches.** Never branch rendering on `window` / `hasRpc()`; use
-    `useSyncExternalStore` with a `false` server snapshot.
-13. **Every window boots through one theme hook** (`useAppTheme` via `WindowShell`), so
-    accent, appearance and tint apply in every window, not just the main one.
+## 7. Above the page
 
-## 14. Game elements in the text
+`GlassModal` for dialogs (the name stays, the look is solid). `DropdownMenu` and `ContextMenu` for
+menus. The palette, dialogs and menus are the only things that cover the page. Deleting asks first and
+says what goes and what stays.
+
+**A dialog keeps one height while it is open.** Switching a tab, loading, an error or a new row never
+resizes it: the body scrolls and the footer stays put. `GlassModal` does this (`height`, 560 by
+default). `height="fit"` is only for short questions whose words don't change. The palette follows the
+same rule. Never animate a height.
+
+**Esc** closes the topmost thing above the page and stops there. It never closes a book or the window.
+Ctrl/Cmd+W leaves the book.
+
+## 8. Motion
+
+Keep motion short and plain: moving screens make some readers feel sick.
+
+- Anything bigger than a small control (a page, panel, dialog, menu, card, toast) may only **fade, for
+  150ms at most**. No sliding, scaling, springs, blur or height animation.
+- A small control (a switch, a tab's marker, the play button) may move, in 150ms at most.
+- Colour changes on hover take 150ms. The equaliser may move while something plays. Nothing else moves
+  by itself, and nothing waits for motion to finish.
+- Use the timing tokens in `globals.css`, or `motion/react` for a fade out. Respect reduced motion.
+
+## 9. Icons
+
+`@/components/icons`, one set (Phosphor). Regular weight, filled when current. 18 to 20px in rows and
+controls. Add an icon there, never import a pack in a component. No coloured tiles behind icons.
+
+## 10. Words
+
+Say what the reader gets, in plain words: "Add books", "Ask up to page 79", "Nothing here yet. Mark a
+line while you read and it lands here." An empty page says how it fills and offers the button that
+fills it. An error says what happened and what to do. No exclamation marks.
+
+## 11. Rules that keep it working
+
+1. **The reader stays mounted when you leave it while it reads aloud.** Its key handlers and page
+   effects must check `readerParked()` and stand down.
+2. **Opening a panel in the reader returns to the same paragraph** after the text reflows.
+3. Everything about the page on screen goes through the scene engine (`electron/shared/scene`, pure and
+   tested) and is written once in `components/scene/sections.tsx`.
+4. **One font registry.** Every bundled typeface is declared once (family, file, weight range) and
+   drives `@font-face` and the pickers. A test checks the files.
+5. **No hydration branches.** Never branch rendering on `window` or `hasRpc()`; use
+   `useSyncExternalStore` with a `false` server snapshot.
+6. The theme has one store, `useTheme()` in `src/lib/use-app-theme.ts`. Only it writes the look onto
+   `<html>`. The reader lends its paper's light or dark with `usePaper()`.
+7. **Comics are out of the base version**: `COMICS_ENABLED` in `electron/shared/features.ts` is false. The
+   code, the files and the records stay. Nothing in the interface mentions comics while it is false.
+
+## 12. Game elements in the text
 
 System messages, stat screens, level-ups, skills, quests and items in LitRPG novels are laid out by
 `electron/shared/pipeline/game.ts` (recognising and markup, pure and tested) and styled by

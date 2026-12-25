@@ -66,24 +66,20 @@ contextBridge.exposeInMainWorld("electronAPI", {
     ipcRenderer.invoke("library:get-all-settings"),
 
   // Reader
-  openReader: (bookInfo: { id: number; title: string; author: string; filePath: string; cover: string; format: string }) =>
-    ipcRenderer.invoke("reader:open", bookInfo),
+  /** The window now shows this book. */
+  readerAttach: (bookInfo: { id: number; title: string; author: string; filePath: string; cover: string; format: string }) =>
+    ipcRenderer.invoke("reader:attach", bookInfo),
+  /** The window went back to the library. */
+  readerDetach: () => ipcRenderer.invoke("reader:detach"),
+  /** The book that was open when the app last closed (once per launch). */
+  readerRestored: () => ipcRenderer.invoke("reader:restored"),
+  /** Main asks the window to show a book, optionally at a passage. */
+  onReaderShow: (callback: (bookInfo: unknown, reveal: unknown) => void) =>
+    subscribe("reader:show", (_event, bookInfo, reveal) => callback(bookInfo, reveal)),
 
   // Reader content
   getBookContent: (filePath: string, format: string) =>
     ipcRenderer.invoke("reader:get-content", filePath, format),
-
-  // Style Dictionary
-  openStyleDictionary: (info: { filePath: string; title: string }) =>
-    ipcRenderer.invoke("style-dictionary:open", info),
-
-  // Buddy
-  openBuddy: (info: { filePath: string; title: string; currentChapter: number; totalChapters: number; threadId?: string }) =>
-    ipcRenderer.invoke("buddy:open", info),
-
-  // Wiki
-  openWiki: (info: { filePath: string; title: string; entryId?: string }) =>
-    ipcRenderer.invoke("wiki:open", info),
 
   // Wiki DB operations
   wikiUpsertEntry: (entry: { id: string; filePath: string; name: string; type: string; shortDescription?: string; description?: string; color?: string; firstAppearance?: number; significance?: number; status?: string }) =>
@@ -226,8 +222,6 @@ contextBridge.exposeInMainWorld("electronAPI", {
     ipcRenderer.invoke("quotes:update", id, fields),
   quotesDelete: (id: number) =>
     ipcRenderer.invoke("quotes:delete", id),
-  openQuotes: (info: { filePath?: string; title?: string }) =>
-    ipcRenderer.invoke("quotes:open", info),
 
   // TTS
   ttsGetVoices: () => ipcRenderer.invoke("tts:get-voices"),

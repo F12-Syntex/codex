@@ -3,7 +3,7 @@
 /** Turn a passage into an image: pick a paper, then copy it or save it as a PNG. */
 
 import { useEffect, useRef, useState } from "react";
-import { Check, Copy, Download } from "lucide-react";
+import { Check, Copy, Download } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { GlassModal } from "@/components/ui/glass-modal";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -15,7 +15,7 @@ const CARD_NOTE = "The passage is too long for one card, so it ends early.";
 
 export function ShareCardModal({ content, onClose }: { content: CardContent | null; onClose: () => void }) {
   return (
-    <GlassModal open={!!content} onClose={onClose} title="Share card" width={460} maxHeight="92vh">
+    <GlassModal open={!!content} onClose={onClose} title="Share card" width={460} height={760}>
       {content && <CardEditor content={content} />}
     </GlassModal>
   );

@@ -1,3 +1,29 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { APP_VERSION } from "@/lib/version";
+
+function newer(a: string, b: string): boolean {
+  const [x, y] = [a, b].map((v) => v.split(".").map(Number));
+  for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
+  return false;
+}
+
+/** The newest release when it is newer than this build, else null. */
+export function useUpdateAvailable(): string | null {
+  const [latest, setLatest] = useState<string | null>(null);
+  useEffect(() => {
+    fetch("https://api.github.com/repos/F12-Syntex/codex/releases/latest", { headers: { Accept: "application/vnd.github+json" } })
+      .then((r) => r.json())
+      .then((data) => {
+        const version = String(data?.tag_name ?? "").replace(/^v/, "");
+        if (version && newer(version, APP_VERSION)) setLatest(version);
+      })
+      .catch(() => {});
+  }, []);
+  return latest;
+}
+
 /** Checks for a new version and reports each step as one line of text. */
 export async function checkForUpdates(report: (message: string, failed?: boolean) => void): Promise<void> {
   const api = window.electronAPI;

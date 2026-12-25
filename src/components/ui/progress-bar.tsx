@@ -22,7 +22,7 @@ export function ProgressBar({
       aria-valuemax={100}
       aria-valuenow={indeterminate ? undefined : Math.round(pct)}
       className={cn(
-        "relative h-1 w-full overflow-hidden rounded-full bg-fill-tertiary shadow-[inset_0_1px_1px_0_var(--bg-inset)]",
+        "relative h-1 w-full overflow-hidden rounded-full bg-fill",
         className,
       )}
     >
@@ -38,7 +38,7 @@ export function ProgressBar({
         />
       ) : (
         <div
-          className="h-full rounded-full bg-brand shadow-[0_0_8px_0_var(--accent-brand)] transition-[width] duration-500 ease-apple"
+          className="h-full rounded-full bg-brand transition-[width] duration-500 ease-apple"
           style={{ width: `${pct}%` }}
         />
       )}

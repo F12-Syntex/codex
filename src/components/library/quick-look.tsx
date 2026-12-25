@@ -1,12 +1,12 @@
 "use client";
 
 /**
- * Quick Look — Space on a book. Read-only: cover, progress, tags, description and Open.
+ * Quick Look — Space on a book. Read-only: cover, progress, tags and description.
  * Arrow keys walk the grid behind it, Enter opens the book, Space or Esc closes.
  */
 
 import * as React from "react";
-import { BookOpen, Info } from "lucide-react";
+import { Cover } from "@/components/shell/cover";
 import { GlassModal } from "@/components/ui/glass-modal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,8 @@ import { Kbd } from "@/components/ui/kbd";
 import { ProgressBar } from "@/components/ui/progress-bar";
 import type { MockItem } from "@/lib/mock-data";
 import { useLibraryItem } from "@/lib/library/useLibraryAI";
+import { formatBytes } from "@/lib/library/files";
+import { useBookMeta } from "@/lib/library/useBookMeta";
 import type { GridDirection } from "@/lib/library/useGridNavigation";
 import { addedMs, readState, type BrowseContext } from "@shared/library/browse";
 
@@ -34,43 +36,11 @@ const ARROWS: Record<string, GridDirection> = {
   ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down", Home: "home", End: "end",
 };
 
-export function formatBytes(n: number): string | null {
-  if (!(n > 0)) return null;
-  if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`;
-  const mb = n / (1024 * 1024);
-  return mb < 1024 ? `${mb.toFixed(mb < 10 ? 1 : 0)} MB` : `${(mb / 1024).toFixed(1)} GB`;
-}
-
-const formatDate = (ms: number) => new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
-
-interface SavedMeta {
-  description?: string;
-  genres?: string[];
-}
-
-/** Description and genres saved by "Fetch details", with the book they belong to. */
-function useSavedMeta(filePath: string | undefined): SavedMeta | null {
-  const [meta, setMeta] = React.useState<{ filePath: string; value: SavedMeta } | null>(null);
-  React.useEffect(() => {
-    if (!filePath) return;
-    let live = true;
-    window.electronAPI?.getSetting(`bookMeta:${filePath}`).then((raw) => {
-      let value: SavedMeta = {};
-      try {
-        if (raw) value = JSON.parse(raw) as SavedMeta;
-      } catch { /* malformed: show nothing */ }
-      if (live) setMeta({ filePath, value });
-    });
-    return () => {
-      live = false;
-    };
-  }, [filePath]);
-  return meta && meta.filePath === filePath ? meta.value : null;
-}
+const formatDate = (ms: number) => new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
 
 export function QuickLook({ item, open, ctx, chapterLabel, onClose, onStep, onOpenItem, onViewDetails }: QuickLookProps) {
   const lib = useLibraryItem(item?.filePath);
-  const meta = useSavedMeta(item?.filePath);
+  const meta = useBookMeta(item?.filePath);
   const info = lib.info?.filePath === item?.filePath ? lib.info : null;
 
   const keys = React.useRef({ item, onClose, onStep, onOpenItem });
@@ -112,10 +82,10 @@ export function QuickLook({ item, open, ctx, chapterLabel, onClose, onStep, onOp
   ].slice(0, 12);
   const description = meta?.description ?? info?.oneLine;
   const facts = [
-    series ? (series.number !== null ? `${series.name}, Vol. ${series.number}` : series.name) : null,
+    series ? (series.number !== null ? `${series.name}, volume ${series.number}` : series.name) : null,
     item.format,
-    formatBytes(item.size),
-    added ? `Added ${formatDate(added)}` : null,
+    item.size > 0 ? formatBytes(item.size) : null,
+    added ? `added ${formatDate(added)}` : null,
   ].filter(Boolean);
 
   const progressLabel = state === "finished"
@@ -125,16 +95,9 @@ export function QuickLook({ item, open, ctx, chapterLabel, onClose, onStep, onOp
       : `${chapterLabel ? `${chapterLabel}, ` : ""}${Math.round(pct)}% read`;
 
   return (
-    <GlassModal open={open} onClose={onClose} width={600} title={<span className="line-clamp-3 break-words whitespace-normal">{item.title}</span>} subtitle={item.author} className="grain">
+    <GlassModal open={open} onClose={onClose} width={600} height={480} title={<span className="line-clamp-3 break-words whitespace-normal">{item.title}</span>} subtitle={item.author}>
       <GlassModal.Body className="flex min-h-68 gap-6 pt-1">
-        <div className="relative aspect-[2/3] w-40 shrink-0 self-start overflow-hidden rounded-lg bg-fill-tertiary shadow-cover">
-          {item.cover ? (
-            <img key={item.id} src={item.cover} alt="" className="size-full object-cover" />
-          ) : (
-            <div className="size-full" style={{ background: item.gradient }} />
-          )}
-          <div aria-hidden className="pointer-events-none absolute inset-0 rounded-lg hairline" />
-        </div>
+        <Cover src={item.cover} title={item.title} className="w-40 self-start" />
         <div className="flex min-w-0 flex-1 flex-col gap-4">
           <div>
             <ProgressBar value={pct ?? 0} />
@@ -143,15 +106,15 @@ export function QuickLook({ item, open, ctx, chapterLabel, onClose, onStep, onOp
               {lastRead && <span className="shrink-0">Last read {formatDate(lastRead)}</span>}
             </p>
           </div>
-          <p className="max-h-36 overflow-y-auto text-sm leading-relaxed text-label-secondary">
-            {description ?? "No description yet. Open Details to look this book up online."}
+          <p className="max-h-36 overflow-y-auto text-base text-pretty text-label">
+            {description ?? "No description yet. Choose Edit details on the book’s page to look it up online."}
           </p>
           {tags.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               {tags.map((t) => <Badge key={t} variant="outline">{t}</Badge>)}
             </div>
           )}
-          <p className="mt-auto text-xs text-label-secondary">{facts.join(" · ")}</p>
+          <p className="mt-auto text-xs text-label-secondary">{facts.join(", ")}</p>
         </div>
       </GlassModal.Body>
       <GlassModal.Footer>
@@ -160,12 +123,10 @@ export function QuickLook({ item, open, ctx, chapterLabel, onClose, onStep, onOp
           Browse
         </span>
         <Button variant="secondary" size="sm" onClick={() => onViewDetails(item)}>
-          <Info strokeWidth={1.75} />
-          Details
+          Book page
         </Button>
         <Button size="sm" onClick={() => onOpenItem(item)}>
-          <BookOpen strokeWidth={2} />
-          {state === "started" ? "Resume" : "Open"}
+          {state === "started" ? "Continue reading" : state === "finished" ? "Read again" : "Read"}
         </Button>
       </GlassModal.Footer>
     </GlassModal>

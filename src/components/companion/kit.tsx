@@ -3,11 +3,10 @@
 /** Shared pieces of the reading companions: job states, passage links, progress, key handling. */
 
 import * as React from "react";
-import { motion } from "motion/react";
-import { ArrowUpRight, KeyRound, RotateCw, Settings } from "lucide-react";
 import { applyLexiconText } from "@shared/pipeline/lexicon";
 import { Button } from "@/components/ui/button";
 import { GlassModal } from "@/components/ui/glass-modal";
+import { ProgressBar as Bar } from "@/components/ui/progress-bar";
 import { ShimmerText } from "@/components/ui/shimmer-text";
 import { IntelligencePane } from "@/components/settings/intelligence-pane";
 import type { UseAIJob } from "@/lib/ai/useAIJob";
@@ -61,12 +60,11 @@ export function JobState({ job, loading, onRetry, className }: {
     const code = job.error?.code;
     if (code === "no_api_key" || code === "auth") return <NoKey invalid={code === "auth"} onReady={onRetry} className={className} />;
     return (
-      <div role="alert" className={cn("flex items-center justify-between gap-3 rounded-lg bg-fill-quaternary p-3", className)}>
-        <p className="min-w-0 text-sm text-label-secondary">{job.error?.message || "Something went wrong."}</p>
-        {job.error?.code !== "bad_request" && (
+      <div role="alert" className={cn("flex items-center justify-between gap-4", className)}>
+        <p className={cn("min-w-0 text-sm", code === "bad_request" ? "text-label-secondary" : "text-danger")}>{job.error?.message || "Something went wrong."}</p>
+        {code !== "bad_request" && (
           <Button size="sm" variant="secondary" onClick={onRetry}>
-            <RotateCw strokeWidth={1.75} />
-            Retry
+            Try again
           </Button>
         )}
       </div>
@@ -74,7 +72,7 @@ export function JobState({ job, loading, onRetry, className }: {
   }
   if (job.status === "cancelled") {
     return (
-      <div className={cn("flex items-center justify-between gap-3 rounded-lg bg-fill-quaternary p-3", className)}>
+      <div className={cn("flex items-center justify-between gap-4", className)}>
         <p className="text-sm text-label-secondary">Stopped.</p>
         <Button size="sm" variant="secondary" onClick={onRetry}>Start again</Button>
       </div>
@@ -87,15 +85,15 @@ export function JobState({ job, loading, onRetry, className }: {
         <div role="status" className="min-w-0 text-sm">
           <ShimmerText>{loading}</ShimmerText>
         </div>
-        <Button size="sm" variant="ghost" onClick={job.cancel}>Cancel</Button>
+        <Button size="sm" variant="ghost" onClick={job.cancel}>Stop</Button>
       </div>
       {p && p.total > 1 ? (
         <ProgressBar value={p.done / p.total} />
       ) : (
         <div className="space-y-2">
-          <div className="h-3 w-full animate-pulse rounded-xs bg-fill-tertiary" />
-          <div className="h-3 w-5/6 animate-pulse rounded-xs bg-fill-quaternary" />
-          <div className="h-3 w-2/3 animate-pulse rounded-xs bg-fill-quaternary" />
+          <div className="h-3 w-full animate-pulse rounded-xs bg-fill-tertiary motion-reduce:animate-none" />
+          <div className="h-3 w-5/6 animate-pulse rounded-xs bg-fill-tertiary motion-reduce:animate-none" />
+          <div className="h-3 w-2/3 animate-pulse rounded-xs bg-fill-tertiary motion-reduce:animate-none" />
         </div>
       )}
     </div>
@@ -106,25 +104,19 @@ export function NoKey({ invalid = false, onReady, className }: { invalid?: boole
   const [open, setOpen] = React.useState(false);
   const { hasKey } = useAIHealth();
   return (
-    <div role="alert" className={cn("flex items-start gap-2.5 rounded-lg bg-warning/10 px-3 py-2.5", className)}>
-      <KeyRound className="mt-0.5 size-4 shrink-0 text-warning" strokeWidth={1.75} />
-      <div className="min-w-0 flex-1 space-y-2">
-        <p className="text-sm leading-relaxed text-label-secondary">
-          {invalid ? "Your API key was not accepted. Check it in Settings." : "Add an API key in Settings to use this."}
-        </p>
-        <Button size="sm" variant="secondary" onClick={() => setOpen(true)}>
-          <Settings strokeWidth={1.75} />
-          Open Settings
-        </Button>
-      </div>
+    <div role="alert" className={cn("space-y-2.5 rounded-lg bg-elevated p-4", className)}>
+      <p className="text-sm text-label-secondary">
+        {invalid ? "OpenRouter didn’t accept your key. Check it and try again." : "This needs an OpenRouter key. You add it once, and it stays on this computer."}
+      </p>
+      <Button size="sm" variant="secondary" onClick={() => setOpen(true)}>{invalid ? "Check the key" : "Add a key"}</Button>
       <GlassModal
         open={open}
         onClose={() => {
           setOpen(false);
           if (hasKey) onReady();
         }}
-        title="Intelligence"
-        width={560}
+        title="AI settings"
+        width={560} height={680}
       >
         <GlassModal.Body className="space-y-6">
           <IntelligencePane />
@@ -136,15 +128,8 @@ export function NoKey({ invalid = false, onReady, className }: { invalid?: boole
 
 export function ProgressBar({ value, label }: { value: number; label?: React.ReactNode }) {
   return (
-    <div className="flex items-center gap-2 text-2xs tabular-nums text-label-tertiary">
-      <div className="h-1 flex-1 overflow-hidden rounded-xs bg-fill-tertiary">
-        <motion.div
-          className="h-full rounded-xs bg-brand"
-          initial={false}
-          animate={{ width: `${Math.min(1, Math.max(0, value)) * 100}%` }}
-          transition={{ type: "spring", bounce: 0.2, duration: 0.45 }}
-        />
-      </div>
+    <div className="flex items-center gap-3 text-xs text-label-secondary tabular-nums">
+      <Bar value={value * 100} className="flex-1" />
       {label && <span>{label}</span>}
     </div>
   );
@@ -162,32 +147,20 @@ export function PassageLink({ children, onClick, className, title = "Go to this 
       type="button"
       title={title}
       onClick={onClick}
-      className={cn("focus-ring pressable inline-flex h-6 max-w-full items-center gap-1 rounded-full bg-fill-tertiary px-2.5 text-2xs font-medium text-label-secondary transition-colors duration-150 hover:bg-fill-secondary hover:text-label", className)}
+      className={cn("focus-ring inline-flex h-6 max-w-full items-center rounded-full bg-fill-secondary px-2.5 text-xs font-medium text-label-secondary transition-colors duration-150 hover:bg-fill hover:text-label", className)}
     >
       <span className="truncate">{children}</span>
-      <ArrowUpRight className="size-3 shrink-0" strokeWidth={2} />
     </button>
   );
 }
 
-/** A short centred message with an optional action. */
-export function Notice({ icon, title, children, action, tone = "neutral" }: {
-  icon: React.ReactNode;
-  title: string;
-  children?: React.ReactNode;
-  action?: React.ReactNode;
-  tone?: "neutral" | "success";
-}) {
+/** A short message in place of content, with an optional action. */
+export function Notice({ title, children, action }: { title: string; children?: React.ReactNode; action?: React.ReactNode }) {
   return (
-    <div className="flex flex-col items-center gap-3 py-8 text-center">
-      <div className={cn("flex size-12 items-center justify-center rounded-full [&_svg]:size-5", tone === "success" ? "bg-success/15 text-success" : "bg-fill-tertiary text-label-tertiary")}>
-        {icon}
-      </div>
-      <div className="space-y-1">
-        <p className="font-display text-title text-label">{title}</p>
-        {children && <p className="mx-auto max-w-sm text-sm text-label-secondary text-balance">{children}</p>}
-      </div>
-      {action && <div className="flex flex-wrap justify-center gap-2">{action}</div>}
+    <div className="py-2">
+      <p className="text-title text-label">{title}</p>
+      {children && <p className="mt-1.5 max-w-md text-sm text-label-secondary">{children}</p>}
+      {action && <div className="mt-4 flex flex-wrap gap-2">{action}</div>}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ImageOff } from "lucide-react";
+import { ImageOff } from "@/components/icons";
 import type { ComicPageSize } from "@shared/comic/types";
 import { cn } from "@/lib/utils";
 

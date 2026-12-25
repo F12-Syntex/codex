@@ -50,8 +50,8 @@ function openFile(file: string): SqlDb {
   return { ...db, close() { fs.writeFileSync(file, raw.export()); raw.close(); } };
 }
 
-const importerFor = (l: Lib, isOpen?: (p: string) => boolean) =>
-  new Importer({ db: l.db, isOpen, readMetadata: (p) => ({ title: path.basename(p).replace(/\.\w+$/, ""), author: "A. Writer", cover: "" }) });
+const importerFor = (l: Lib, isOpen?: (p: string) => boolean, comics?: boolean) =>
+  new Importer({ db: l.db, isOpen, comics, readMetadata: (p) => ({ title: path.basename(p).replace(/\.\w+$/, ""), author: "A. Writer", cover: "" }) });
 
 function backupFor(l: Lib, over: Partial<BackupDeps> = {}): BackupService {
   return new BackupService({
@@ -91,11 +91,11 @@ const texts = (db: SqlDb, p: string) => db.all<{ text: string }>("SELECT text FR
 
 // ── Import ─────────────────────────────────────────────────────────────────
 
-test("a folder import files comics under Comics and everything else under Books", async () => {
+test("a folder import files comics under Comics and everything else under Books (comics on)", async () => {
   const l = lib();
   file(l.dir, "in/a.epub", "a"); file(l.dir, "in/deep/b.cbz", "b"); file(l.dir, "in/c.azw3", "c");
   file(l.dir, "in/readme.txt", "x"); file(l.dir, "in/._a.epub", "x"); file(l.dir, "in/pic.jpg", "x");
-  const im = importerFor(l);
+  const im = importerFor(l, undefined, true);
   const r = await im.importPaths([path.join(l.dir, "in")], { section: "books", view: "reading" });
   assert.deepEqual([r.added, r.books, r.comics, r.failed], [3, 2, 1, 0]);
   assert.deepEqual(items(l.db).map((i) => [path.basename(i.filePath), i.section, i.view]).sort(), [
@@ -103,6 +103,14 @@ test("a folder import files comics under Comics and everything else under Books"
   ]);
   const again = await im.importPaths([path.join(l.dir, "in"), path.join(l.dir, "in/pic.jpg"), "/nope.epub"]);
   assert.deepEqual([again.added, again.existing, again.unsupported, again.failed], [0, 3, 1, 1]);
+});
+
+test("comics off: comic files are left out and counted, books still come in", async () => {
+  const l = lib();
+  file(l.dir, "in/a.epub", "a"); file(l.dir, "in/b.cbz", "b"); file(l.dir, "in/c.CBR", "c");
+  const r = await importerFor(l, undefined, false).importPaths([path.join(l.dir, "in")]);
+  assert.deepEqual([r.added, r.books, r.comics, r.comicsSkipped, r.unsupported], [1, 1, 0, 2, 0]);
+  assert.deepEqual(items(l.db).map((i) => path.basename(i.filePath)), ["a.epub"]);
 });
 
 test("a moved file keeps its item, notes and place", async () => {

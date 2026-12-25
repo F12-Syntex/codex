@@ -7,7 +7,7 @@ import { HIGHLIGHT_COLORS } from "@shared/notes/types";
 import { highlightVar } from "@/components/notes/colors";
 
 /*
- * Drawn from the system colours with the appearance's own ink, so marked text keeps the contrast
+ * Drawn from the pen colours with the appearance's own ink, so marked text keeps the contrast
  * of the page on every paper: light papers set data-appearance="light", which flips --label. The
  * ink is fixed (not inherited) because AI formatting can colour or gradient-fill the text below.
  * Nothing here changes layout: page breaks are the same with and without highlights.
@@ -25,7 +25,7 @@ ${HIGHLIGHT_COLORS.map((c) => `.codex-hl-${c} { --hl-c: ${highlightVar(c)}; }`).
   border-radius: 0.2em;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
-  cursor: pointer;
+  cursor: var(--cursor-hand);
   transition: background-color 0.15s cubic-bezier(0.32, 0.72, 0, 1);
 }
 .codex-hl-own:hover { background: color-mix(in srgb, var(--hl-c) calc(var(--hl-mix) + 10%), transparent); }
@@ -42,7 +42,7 @@ ${HIGHLIGHT_COLORS.map((c) => `.codex-hl-${c} { --hl-c: ${highlightVar(c)}; }`).
   text-decoration-thickness: 1.5px;
   text-underline-offset: 0.25em;
 }
-.codex-hl-quote { cursor: pointer; }
+.codex-hl-quote { cursor: var(--cursor-hand); }
 `;
 
 export function HighlightStyles() {

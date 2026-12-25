@@ -5,6 +5,8 @@
  * `electron/book-parser.ts` (content) and `electron/metadata.ts` (title, author, cover) a case.
  */
 
+import { COMICS_ENABLED } from "../features";
+
 /** Extension (lowercase, no dot) → the format label stored in `items.format`. */
 const FORMAT_BY_EXT: Record<string, string> = {
   epub: "EPUB",
@@ -74,7 +76,7 @@ export function placeFormat(
 }
 
 /** Extensions for the file dialog (dialogs only match the last part, so `fb2.zip` is left out). */
-export const DIALOG_EXTENSIONS: string[] = Object.keys(FORMAT_BY_EXT).filter((e) => !e.includes("."));
+export const DIALOG_EXTENSIONS: string[] = Object.keys(FORMAT_BY_EXT).filter((e) => !e.includes(".") && (COMICS_ENABLED || !COMIC_FORMATS.has(FORMAT_BY_EXT[e])));
 
 const JUNK_NAMES = /^(readme|license|licence|copying|changelog|changes|notice|authors|credits|install|requirements|robots|index|thumbs|desktop|log|debug|metadata|info)([-_. ]|$)/i;
 /** Smallest TXT / HTML file a folder scan takes for a book. */

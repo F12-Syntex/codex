@@ -43,9 +43,10 @@ import { registerLibraryFiles, type FileFilter, type LibraryFiles } from "./libr
 import { getAIRuntime, peekAIRuntime } from "./ai/runtime";
 import { PROTECTED_SETTINGS, readLegacySetting, writeLegacySetting } from "./ai/legacy";
 import { formatOf, isComicFormat } from "./shared/library/formats";
+import { COMICS_ENABLED } from "./shared/features";
 import { safeExternalUrl } from "./shared/pipeline/links";
 import { getLibraryReading } from "./library/ipc";
-import { configureReaderOpener, getReaderWindows, onBookLastWindowClosed, trackReaderWindow } from "./book/windows";
+import { configureReaderOpener, onBookLastWindowClosed, trackReaderWindow, untrackReaderWindow } from "./book/windows";
 import { configureNotesIO } from "./book/notes";
 
 let coverStore: CoverStore | null = null;
@@ -183,35 +184,38 @@ function lastReaderBook(): ReaderBookInfo | null {
   }
 }
 
-function openReaderWindow(bookInfo: ReaderBookInfo, reveal?: { chapterId: string; paraId: string; mark?: string }): void {
-  // Two windows of one book would overwrite each other's saved place.
-  const open = reveal ? undefined : getReaderWindows(bookInfo.filePath).at(-1);
-  if (open) {
-    if (open.isMinimized?.()) open.restore?.();
-    open.focus?.();
-    return;
+type RevealRef = { chapterId: string; paraId: string; mark?: string };
+
+/** Show a book in the main window (the renderer answers with `reader:attach`). */
+function showBook(bookInfo: ReaderBookInfo, reveal?: RevealRef): void {
+  const win = mainWindow;
+  if (!win || win.isDestroyed()) return;
+  if (win.isMinimized()) win.restore();
+  win.focus();
+  win.webContents.send("reader:show", bookInfo, reveal ?? null);
+}
+
+/** The book to reopen at launch, handed over once. */
+function takeRestoredBook(): ReaderBookInfo | null {
+  if (restoredTaken) return null;
+  restoredTaken = true;
+  const last = lastReaderBook();
+  if (!last?.filePath || hiddenComic(last.filePath)) return null;
+  if (fs.existsSync(last.filePath)) return { ...last, cover: coverAt(last.filePath) };
+  setSetting("lastReader", ""); // the file is gone
+  return null;
+}
+let restoredTaken = false;
+
+const hiddenComic = (filePath: string): boolean => !COMICS_ENABLED && isComicFormat(formatOf(filePath) ?? "");
+
+/** `lastReader` is saved without its cover. */
+function coverAt(filePath: string): string {
+  try {
+    return getDb().get<{ cover: string | null }>("SELECT cover FROM items WHERE filePath = ?", [filePath])?.cover ?? "";
+  } catch {
+    return "";
   }
-  const params = new URLSearchParams({
-    title: bookInfo.title,
-    author: bookInfo.author,
-    format: bookInfo.format,
-    filePath: bookInfo.filePath,
-  });
-  // `book:reveal` with no reader open: the reader lands on the cited paragraph once loaded.
-  if (reveal) {
-    params.set("revealChapterId", reveal.chapterId);
-    params.set("revealParaId", reveal.paraId);
-    if (reveal.mark) params.set("revealMark", reveal.mark);
-  }
-  const readerWin = createAppWindow("reader", params);
-  trackReaderWindow(readerWin, bookInfo.filePath);
-  // Persist last-open reader so it can be restored on next launch (the cover isn't needed for that)
-  setSetting("lastReader", JSON.stringify({ ...bookInfo, cover: "" }));
-  readerWin.on("closed", () => {
-    // Quitting closes readers too: that book is the one to reopen. Closing an older book's window
-    // must not forget the newer one either.
-    if (!isQuitting && lastReaderBook()?.filePath === bookInfo.filePath) setSetting("lastReader", "");
-  });
 }
 
 function createWindow() {
@@ -238,7 +242,7 @@ function createWindow() {
     console.warn("[ai] settings migration failed; legacy settings stay readable", err);
   }
 
-  mainWindow = createAppWindow("", undefined, { width: 1200, height: 800, minWidth: 800, minHeight: 600 });
+  mainWindow = createAppWindow("", undefined, { width: 1440, height: 900, minWidth: 960, minHeight: 620 });
 
   ipcMain.on("window:minimize", (event) => {
     const win = BrowserWindow.fromWebContents(event.sender);
@@ -268,19 +272,28 @@ function createWindow() {
     win.close();
   });
 
-  // ── Reader: open book in new window ──────────
-  ipcMain.handle("reader:open", (_event, bookInfo: ReaderBookInfo) => {
-    openReaderWindow(bookInfo);
+  // ── Reader: the main window shows a book, or went back to the library ──────────
+  ipcMain.handle("reader:attach", (event, bookInfo: ReaderBookInfo) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win) return;
+    trackReaderWindow(win, bookInfo.filePath);
+    // Reopened at the next launch (the cover isn't needed for that).
+    setSetting("lastReader", JSON.stringify({ ...bookInfo, cover: "" }));
     getLibraryReading()?.opened(bookInfo.filePath);
   });
+  ipcMain.handle("reader:detach", (event) => {
+    untrackReaderWindow(event.sender.id);
+    setSetting("lastReader", "");
+  });
+  ipcMain.handle("reader:restored", () => takeRestoredBook());
   configureReaderOpener((filePath, ref) => {
     let row: { id: number; title: string; author: string; cover: string | null; format: string } | undefined;
     try {
       row = getDb().get("SELECT id, title, author, cover, format FROM items WHERE filePath = ?", [filePath]);
     } catch { /* items table unavailable */ }
-    if (!row && !fs.existsSync(filePath)) return;
+    if (hiddenComic(filePath) || (!row && !fs.existsSync(filePath))) return;
     const fallbackTitle = path.basename(filePath).replace(/\.[^.]+$/, "");
-    openReaderWindow({
+    showBook({
       id: row?.id ?? 0,
       title: row?.title || fallbackTitle,
       author: row?.author ?? "",
@@ -304,37 +317,6 @@ function createWindow() {
       if (image.isEmpty()) throw new Error("The image could not be read");
       clipboard.writeImage(image);
     },
-  });
-
-  // ── Style Dictionary: open in new window ─────────
-  ipcMain.handle("style-dictionary:open", (_event, info: { filePath: string; title: string }) => {
-    const params = new URLSearchParams({
-      filePath: info.filePath,
-      title: info.title,
-    });
-    createAppWindow("style-dictionary", params, { width: 900, height: 700, minWidth: 600, minHeight: 400 });
-  });
-
-  // ── Buddy: open in new window ────────────────────
-  ipcMain.handle("buddy:open", (_event, info: { filePath: string; title: string; currentChapter: number; totalChapters: number; threadId?: string }) => {
-    const params = new URLSearchParams({
-      filePath: info.filePath,
-      title: info.title,
-      currentChapter: String(info.currentChapter),
-      totalChapters: String(info.totalChapters),
-    });
-    if (info.threadId) params.set("threadId", info.threadId);
-    createAppWindow("buddy", params, { width: 600, height: 700, minWidth: 400, minHeight: 400 });
-  });
-
-  // ── Wiki: open in new window ─────────────────────
-  ipcMain.handle("wiki:open", (_event, info: { filePath: string; title: string; entryId?: string }) => {
-    const params = new URLSearchParams({
-      filePath: info.filePath,
-      title: info.title,
-    });
-    if (info.entryId) params.set("entryId", info.entryId);
-    createAppWindow("wiki", params, { width: 1000, height: 750, minWidth: 700, minHeight: 500 });
   });
 
   // ── Reader: get book content ──────────────────────
@@ -370,13 +352,6 @@ function createWindow() {
     updateQuote(id, fields)
   );
   ipcMain.handle("quotes:delete", (_event, id: number) => deleteQuote(id));
-
-  ipcMain.handle("quotes:open", (_event, info: { filePath?: string; title?: string }) => {
-    const params = new URLSearchParams();
-    if (info.filePath) params.set("filePath", info.filePath);
-    if (info.title) params.set("title", info.title);
-    createAppWindow("quotes", params, { width: 860, height: 700, minWidth: 600, minHeight: 450 });
-  });
 
   // ── TTS: Edge TTS via @andresaya/edge-tts ─────────
 
@@ -709,10 +684,6 @@ app.whenReady().then(() => {
 
   createWindow();
 
-  // Restore reader window if one was open when the app last closed
-  const last = lastReaderBook();
-  if (last?.filePath && fs.existsSync(last.filePath)) openReaderWindow(last);
-  else if (last) setSetting("lastReader", ""); // the file is gone
 });
 
 app.on("will-quit", () => {

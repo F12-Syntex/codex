@@ -1,14 +1,14 @@
 "use client";
 
 /**
- * Library toasts: short confirmations above the dock, usually with Undo. The countdown only runs
- * while this window has focus, so a message about something done in the reader is still there when
- * the user comes back to the library.
+ * Short confirmations above the player bar, usually with Undo. The countdown only runs while the
+ * window has focus, so a message is still there when you come back to it.
  */
 
 import * as React from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { X } from "lucide-react";
+import { Loader2, X } from "@/components/icons";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 export interface LibraryToast {
@@ -17,6 +17,8 @@ export interface LibraryToast {
   message: React.ReactNode;
   action?: { label: string; run: () => void };
   tone?: "default" | "danger";
+  /** Still going: it stays until a toast with the same id replaces it. */
+  busy?: boolean;
 }
 
 const VISIBLE_MS = 7000;
@@ -44,7 +46,7 @@ function ToastRow({ toast, onDismiss }: { toast: LibraryToast; onDismiss: () => 
     left.current = VISIBLE_MS;
   }, [toast]);
   React.useEffect(() => {
-    if (hovered) return;
+    if (hovered || toast.busy) return;
     const t = setInterval(() => {
       if (!document.hasFocus()) return;
       left.current -= 250;
@@ -56,42 +58,37 @@ function ToastRow({ toast, onDismiss }: { toast: LibraryToast; onDismiss: () => 
   return (
     <motion.div
       layout={reduce ? false : "position"}
-      initial={reduce ? { opacity: 0 } : { opacity: 0, y: 16, scale: 0.96 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={reduce ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.97 }}
-      transition={reduce ? { duration: 0 } : { type: "spring", stiffness: 420, damping: 32 }}
+      initial={reduce ? { opacity: 0 } : { opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: reduce ? 0 : 0.18, ease: [0.32, 0.72, 0, 1] }}
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => setHovered(false)}
-      className="glass-menu pointer-events-auto flex h-11 max-w-lg items-center gap-1 rounded-xl pr-1.5 pl-4"
+      className="pointer-events-auto flex min-h-11 max-w-xl items-center gap-1 rounded-xl bg-popover py-1 pr-1.5 pl-4 shadow-[0_0_0_1px_var(--separator),var(--elev-lg)]"
     >
-      <p className={cn("min-w-0 truncate text-sm", toast.tone === "danger" ? "text-danger" : "text-label")}>{toast.message}</p>
+      {toast.busy && <Loader2 className="mr-1.5 size-4 shrink-0 animate-spin text-label-secondary" />}
+      <p className={cn("min-w-0 flex-1 text-sm tabular-nums", toast.tone === "danger" ? "text-danger" : "text-label")}>{toast.message}</p>
       {toast.action && (
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="sm"
+          className="ml-2 font-semibold text-brand hover:text-brand"
           onClick={() => {
             toast.action?.run();
             onDismiss();
           }}
-          className="focus-ring pressable ml-2 h-8 shrink-0 rounded-md px-2.5 text-sm font-medium text-brand hover:bg-brand/15"
         >
           {toast.action.label}
-        </button>
+        </Button>
       )}
-      <button
-        type="button"
-        aria-label="Dismiss"
-        onClick={onDismiss}
-        className="focus-ring pressable inline-flex size-8 shrink-0 items-center justify-center rounded-md text-label-tertiary hover:bg-fill-tertiary hover:text-label"
-      >
-        <X className="size-3.5" strokeWidth={2} />
-      </button>
+      {!toast.busy && <Button variant="ghost" size="icon-sm" aria-label="Dismiss" title="Dismiss" onClick={onDismiss}><X /></Button>}
     </motion.div>
   );
 }
 
 export function LibraryToasts({ toasts, onDismiss }: { toasts: LibraryToast[]; onDismiss: (id: string) => void }) {
   return (
-    <div role="status" aria-live="polite" className="pointer-events-none absolute inset-x-0 bottom-22 z-50 flex flex-col items-center gap-2 px-8">
+    <div role="status" aria-live="polite" className="pointer-events-none absolute inset-x-0 bottom-4 z-50 flex flex-col items-center gap-2 px-8">
       <AnimatePresence initial={false}>
         {toasts.map((t) => (
           <ToastRow key={t.id} toast={t} onDismiss={() => onDismiss(t.id)} />

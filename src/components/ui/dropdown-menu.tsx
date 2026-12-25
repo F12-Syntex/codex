@@ -1,13 +1,13 @@
 "use client"
 
 import * as React from "react"
-import { CheckIcon, ChevronRightIcon } from "lucide-react"
+import { CheckIcon, ChevronRightIcon } from "@/components/icons"
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
 
 /**
- * Dropdown menu — Tahoe menu: thick glass, concentric radii (rounded-xl
+ * Dropdown menu — solid panel, concentric radii (rounded-xl
  * panel, p-1, rounded-lg rows), an accent lozenge that lights the
  * highlighted row instantly (fill and text change together), springy pop-in from the trigger.
  */
@@ -16,7 +16,7 @@ const menuPanel =
   "glass-menu z-50 min-w-48 overflow-x-hidden overflow-y-auto rounded-xl p-1 text-sm text-label outline-none data-[state=open]:animate-pop-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=closed]:duration-150"
 
 const menuRow =
-  "group/menu-item relative isolate flex h-7 cursor-default items-center gap-2 rounded-lg px-2.5 text-sm text-label outline-none select-none data-[highlighted]:bg-brand data-[highlighted]:text-brand-fg data-[disabled]:pointer-events-none data-[disabled]:opacity-35 data-[inset]:pl-7 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-label-secondary data-[highlighted]:[&_svg:not([class*='text-'])]:text-brand-fg"
+  "group/menu-item relative isolate flex h-8.5 cursor-pointer items-center gap-2 rounded-md px-2.5 text-sm text-label outline-none select-none data-[highlighted]:bg-fill-secondary data-[disabled]:pointer-events-none data-[disabled]:opacity-35 data-[inset]:pl-7 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-label-secondary data-[highlighted]:[&_svg:not([class*='text-'])]:text-brand-fg"
 
 function DropdownMenu({
   ...props
@@ -117,7 +117,7 @@ function DropdownMenuCheckboxItem({
     >
       <span className="pointer-events-none absolute left-2 flex size-4 items-center justify-center">
         <DropdownMenuPrimitive.ItemIndicator>
-          <CheckIcon strokeWidth={2.5} className="size-3.5 text-brand group-data-[highlighted]/menu-item:text-brand-fg" />
+          <CheckIcon strokeWidth={2.5} className="size-3.5 text-brand" />
         </DropdownMenuPrimitive.ItemIndicator>
       </span>
       {children}
@@ -149,7 +149,7 @@ function DropdownMenuRadioItem({
     >
       <span className="pointer-events-none absolute left-2 flex size-4 items-center justify-center">
         <DropdownMenuPrimitive.ItemIndicator>
-          <span className="block size-1.5 rounded-full bg-brand group-data-[highlighted]/menu-item:bg-brand-fg" />
+          <span className="block size-1.5 rounded-full bg-brand" />
         </DropdownMenuPrimitive.ItemIndicator>
       </span>
       {children}
@@ -195,7 +195,7 @@ function DropdownMenuShortcut({
     <span
       data-slot="dropdown-menu-shortcut"
       className={cn(
-        "ml-auto pl-5 text-xs tracking-widest text-label-tertiary tabular-nums group-data-[highlighted]/menu-item:text-brand-fg/75",
+        "ml-auto pl-5 text-xs tracking-widest text-label-tertiary tabular-nums",
         className
       )}
       {...props}
@@ -229,7 +229,7 @@ function DropdownMenuSubTrigger({
       {...props}
     >
       {children}
-      <ChevronRightIcon className="ml-auto size-3.5 text-label-tertiary group-data-[highlighted]/menu-item:text-brand-fg" />
+      <ChevronRightIcon className="ml-auto size-3.5 text-label-tertiary" />
     </DropdownMenuPrimitive.SubTrigger>
   )
 }

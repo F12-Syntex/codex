@@ -1,13 +1,13 @@
 "use client";
 
+/** Right click on a name in the text. */
+
+import { useReaderSession } from "@/lib/shell/reader-session";
 import { useEffect, useRef } from "react";
-import { Sparkles, ExternalLink, MessageCircle } from "lucide-react";
+import { ExternalLink, GitBranch, MessageCircle } from "@/components/icons";
 import { motion, useReducedMotion } from "motion/react";
-import { Badge } from "@/components/ui/badge";
-import { MenuHighlightScope, useMenuHighlight } from "@/components/ui/menu-highlight";
-import { cn } from "@/lib/utils";
 import type { WikiEntryType } from "@shared/knowledge/types";
-import { WIKI_ENTITY_COLOR, WIKI_TYPE_META } from "@/lib/wiki-type-meta";
+import { WIKI_TYPE_META } from "@/lib/wiki-type-meta";
 
 interface EntityContextMenuProps {
   entity: { id: string; name: string; type: WikiEntryType; color: string };
@@ -46,6 +46,13 @@ export function EntityContextMenu({
       menu.style.top = `${vh - rect.height - 8}px`;
     }
   }, []);
+
+  // The book stepped behind the library: the menu goes with it, so it can't hold on to Escape.
+  const session = useReaderSession();
+  const parked = !!session && !session.shown;
+  useEffect(() => {
+    if (parked) onClose();
+  }, [parked, onClose]);
 
   // Dismiss on click outside, Escape, scroll
   useEffect(() => {
@@ -108,79 +115,35 @@ export function EntityContextMenu({
     items[next].focus();
   };
 
-  const dot = WIKI_ENTITY_COLOR[entity.color] ?? WIKI_TYPE_META[entity.type]?.color ?? "var(--accent-brand)";
-
   return (
     <motion.div
       ref={menuRef}
       role="menu"
-      aria-label={`${entity.name} actions`}
+      aria-label={`${entity.name}: what to do`}
       tabIndex={-1}
       onKeyDown={handleMenuKeyDown}
-      className="glass-thick w-[220px] rounded-xl p-1 text-label outline-none"
-      style={{ position: "fixed", zIndex: 60, left: `${x}px`, top: `${y}px`, transformOrigin: "0 0" }}
-      initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.94, y: -4 }}
-      animate={{ opacity: 1, scale: 1, y: 0 }}
-      transition={reduce ? { duration: 0.1 } : { type: "spring", stiffness: 600, damping: 34, mass: 0.6 }}
+      className="glass-menu fixed z-60 w-60 rounded-xl p-1 text-label outline-none"
+      style={{ left: x, top: y }}
+      initial={{ opacity: 0, y: reduce ? 0 : -4 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: reduce ? 0 : 0.12 }}
     >
-      {/* Entity header */}
-      <div className="flex items-center gap-2.5 px-2 pt-1.5 pb-2">
-        <span
-          aria-hidden
-          className="size-2 shrink-0 rounded-full"
-          style={{ background: dot, boxShadow: `0 0 10px 0 ${dot}` }}
-        />
-        <span className="min-w-0 flex-1 truncate font-display text-sm font-semibold text-label">
-          {entity.name}
-        </span>
-        <Badge variant="outline">{WIKI_TYPE_META[entity.type]?.label ?? "Entity"}</Badge>
+      <div className="mb-1 border-b border-separator px-2.5 pt-1.5 pb-2">
+        <p className="truncate text-sm font-bold">{entity.name}</p>
+        <p className="text-xs text-label-secondary">{WIKI_TYPE_META[entity.type]?.label ?? "From the story"}</p>
       </div>
-
-      <div aria-hidden className="mx-2 mb-1 h-px bg-separator" />
-
-      {/* Menu items */}
-      <MenuHighlightScope>
-      <MenuItem
-        icon={<Sparkles strokeWidth={1.75} />}
-        label="Simulate"
-        hint="What if…"
-        onSelect={() => { onSimulate(); onClose(); }}
-      />
-      {onAsk && (
-        <MenuItem
-          icon={<MessageCircle strokeWidth={1.75} />}
-          label="Ask about"
-          onSelect={() => { onAsk(); onClose(); }}
-        />
-      )}
-      <MenuItem
-        icon={<ExternalLink strokeWidth={1.75} />}
-        label="Open in Wiki"
-        onSelect={() => { onOpenWiki(); onClose(); }}
-      />
-      </MenuHighlightScope>
+      {onAsk && <MenuItem icon={<MessageCircle />} onSelect={() => { onAsk(); onClose(); }}>Ask about this</MenuItem>}
+      <MenuItem icon={<ExternalLink />} onSelect={() => { onOpenWiki(); onClose(); }}>Open in the story wiki</MenuItem>
+      <MenuItem icon={<GitBranch />} onSelect={() => { onSimulate(); onClose(); }}>Try a “what if”</MenuItem>
     </motion.div>
   );
 }
 
-
-/**
- * macOS menu item: h-7, accent lozenge on the focused item
- * (shared `menu-highlight`).
- */
-function MenuItem({ icon, label, hint, onSelect }: {
-  icon: React.ReactNode;
-  label: string;
-  hint?: string;
-  onSelect: () => void;
-}) {
-  const { itemProps, indicator } = useMenuHighlight();
-  const active = indicator !== null;
+function MenuItem({ icon, children, onSelect }: { icon: React.ReactNode; children: React.ReactNode; onSelect: () => void }) {
   return (
     <div
       role="menuitem"
       tabIndex={-1}
-      {...itemProps}
       onMouseEnter={(e) => e.currentTarget.focus()}
       // Hand focus back to the menu (not <body>) so the keyboard stays in it.
       onMouseLeave={(e) => e.currentTarget.closest<HTMLElement>('[role="menu"]')?.focus({ preventScroll: true })}
@@ -188,19 +151,10 @@ function MenuItem({ icon, label, hint, onSelect }: {
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelect(); }
       }}
-      className={cn(
-        "relative isolate flex h-7 w-full cursor-default items-center gap-2 rounded-lg px-2 text-left text-sm outline-none select-none",
-        active ? "text-brand-fg" : "text-label",
-      )}
+      className="flex h-8.5 w-full cursor-pointer items-center gap-2 rounded-md px-2.5 text-sm outline-none select-none focus:bg-fill-secondary [&_svg]:size-4 [&_svg]:text-label-secondary"
     >
-      {indicator}
-      <span className={cn("inline-flex [&_svg]:size-4", active ? "text-brand-fg" : "text-label-secondary")}>
-        {icon}
-      </span>
-      <span className="flex-1">{label}</span>
-      {hint && (
-        <span className={cn("text-xs", active ? "text-brand-fg/75" : "text-label-secondary")}>{hint}</span>
-      )}
+      {icon}
+      {children}
     </div>
   );
 }

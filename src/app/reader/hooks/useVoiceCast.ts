@@ -234,3 +234,5 @@ export function useVoiceCast({
     resetVoice,
   };
 }
+
+export type VoiceCast = ReturnType<typeof useVoiceCast>;

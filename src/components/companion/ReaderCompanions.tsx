@@ -3,22 +3,19 @@
 /**
  * Reading companions in the reader: opens the check-in, Simplify, "Story so far" and series
  * catch-up, keeps them alive while the reader looks at a passage, and quietly offers a check-in at
- * the end of a chapter (or a catch-up before a later volume) in the bottom row's left slot.
+ * the end of a chapter (or a catch-up before a later volume) in the tool bar, through `./offer`.
  */
 
 import * as React from "react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { X } from "lucide-react";
 import type { Frontier } from "@shared/knowledge/types";
 import type { QuizOverview, SeriesPosition } from "@shared/assistant/types";
 import type { ParaRef } from "@shared/pipeline/types";
 import { useAIHealth } from "@/lib/ai/useAISettings";
-import { useBulkRun } from "@/lib/ai/chapters";
 import { hasRpc } from "@/lib/ai/rpc";
 import { companion } from "@/lib/assistant/bridge";
 import type { SelectionPayload } from "@/lib/assistant/selection";
 import { CHECK_IN_OFFER, seriesOfferKey, useFlag } from "@/lib/companion/prefs";
-import { cn } from "@/lib/utils";
+import { usePublishOffer } from "./offer";
 import { CheckInModal } from "./CheckInModal";
 import { SeriesCatchupModal } from "./SeriesCatchupModal";
 import { SimplifyModal } from "./SimplifyModal";
@@ -47,24 +44,14 @@ export interface ReaderCompanionsProps {
   endOfChapter: number | null;
   /** No chapter with a real amount of text is finished yet (a cover or title page doesn't count). */
   justStarted: boolean;
-  /** No panel is open, so the bottom row is free for an offer. */
+  /** Plain reading: a good moment for an offer. */
   roomForOffer: boolean;
-  /** A pill holds the bottom-left slot. Pass a stable function. */
-  onPillChange?: (shown: boolean) => void;
 }
-
-/** Counts the pills on screen, for `onPillChange`. */
-const PillContext = React.createContext<(delta: 1 | -1) => void>(() => {});
 
 const EXIT_MS = 260;
 
 export function ReaderCompanions(props: ReaderCompanionsProps) {
-  const { filePath, view, onViewChange, frontier, endOfChapter, justStarted, roomForOffer, onPillChange } = props;
-  const pills = React.useRef(0);
-  const countPill = React.useCallback((delta: 1 | -1) => {
-    pills.current += delta;
-    onPillChange?.(pills.current > 0);
-  }, [onPillChange]);
+  const { filePath, view, onViewChange, frontier, endOfChapter, justStarted, roomForOffer } = props;
   const [overview, setOverview] = React.useState<QuizOverview | null>(null);
   const refresh = React.useCallback(() => {
     if (hasRpc()) companion.quizOverview(filePath).then(setOverview, () => undefined);
@@ -72,12 +59,12 @@ export function ReaderCompanions(props: ReaderCompanionsProps) {
   React.useEffect(() => refresh(), [refresh]);
 
   return (
-    <PillContext.Provider value={countPill}>
+    <>
       {view && <Companion key={viewKey(view)} {...props} view={view} onDone={() => onViewChange(null)} onChanged={refresh} />}
       {!view && roomForOffer && (
         <Offers filePath={filePath} frontier={frontier} endOfChapter={endOfChapter} justStarted={justStarted} overview={overview} chapterLabel={props.chapterLabel} onOpen={onViewChange} />
       )}
-    </PillContext.Provider>
+    </>
   );
 }
 
@@ -109,6 +96,12 @@ function Companion({ filePath, bookTitle, view, chapterLabel, onReveal, onReadCl
   }, [state, onOpenChange]);
 
   const base = { open: state === "open", onClose: () => setState("closing"), filePath, bookTitle };
+  usePublishOffer(state === "aside" ? {
+    label: view.kind === "story" ? `Back to ${view.entity.name}’s story` : "Back to the check-in",
+    closeLabel: "Stay here",
+    onOpen: () => setState("open"),
+    onClose: onDone,
+  } : null);
   const reveal = (ref: ParaRef, chapterIndex: number) => {
     setState("aside");
     onReveal(ref, chapterIndex);
@@ -120,14 +113,6 @@ function Companion({ filePath, bookTitle, view, chapterLabel, onReveal, onReadCl
       {view.kind === "story" && <StoryModal {...base} entity={view.entity} chapterLabel={chapterLabel} onReveal={reveal} />}
       {view.kind === "series" && <SeriesCatchupModal {...base} />}
       {view.kind === "simplify" && <SimplifyModal open={base.open} onClose={base.onClose} bookTitle={bookTitle} selection={view.selection} onReadCleanedUp={onReadCleanedUp} />}
-      <CornerPill
-        filePath={filePath}
-        show={state === "aside"}
-        label={view.kind === "story" ? `Back to ${view.entity.name}’s story` : "Back to the check-in"}
-        closeLabel="Stay here"
-        onClick={() => setState("open")}
-        onClose={onDone}
-      />
     </>
   );
 }
@@ -161,67 +146,16 @@ function Offers({ filePath, frontier, endOfChapter, justStarted, overview, chapt
   const catchUp = !checkIn && justStarted && !!series && seriesClosed === false;
   const ready = hasKey === true;
 
-  return (
-    <>
-      <CornerPill
-        filePath={filePath}
-        show={ready && checkIn}
-        label={endOfChapter === null ? "" : `Check in on ${chapterLabel(endOfChapter)}`}
-        closeLabel="Not now"
-        onClick={() => { if (endOfChapter !== null) onOpen({ kind: "checkIn", chapterIndex: endOfChapter }); }}
-        onClose={() => setPassed(endOfChapter)}
-      />
-      <CornerPill
-        filePath={filePath}
-        show={ready && catchUp}
-        label={`Before book ${series?.number ?? ""}`}
-        closeLabel="Don’t offer this again for this book"
-        onClick={() => onOpen({ kind: "series" })}
-        onClose={() => setSeriesClosed(true)}
-      />
-    </>
-  );
-}
-
-/** Left slot of the bottom row, on the footer's centre line, so it never covers the text. The bulk
- *  run owns that slot: offers wait for it, and the way back moves up a row. */
-function CornerPill({ filePath, show, label, closeLabel, onClick, onClose }: {
-  filePath: string;
-  show: boolean;
-  label: string;
-  closeLabel: string;
-  onClick: () => void;
-  onClose: () => void;
-}) {
-  const reduce = useReducedMotion();
-  const bulk = useBulkRun(filePath);
-  const count = React.useContext(PillContext);
-  React.useEffect(() => {
-    if (!show) return;
-    count(1);
-    return () => count(-1);
-  }, [show, count]);
-  return (
-    <AnimatePresence>
-      {show && (
-        <motion.div
-          initial={reduce ? { opacity: 0 } : { opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0 }}
-          transition={reduce ? { duration: 0.12 } : { type: "spring", stiffness: 420, damping: 34 }}
-          className={cn(
-            "glass absolute left-4 z-40 flex h-10 max-w-[min(26rem,calc(50vw-344px))] items-center rounded-full p-1",
-            bulk.status ? "bottom-14" : "bottom-2.5",
-          )}
-        >
-          <button type="button" onClick={onClick} className="focus-ring pressable h-8 min-w-0 truncate rounded-full px-3 text-xs font-medium text-label hover:bg-fill-tertiary">
-            {label}
-          </button>
-          <button type="button" aria-label={closeLabel} title={closeLabel} onClick={onClose} className="focus-ring pressable inline-flex size-8 shrink-0 items-center justify-center rounded-full text-label-tertiary hover:bg-fill-tertiary hover:text-label">
-            <X className="size-3.5" strokeWidth={2} />
-          </button>
-        </motion.div>
-      )}
-    </AnimatePresence>
-  );
+  usePublishOffer(!ready ? null : checkIn && endOfChapter !== null ? {
+    label: `Check in on ${chapterLabel(endOfChapter)}`,
+    closeLabel: "Not now",
+    onOpen: () => onOpen({ kind: "checkIn", chapterIndex: endOfChapter }),
+    onClose: () => setPassed(endOfChapter),
+  } : catchUp && series ? {
+    label: `Before book ${series.number}`,
+    closeLabel: "Don’t offer this again for this book",
+    onOpen: () => onOpen({ kind: "series" }),
+    onClose: () => setSeriesClosed(true),
+  } : null);
+  return null;
 }

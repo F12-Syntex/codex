@@ -1,15 +1,14 @@
 "use client";
 
-/** Sort, filters and "Continue Reading" for the shelf on screen, remembered per shelf. */
+/** Sort and filters for the shelf on screen, remembered per shelf. */
 
 import * as React from "react";
 import type { LibraryData, MockItem } from "@/lib/mock-data";
 import type { LibraryOverview } from "@shared/library/types";
 import {
-  continueReading, DEFAULT_PREFS, filterItems, isFiltered, NO_FILTERS, parseShelfPrefs, SHELF_PREFS_KEY, shelfFacets, shelfKey,
+  DEFAULT_PREFS, filterItems, isFiltered, NO_FILTERS, parseShelfPrefs, SHELF_PREFS_KEY, shelfFacets, shelfKey,
   sortItems, type BrowseContext, type ShelfFilters, type ShelfPrefs, type ShelfPrefsMap, type SortDir, type SortField,
 } from "@shared/library/browse";
-import { defaultView } from "@shared/library/shelves";
 import { bookProgress } from "@/lib/reading-progress";
 import type { ReadingProgressMap } from "./useReadingProgress";
 
@@ -19,7 +18,7 @@ export function useBrowseContext(progress: ReadingProgressMap, overview: Library
   return React.useMemo<BrowseContext>(() => ({
     progress: (i) => {
       const p = progress[i.filePath];
-      return p ? bookProgress({ chapterIndex: p.chapter, totalChapters: p.totalChapters, page: p.page, totalPages: p.totalPages, finished: p.finished }) : null;
+      return p ? bookProgress({ chapterIndex: p.chapter, totalChapters: p.totalChapters, page: p.page, totalPages: p.totalPages, number: p.number, numbered: p.numbered, finished: p.finished }) : null;
     },
     lastRead: (i) => progress[i.filePath]?.lastReadAt,
     finished: (i) => !!progress[i.filePath]?.finished,
@@ -33,8 +32,8 @@ export function useShelfBrowse({ section, view, data, ctx, collection }: {
   view: string;
   data: LibraryData;
   ctx: BrowseContext;
-  /** The open collection: its books can come from any shelf of both sections. */
-  collection?: { id: number; items: MockItem[] };
+  /** A list that isn't one shelf (all books, a kind, a collection), and the key its sort and filters are saved under. */
+  collection?: { id: number | string; items: MockItem[] };
 }) {
   const [saved, setSaved] = React.useState<ShelfPrefsMap>({});
   const saveTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -68,11 +67,6 @@ export function useShelfBrowse({ section, view, data, ctx, collection }: {
     [rawItems, prefs, ctx],
   );
   const filtered = isFiltered(prefs.filters);
-  // The section's main shelf continues any book of the section (opening one moves it to Reading).
-  const continueItems = React.useMemo(() => {
-    const pool = view === defaultView(section) && !filtered ? Object.values(data).flatMap((l) => l ?? []) : items;
-    return continueReading(pool.filter((i) => (i.view as string) !== "dropped" || view === "dropped"), ctx);
-  }, [data, items, view, section, filtered, ctx]);
 
-  return { rawItems, items, facets, prefs, filtered, continueItems, onSortChange, onFiltersChange, clearFilters };
+  return { rawItems, items, facets, prefs, filtered, onSortChange, onFiltersChange, clearFilters };
 }

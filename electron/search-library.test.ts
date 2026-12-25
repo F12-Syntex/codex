@@ -280,3 +280,14 @@ test("migration: replaces the old search tables whichever kind they were", async
   await ensureIndexed(db, "/a.epub", fakeBooks(FILES));
   db.close();
 });
+
+test("library: a contents page at the front is not searched, and later pages still are", async () => {
+  for (const [name, db] of await backends()) {
+    const h = harness(db);
+    h.files["/toc.epub"] = [makeSourceChapter(0, ["The Lantern Stair"], "Table of Contents"), makeSourceChapter(1, ["She climbed the lantern stair."], "The Lantern Stair")];
+    addItem(db, "/toc.epub");
+    await h.svc.sync();
+    const r = (await h.svc.search({ query: "lantern", includeUnread: true }))!;
+    assert.equal(r.total, 1, name);
+  }
+});

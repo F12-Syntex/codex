@@ -19,8 +19,8 @@ import {
   Swords,
   User,
   Zap,
-  type LucideIcon,
-} from "lucide-react";
+  type Icon,
+} from "@/components/icons";
 import type { WikiEntryType } from "@shared/knowledge/types";
 
 /** `pct`% of `color` over transparent: rings, glows and washes. */
@@ -45,7 +45,7 @@ const NEUTRAL = "var(--label-secondary)";
 export interface WikiTypeMeta {
   label: string;
   plural: string;
-  Icon: LucideIcon;
+  Icon: Icon;
   color: string;
   bg: string;
 }
@@ -76,7 +76,7 @@ export const WIKI_ENTITY_COLOR: Record<string, string> = {
 
 export interface WikiStatCategoryMeta {
   label: string;
-  Icon: LucideIcon;
+  Icon: Icon;
   color: string;
   bg: string;
 }

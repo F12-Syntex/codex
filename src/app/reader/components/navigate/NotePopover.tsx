@@ -4,8 +4,7 @@
 
 import { useMemo } from "react";
 import { Popover } from "radix-ui";
-import { motion, useReducedMotion } from "motion/react";
-import { ArrowRight, X } from "lucide-react";
+import { ArrowRight, X } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { stopNavKeys } from "../chrome";
 
@@ -27,7 +26,6 @@ interface NotePopoverProps {
 }
 
 export function NotePopover({ note, fontFamily, onContentClick, onGoToNote, onClose }: NotePopoverProps) {
-  const reduce = useReducedMotion();
   const anchor = useMemo(() => ({ current: { getBoundingClientRect: () => note.rect } }), [note.rect]);
   // "1", "[12]" → Note 1, Note 12; "*" says nothing on its own.
   const number = /[\p{L}\p{N}]+/u.exec(note.label)?.[0];
@@ -47,15 +45,12 @@ export function NotePopover({ note, fontFamily, onContentClick, onGoToNote, onCl
           onCloseAutoFocus={(e) => e.preventDefault()}
           aria-label={number ? `Note ${number}` : "Note"}
         >
-          <motion.div
+          <div
             data-note-popover
-            className="glass-thick z-[90] flex max-h-[min(20rem,var(--radix-popover-content-available-height))] w-80 flex-col overflow-hidden rounded-xl text-label outline-none"
-            initial={reduce ? { opacity: 0 } : { opacity: 0, y: 4, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={reduce ? { duration: 0 } : { type: "spring", stiffness: 420, damping: 32 }}
+            className="glass-menu z-50 flex animate-pop-in max-h-[min(20rem,var(--radix-popover-content-available-height))] w-80 flex-col overflow-hidden rounded-xl text-label outline-none"
           >
             <div className="flex shrink-0 items-center gap-2 pt-2.5 pr-2.5 pl-4">
-              <span className="flex-1 text-xs font-medium text-label-secondary">{number ? `Note ${number}` : "Note"}</span>
+              <span className="flex-1 text-section">{number ? `Note ${number}` : "Note"}</span>
               <Popover.Close asChild>
                 <Button variant="ghost" size="icon-xs" aria-label="Close note"><X /></Button>
               </Popover.Close>
@@ -69,7 +64,7 @@ export function NotePopover({ note, fontFamily, onContentClick, onGoToNote, onCl
                 <ArrowRight strokeWidth={1.75} />
               </Button>
             </div>
-          </motion.div>
+          </div>
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

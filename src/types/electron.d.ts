@@ -308,17 +308,14 @@ interface ElectronAPI {
   updateItemMeta: (id: number, fields: { title?: string; author?: string; cover?: string }) => Promise<void>;
 
   // Reader
-  openReader: (bookInfo: { id: number; title: string; author: string; filePath: string; cover: string; format: string }) => Promise<void>;
+  readerAttach: (bookInfo: { id: number; title: string; author: string; filePath: string; cover: string; format: string }) => Promise<void>;
+  readerDetach: () => Promise<void>;
+  readerRestored: () => Promise<{ id: number; title: string; author: string; filePath: string; cover: string; format: string } | null>;
+  onReaderShow: (callback: (bookInfo: { id: number; title: string; author: string; filePath: string; cover: string; format: string }, reveal: { chapterId: string; paraId: string; mark?: string } | null) => void) => () => void;
   getBookContent: (filePath: string, format: string) => Promise<BookContent>;
 
-  // Style Dictionary
-  openStyleDictionary: (info: { filePath: string; title: string }) => Promise<void>;
 
-  // Buddy
-  openBuddy: (info: { filePath: string; title: string; currentChapter: number; totalChapters: number; threadId?: string }) => Promise<void>;
 
-  // Wiki
-  openWiki: (info: { filePath: string; title: string; entryId?: string }) => Promise<void>;
 
   // Wiki DB operations
   wikiUpsertEntry: (entry: { id: string; filePath: string; name: string; type: string; shortDescription?: string; description?: string; color?: string; firstAppearance?: number; significance?: number; status?: string }) => Promise<void>;
@@ -400,7 +397,6 @@ interface ElectronAPI {
   quotesAdd: (filePath: string, chapterIndex: number, paragraphIndex: number, text: string, chapterTitle: string, bookTitle: string) => Promise<SavedQuote>;
   quotesUpdate: (id: number, fields: { speaker?: string; kind?: string; note?: string; aiEnhanced?: boolean }) => Promise<void>;
   quotesDelete: (id: number) => Promise<void>;
-  openQuotes: (info: { filePath?: string; title?: string }) => Promise<void>;
 
   // TTS
   ttsGetVoices: () => Promise<Array<{ name: string; shortName: string; gender: string; locale: string }>>;

@@ -8,7 +8,7 @@
 
 import * as React from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { Check, CheckCheck, ListChecks, X } from "lucide-react";
+import { Check, X } from "@/components/icons";
 import type { NewQuizCard, QuizCard, QuizInput, QuizOutput, QuizQuestion } from "@shared/assistant/types";
 import type { ParaRef } from "@shared/pipeline/types";
 import { Priority } from "@shared/ai/types";
@@ -104,25 +104,25 @@ export function CheckInModal({ open, onClose, filePath, bookTitle, chapterLabel,
     <GlassModal
       open={open}
       onClose={onClose}
-      title={review ? "Questions to review" : "Chapter check-in"}
+      title={review ? "Saved questions" : "What do you remember?"}
       subtitle={chapterIndex === null ? bookTitle : chapterLabel(chapterIndex)}
       width={540}
     >
       <GlassModal.Body className="pt-1">
         {review ? (
           failed ? (
-            <div role="alert" className="flex items-center justify-between gap-3 rounded-lg bg-fill-quaternary p-3">
+            <div role="alert" className="flex items-center justify-between gap-4">
               <p className="text-sm text-label-secondary">{failed}</p>
-              <Button size="sm" variant="secondary" onClick={loadDue}>Retry</Button>
+              <Button size="sm" variant="secondary" onClick={loadDue}>Try again</Button>
             </div>
           ) : !items ? (
-            <div aria-busy className="h-48 animate-pulse rounded-lg bg-fill-quaternary" />
+            <div aria-busy className="h-48 animate-pulse rounded-lg bg-elevated motion-reduce:animate-none" />
           ) : null
         ) : (
-          <JobState job={job} loading="Writing a few questions about this chapter…" onRetry={() => start()} />
+          <JobState job={job} loading="Writing a few questions about this chapter" onRetry={() => start()} />
         )}
         {items && items.length === 0 && (
-          <Notice icon={<ListChecks strokeWidth={1.75} />} title="Nothing to review now" action={<Button variant="secondary" onClick={onClose}>Done</Button>}>
+          <Notice title="Nothing to review now" action={<Button variant="secondary" onClick={onClose}>Done</Button>}>
             {nextDue ? `The next question comes back on ${day(nextDue)}.` : "Questions you miss in a check-in can be kept here for later."}
           </Notice>
         )}
@@ -204,12 +204,12 @@ function Quiz({ open, attempt, onAttempt, items, chapterLabel, onReveal, onFinis
       <ProgressBar value={(at + (answered ? 1 : 0)) / items.length} label={`${at + 1} of ${items.length}`} />
       <motion.div
         key={at}
-        initial={reduce ? { opacity: 0 } : { opacity: 0, x: 16 }}
-        animate={{ opacity: 1, x: 0 }}
-        transition={reduce ? { duration: 0.12 } : { type: "spring", stiffness: 420, damping: 36 }}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: reduce ? 0 : 0.12 }}
         className="space-y-3"
       >
-        <p className="text-base font-medium leading-relaxed text-label">{t(q.question)}</p>
+        <p className="text-lg font-semibold text-label">{t(q.question)}</p>
         <div className="space-y-1.5" role="group" aria-label="Answers">
           {q.options.map((o, i) => {
             const right = answered && i === q.answer;
@@ -222,15 +222,15 @@ function Quiz({ open, attempt, onAttempt, items, chapterLabel, onReveal, onFinis
                 aria-keyshortcuts={String(i + 1)}
                 onClick={() => pick(i)}
                 className={cn(
-                  "focus-ring flex min-h-10 w-full items-center gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors duration-150",
-                  !answered && "pressable bg-fill-quaternary text-label hover:bg-fill-tertiary",
-                  answered && !right && !wrong && "bg-fill-quaternary text-label-tertiary",
+                  "focus-ring flex min-h-11 w-full items-center gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors duration-150",
+                  !answered && "bg-elevated text-label hover:bg-fill-secondary",
+                  answered && !right && !wrong && "bg-elevated text-label-secondary",
                   right && "bg-success/15 text-label",
-                  wrong && "bg-danger/12 text-label",
+                  wrong && "bg-danger/15 text-label",
                 )}
               >
-                <span className={cn("flex size-5 shrink-0 items-center justify-center text-xs tabular-nums text-label-tertiary", right && "text-success", wrong && "text-danger")}>
-                  {right ? <Check className="size-4" strokeWidth={2.25} aria-label="Right answer" /> : wrong ? <X className="size-4" strokeWidth={2.25} aria-label="Your answer" /> : i + 1}
+                <span className={cn("flex size-5 shrink-0 items-center justify-center text-xs tabular-nums text-label-secondary", right && "text-success", wrong && "text-danger")}>
+                  {right ? <Check className="size-4" aria-label="Right answer" /> : wrong ? <X className="size-4" aria-label="Your answer" /> : i + 1}
                 </span>
                 <span className="min-w-0 flex-1">{t(o)}</span>
               </button>
@@ -242,8 +242,8 @@ function Quiz({ open, attempt, onAttempt, items, chapterLabel, onReveal, onFinis
       <div className="flex min-h-24 items-end justify-between gap-4">
         <div aria-live="polite" className="min-w-0 flex-1 self-start">
           {answered && (
-            <motion.div initial={reduce ? { opacity: 0 } : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="space-y-2">
-              <p className="text-sm leading-relaxed text-label-secondary">
+            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: reduce ? 0 : 0.12 }} className="space-y-2">
+              <p className="text-sm text-label-secondary">
                 <span className={cn("font-medium", correct ? "text-success" : "text-danger")}>{correct ? "Right." : "Not quite."}</span> {t(q.explanation)}
               </p>
               <PassageLink onClick={() => onReveal(q.ref, item.chapterIndex)} title={t(q.snippet)}>See the passage</PassageLink>
@@ -253,7 +253,7 @@ function Quiz({ open, attempt, onAttempt, items, chapterLabel, onReveal, onFinis
         {answered && (
           <Button onClick={next}>
             {at === items.length - 1 ? "See score" : "Next"}
-            <Kbd className="bg-brand-fg/15 text-brand-fg shadow-none">↵</Kbd>
+            <Kbd className="bg-brand-fg/15 text-brand-fg">↵</Kbd>
           </Button>
         )}
       </div>
@@ -275,8 +275,6 @@ function Score({ attempt, onAttempt, items, chapterLabel, onReveal, onSaveMissed
   return (
     <div className="space-y-5">
       <Notice
-        tone={missed.length === 0 ? "success" : "neutral"}
-        icon={missed.length === 0 ? <CheckCheck strokeWidth={2} /> : <ListChecks strokeWidth={1.75} />}
         title={`${score} of ${items.length} right`}
       >
         {missed.length === 0
@@ -284,12 +282,12 @@ function Score({ attempt, onAttempt, items, chapterLabel, onReveal, onSaveMissed
           : onSaveMissed ? "Here is what slipped by." : "The ones you missed come back tomorrow."}
       </Notice>
       {missed.length > 0 && (
-        <ul className="divide-y divide-separator overflow-hidden rounded-lg bg-fill-quaternary hairline">
+        <ul className="divide-y divide-separator">
           {missed.map((m) => (
-            <li key={m.q.id} className="space-y-1.5 px-3 py-2.5">
-              <p className="text-sm text-label">{t(m.q.question)}</p>
+            <li key={m.q.id} className="space-y-1.5 py-3">
+              <p className="text-sm font-semibold text-label">{t(m.q.question)}</p>
               <p className="flex gap-1.5 text-sm text-label-secondary">
-                <Check className="mt-0.5 size-4 shrink-0 text-success" strokeWidth={2} aria-label="Right answer" />
+                <Check className="mt-0.5 size-4 shrink-0 text-success" aria-label="Right answer" />
                 {t(m.q.options[m.q.answer])}
               </p>
               <PassageLink onClick={() => onReveal(m.q.ref, m.chapterIndex)}>{chapterLabel(m.chapterIndex)}</PassageLink>
@@ -307,7 +305,7 @@ function Score({ attempt, onAttempt, items, chapterLabel, onReveal, onSaveMissed
           {onSaveMissed && missed.length > 0 && (
             saved === "yes" ? (
               <span role="status" className="inline-flex h-8 items-center gap-1.5 px-2 text-sm text-success">
-                <Check className="size-4" strokeWidth={2.25} />
+                <Check className="size-4" />
                 Back tomorrow
               </span>
             ) : (

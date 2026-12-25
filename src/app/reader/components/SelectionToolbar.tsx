@@ -1,16 +1,14 @@
 "use client";
 
 import { useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
-import { Check } from "lucide-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { Check } from "@/components/icons";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { readerParked } from "@/lib/shell/reader-session";
 import { cn } from "@/lib/utils";
-import type { ThemeClasses } from "../lib/types";
 import type { SelectionActions, SelectionPayload } from "@/lib/assistant/selection";
 import { HighlightActions } from "./notes/HighlightActions";
 
 interface SelectionToolbarProps {
-  theme: ThemeClasses;
   containerRef: React.RefObject<HTMLDivElement | null>;
   filePath: string;
   chapterId: string | null;
@@ -25,7 +23,7 @@ interface ToolbarState {
   x: number;
   y: number;
   paraIndex: number;
-  /** No room above (the page is clipped at its top edge): the pill hangs below the selection. */
+  /** No room above (the page is clipped at its top edge): the bar hangs below the selection. */
   below: boolean;
   /** Container width when the selection was made (for clamping). */
   containerWidth: number;
@@ -43,22 +41,18 @@ export function sentenceAround(text: string, start: number, end: number): string
 }
 
 const wordCount = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
-/** Height the pill needs above a selection (40px + gap). */
-const PILL_ROOM = 48;
+/** Height the bar needs above a selection (40px + gap). */
+const BAR_ROOM = 48;
 /** Looks like a name: 1–4 words, each capitalised (no sentence punctuation). */
 const looksLikeName = (s: string) =>
   wordCount(s) <= 4 && !/[.!?,;:"“”]/.test(s) && s.trim().split(/\s+/).every((w) => /^\p{Lu}/u.test(w));
 
 /**
- * Floating glass pill above the text selection (macOS-style). Labels over glyphs:
- * Copy · Define · Read · Ask · Quote, plus Who's this? on names — only the actions that make sense
- * for the selection are shown. Ask with a selection seeds "Explain this passage"; Save word lives
- * in the DefinePopover. Payloads carry a ParaRef, never an index.
- * Motion + mousedown-preserves-selection adapted from 21st.dev "Selection Bubble Menu"
- * (laziekiki, id 26926). `theme` is kept in the props contract; the pill is app-chrome glass.
+ * What can be done with the selected text, in a small menu bar beside it: highlight, Copy, Define,
+ * Read, Ask, Quote, plus Who's this? on names. Only what makes sense for the selection is shown.
+ * Payloads carry a ParaRef, never an index.
  */
 export function SelectionToolbar({ containerRef, filePath, chapterId, chapterIndex, actions, onPlayFromParagraph }: SelectionToolbarProps) {
-  const reduce = useReducedMotion();
   const [state, setState] = useState<ToolbarState | null>(null);
   const [copied, setCopied] = useState(false);
   const toolbarRef = useRef<HTMLDivElement>(null);
@@ -74,6 +68,7 @@ export function SelectionToolbar({ containerRef, filePath, chapterId, chapterInd
     if (!container) return;
 
     const handleMouseUp = (e: MouseEvent) => {
+      if (readerParked()) return;
       if (toolbarRef.current?.contains(e.target as Node)) return;
       setTimeout(() => {
         const sel = window.getSelection();
@@ -86,6 +81,9 @@ export function SelectionToolbar({ containerRef, filePath, chapterId, chapterInd
         if (!container.contains(range.commonAncestorContainer)) return;
         const rect = range.getBoundingClientRect();
         const containerRect = container.getBoundingClientRect();
+        // Scrolling, the text reaches past the window it is seen through.
+        const view = (container.closest(".reader-content") ?? container).getBoundingClientRect();
+        const roomAbove = rect.top - Math.max(containerRect.top, view.top);
         if (rect.bottom < containerRect.top || rect.top > containerRect.bottom) return;
 
         const startEl = range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement;
@@ -114,10 +112,10 @@ export function SelectionToolbar({ containerRef, filePath, chapterId, chapterInd
         setState({
           text,
           x: rect.left + rect.width / 2 - containerRect.left,
-          y: rect.top - containerRect.top < PILL_ROOM
-            ? Math.min(rect.bottom - containerRect.top + 8, containerRect.height - PILL_ROOM)
+          y: roomAbove < BAR_ROOM
+            ? Math.min(rect.bottom, view.bottom - BAR_ROOM - 8) - containerRect.top + 8
             : rect.top - containerRect.top - 8,
-          below: rect.top - containerRect.top < PILL_ROOM,
+          below: roomAbove < BAR_ROOM,
           paraIndex,
           containerWidth: container.clientWidth,
           payload,
@@ -136,7 +134,7 @@ export function SelectionToolbar({ containerRef, filePath, chapterId, chapterInd
 
     // Capture phase + preventDefault: Esc dismisses the selection and nothing else.
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (readerParked() || e.key !== "Escape" || e.defaultPrevented) return;
       e.preventDefault();
       dismiss();
       window.getSelection()?.removeAllRanges();
@@ -154,7 +152,7 @@ export function SelectionToolbar({ containerRef, filePath, chapterId, chapterInd
     };
   }, [state, dismiss, containerRef]);
 
-  // Measure the real pill so clamping matches the labeled buttons.
+  // Measure the real bar so clamping matches the labeled buttons.
   useLayoutEffect(() => {
     if (state && toolbarRef.current) setToolbarWidth(toolbarRef.current.offsetWidth);
   }, [state, copied]);
@@ -192,11 +190,11 @@ export function SelectionToolbar({ containerRef, filePath, chapterId, chapterInd
     quote: !!p && !!actions.onSaveQuote,
   };
 
-  // Clamp the pill to the container (estimate until the first measure lands).
+  // Keep the bar inside the container (estimate until the first measure lands).
   const actionCount = 1 + (onPlayFromParagraph ? 1 : 0) + Object.values(show).filter(Boolean).length;
   const width = toolbarWidth || actionCount * 60;
   const containerWidth = state.containerWidth || 800;
-  const clampedX = Math.max(width / 2 + 4, Math.min(state.x, containerWidth - width / 2 - 4));
+  const clampedX = width > containerWidth ? containerWidth / 2 : Math.max(width / 2, Math.min(state.x, containerWidth - width / 2));
 
   return (
     <div
@@ -209,34 +207,17 @@ export function SelectionToolbar({ containerRef, filePath, chapterId, chapterInd
         zIndex: 50,
       }}
     >
-      <TooltipProvider delayDuration={350} skipDelayDuration={0}>
-        <motion.div
-          role="toolbar"
-          aria-label="Selection actions"
-          className="glass-thick flex h-10 items-center gap-0.5 rounded-full p-1 text-label"
-          initial={reduce ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.92, filter: "blur(4px)" }}
-          animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)", transitionEnd: { filter: "none" } }}
-          transition={reduce ? { duration: 0.12 } : { type: "spring", stiffness: 520, damping: 30, mass: 0.6 }}
-          // Opaque: the pill sits directly on body text, which must not read through it.
-          style={{ transformOrigin: "50% 100%", background: "var(--bg-elevated)" }}
-          // Keep the text selection alive while pressing a button (21st "Selection Bubble Menu" pattern)
-          onMouseDown={(e) => e.preventDefault()}
-        >
+      <div
+        role="toolbar"
+        aria-label="Selection actions"
+        className="glass-menu flex h-11 animate-fade-in items-center gap-0.5 rounded-xl p-1 text-label"
+        // Keep the text selected while pressing a button.
+        onMouseDown={(e) => e.preventDefault()}
+      >
           {p && actions.onHighlight && <HighlightActions onHighlight={(color) => { actions.onHighlight?.(p, color); done(); }} />}
           <ToolbarButton label="Copy" hint="Copy selection" onClick={handleCopy} active={copied}>
-            <AnimatePresence mode="popLayout" initial={false}>
-              <motion.span
-                key={copied ? "copied" : "copy"}
-                className="inline-flex items-center gap-1"
-                initial={{ opacity: 0, scale: 0.85 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.85 }}
-                transition={{ type: "spring", stiffness: 500, damping: 28 }}
-              >
-                {copied && <Check className="size-3.5 text-success" strokeWidth={2.25} />}
-                {copied ? "Copied" : "Copy"}
-              </motion.span>
-            </AnimatePresence>
+            {copied && <Check className="size-4 text-success" />}
+            {copied ? "Copied" : "Copy"}
           </ToolbarButton>
           {show.define && <ToolbarButton label="Define" hint="Define or translate" onClick={run(actions.onDefine)} />}
           {onPlayFromParagraph && (
@@ -246,8 +227,7 @@ export function SelectionToolbar({ containerRef, filePath, chapterId, chapterInd
           {show.simplify && <ToolbarButton label="Simplify" hint="Rewrite in plain language" onClick={run(actions.onSimplify)} />}
           {show.whoIs && <ToolbarButton label="Who’s this?" hint="What the book has said so far" onClick={run(actions.onWhoIs)} />}
           {show.quote && <ToolbarButton label="Quote" hint="Save to quotes" onClick={run(actions.onSaveQuote)} />}
-        </motion.div>
-      </TooltipProvider>
+      </div>
     </div>
   );
 }
@@ -267,8 +247,8 @@ function ToolbarButton({ label, hint, onClick, active, children }: {
           aria-label={hint}
           onClick={onClick}
           className={cn(
-            "focus-ring pressable inline-flex h-8 shrink-0 items-center justify-center rounded-full px-2.5 text-xs font-medium text-label-secondary transition-colors duration-150 hover:bg-fill-tertiary hover:text-label",
-            active && "text-label",
+            "focus-ring inline-flex h-9 shrink-0 items-center justify-center gap-1 rounded-md px-2.5 text-sm font-medium text-label transition-colors duration-150 hover:bg-fill-secondary",
+            active && "text-success",
           )}
         >
           {children ?? label}

@@ -1,12 +1,7 @@
 "use client";
 
 /**
- * SearchOverlay — the Ctrl+K palette: find a book or run a command.
- *
- * Adapted from 21st.dev "Apple Spotlight" (samitkapoor, id 9513 — the big
- * pill field that morphs into a results sheet, blur-in placeholder) and
- * "Command Palette" (ebnsina, id 44074 — grouped results, a single highlight
- * that glides between options, pointer-follows-highlight, Kbd footer).
+ * The Ctrl+K palette: find a book or run a command.
  *
  * Matching and ranking live in `@shared/library/palette`; commands come from
  * `usePaletteActions`. Tab (or the button on a row) opens a book's own actions.
@@ -15,9 +10,10 @@
 import { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, useId } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useIsPresent, useReducedMotion, type HTMLMotionProps } from "motion/react";
-import { Search, CornerDownLeft, BookOpen, Check, ChevronLeft, MoreHorizontal } from "lucide-react";
-import type { MockItem, LibraryData } from "@/lib/mock-data";
+import { Search, CornerDownLeft, Check, ChevronLeft, MoreHorizontal } from "@/components/icons";
+import type { MockItem } from "@/lib/mock-data";
 import { actionTitle, type PaletteAction } from "@/lib/library/palette-actions";
+import { Cover } from "@/components/shell/cover";
 import { Kbd, Keys } from "@/components/ui/kbd";
 import { cn } from "@/lib/utils";
 import { rank, recencyBoost, type MatchRange } from "@shared/library/palette";
@@ -25,8 +21,7 @@ import { rank, recencyBoost, type MatchRange } from "@shared/library/palette";
 interface SearchOverlayProps {
   open: boolean;
   onClose: () => void;
-  bookData: LibraryData;
-  comicData: LibraryData;
+  books: readonly MockItem[];
   onOpenItem: (item: MockItem) => void;
   actions: PaletteAction[];
   bookActions: (item: MockItem) => PaletteAction[];
@@ -50,17 +45,16 @@ const RECENT_LIMIT = 5;
 const BOOK_LIMIT = 30;
 const ACTION_LIMIT = 8;
 
-const all = (data: LibraryData): MockItem[] => Object.values(data).flatMap((l) => l ?? []);
 const bookFields = (i: MockItem) => [{ text: i.title }, { text: i.author, weight: 0.8 }];
 
-function buildGroups(query: string, books: MockItem[], comics: MockItem[], actions: PaletteAction[], lastRead: SearchOverlayProps["lastRead"], now: number): RowGroup[] {
+function buildGroups(query: string, books: readonly MockItem[], actions: PaletteAction[], lastRead: SearchOverlayProps["lastRead"], now: number): RowGroup[] {
   // ">" lists commands only.
   const onlyActions = query.trimStart().startsWith(">");
   const q = (onlyActions ? query.trimStart().slice(1) : query).trim();
   const actionRow = (action: PaletteAction, ranges: MatchRange[][] = []): Row => ({ kind: "action", key: `a:${action.id}`, action, title: actionTitle(action, q), ranges });
 
   if (!q && !onlyActions) {
-    const recent = [...books, ...comics]
+    const recent = [...books]
       .filter((i) => lastRead(i))
       .sort((a, b) => (lastRead(b) ?? 0) - (lastRead(a) ?? 0))
       .slice(0, RECENT_LIMIT)
@@ -74,14 +68,12 @@ function buildGroups(query: string, books: MockItem[], comics: MockItem[], actio
 
   const groups: RowGroup[] = [];
   if (!onlyActions) {
-    for (const [label, items] of [["Books", books], ["Comics", comics]] as const) {
-      const hits = rank(q, items, bookFields, { boost: (i) => recencyBoost(lastRead(i), now) });
-      if (hits.length) {
-        groups.push({
-          label, total: hits.length, score: hits[0].score,
-          rows: hits.slice(0, BOOK_LIMIT).map((h) => ({ kind: "book", key: `b:${h.item.id}`, item: h.item, ranges: h.ranges })),
-        });
-      }
+    const hits = rank(q, books, bookFields, { boost: (i) => recencyBoost(lastRead(i), now) });
+    if (hits.length) {
+      groups.push({
+        label: "Books", total: hits.length, score: hits[0].score,
+        rows: hits.slice(0, BOOK_LIMIT).map((h) => ({ kind: "book", key: `b:${h.item.id}`, item: h.item, ranges: h.ranges })),
+      });
     }
   }
   const always = q ? actions.filter((a) => a.anyQuery) : [];
@@ -97,27 +89,27 @@ function buildGroups(query: string, books: MockItem[], comics: MockItem[], actio
   return groups;
 }
 
-function Highlight({ text, ranges, onAccent }: { text: string; ranges?: MatchRange[]; onAccent: boolean }) {
+function Highlight({ text, ranges }: { text: string; ranges?: MatchRange[] }) {
   if (!ranges?.length) return text;
   const out: React.ReactNode[] = [];
   let at = 0;
   for (const [s, e] of ranges) {
     if (s > at) out.push(text.slice(at, s));
-    out.push(<span key={s} className={cn("font-semibold", !onAccent && "text-brand")}>{text.slice(s, e)}</span>);
+    out.push(<span key={s} className="font-bold text-brand">{text.slice(s, e)}</span>);
     at = e;
   }
   out.push(text.slice(at));
   return <>{out}</>;
 }
 
-const PANEL_SPRING = { type: "spring", stiffness: 520, damping: 40, mass: 0.8 } as const;
+const FADE = { duration: 0.12, ease: "linear" } as const;
 
 /** The sheet. While it fades out it is no longer a modal, so the next shortcut already works. */
 function Panel(props: HTMLMotionProps<"div">) {
   return <motion.div role="dialog" aria-modal={useIsPresent() || undefined} aria-label="Search and commands" {...props} />;
 }
 
-export function SearchOverlay({ open, onClose, bookData, comicData, onOpenItem, actions, bookActions, lastRead }: SearchOverlayProps) {
+export function SearchOverlay({ open, onClose, books, onOpenItem, actions, bookActions, lastRead }: SearchOverlayProps) {
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [mounted, setMounted] = useState(false);
@@ -140,8 +132,8 @@ export function SearchOverlay({ open, onClose, bookData, comicData, onOpenItem, 
         .map((h): Row => ({ kind: "action", key: `a:${h.item.id}`, action: h.item, title: actionTitle(h.item, query), ranges: h.ranges }));
       return rows.length ? [{ label: "", total: rows.length, rows, score: 0 }] : [];
     }
-    return buildGroups(query, all(bookData), all(comicData), actions, lastRead, now);
-  }, [open, target, query, bookActions, bookData, comicData, actions, lastRead, now]);
+    return buildGroups(query, books, actions, lastRead, now);
+  }, [open, target, query, bookActions, books, actions, lastRead, now]);
   const rows = useMemo(() => groups.flatMap((g) => g.rows), [groups]);
 
   // Reset when the overlay closes (not on open) so keys typed right after
@@ -249,29 +241,25 @@ export function SearchOverlay({ open, onClose, bookData, comicData, onOpenItem, 
     <AnimatePresence>
       {open && (
         <div key="spotlight" className="fixed inset-0 z-[100] flex justify-center" onKeyDown={handleKeyDown}>
-          {/* Scrim — light, Spotlight never blacks out the desktop */}
           <motion.div
-            className="absolute inset-0 bg-[var(--scrim)] backdrop-blur-[2px]"
+            className="absolute inset-0 bg-[var(--scrim)]"
             initial={{ opacity: 0 }}
-            animate={{ opacity: 0.7 }}
+            animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.2, ease: [0.32, 0.72, 0, 1] }}
+            transition={reduce ? { duration: 0 } : FADE}
             onClick={onClose}
           />
 
           <Panel
-            className={cn(
-              "glass-thick grain relative mt-[14vh] flex h-fit w-full max-w-160 flex-col overflow-hidden text-label transition-[border-radius] duration-300 ease-apple",
-              showSheet ? "rounded-2xl" : "rounded-3xl",
-            )}
-            initial={reduce ? { opacity: 0 } : { opacity: 0, y: -12, scaleX: 1.04, scaleY: 0.96, filter: "blur(10px)" }}
-            animate={{ opacity: 1, y: 0, scaleX: 1, scaleY: 1, filter: "blur(0px)", transitionEnd: { filter: "none" } }}
-            exit={reduce ? { opacity: 0 } : { opacity: 0, y: -8, scale: 0.98, filter: "blur(6px)" }}
-            transition={reduce ? { duration: 0 } : PANEL_SPRING}
+            className="relative mx-6 mt-[12vh] flex h-[min(34rem,72vh)] w-full max-w-160 flex-col overflow-hidden rounded-xl border border-separator bg-popover text-label shadow-xl"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={reduce ? { duration: 0 } : FADE}
             onClick={(e) => e.stopPropagation()}
           >
             {/* Field */}
-            <div className="flex h-16 shrink-0 items-center gap-3.5 px-5">
+            <div className="flex h-14 shrink-0 items-center gap-3 px-4.5">
               {target ? (
                 <button
                   type="button"
@@ -280,11 +268,11 @@ export function SearchOverlay({ open, onClose, bookData, comicData, onOpenItem, 
                   title="Back to search"
                   className="focus-ring -ml-1 inline-flex h-8 max-w-64 shrink-0 items-center gap-1 rounded-md bg-fill-tertiary pr-3 pl-1.5 text-sm font-medium text-label hover:bg-fill-secondary"
                 >
-                  <ChevronLeft className="size-4 shrink-0 text-label-secondary" strokeWidth={2} />
+                  <ChevronLeft className="size-4 shrink-0 text-label-secondary" />
                   <span className="truncate">{target.title}</span>
                 </button>
               ) : (
-                <Search className="size-5 shrink-0 text-label-tertiary" strokeWidth={2} />
+                <Search className="size-5 shrink-0 text-label-tertiary" />
               )}
               <input
                 ref={inputRef}
@@ -299,43 +287,24 @@ export function SearchOverlay({ open, onClose, bookData, comicData, onOpenItem, 
                 aria-activedescendant={current ? `${listId}-${current.key}` : undefined}
                 aria-expanded={hasResults}
                 aria-autocomplete="list"
-                className="min-w-0 flex-1 bg-transparent text-xl font-normal tracking-tight text-label outline-none placeholder:text-label-tertiary"
+                className="min-w-0 flex-1 bg-transparent text-lg text-label outline-none placeholder:text-label-tertiary"
               />
             </div>
 
-            {/* Results sheet */}
-            <AnimatePresence initial={false}>
-              {showSheet && (
-                <motion.div
-                  key="sheet"
-                  initial={{ height: 0, opacity: 0 }}
-                  animate={{ height: "auto", opacity: 1 }}
-                  exit={{ height: 0, opacity: 0 }}
-                  transition={reduce ? { duration: 0 } : { type: "spring", bounce: 0.12, duration: 0.42 }}
-                  className="overflow-hidden"
-                >
-                  <div className="border-t border-separator" />
-
-                  <div ref={resultsRef} id={listId} role="listbox" aria-label="Results" className="max-h-[52vh] overflow-y-auto p-2">
+            {showSheet && (
+              <div className="flex min-h-0 flex-1 flex-col border-t border-separator">
+                  <div ref={resultsRef} id={listId} role="listbox" aria-label="Results" className="min-h-0 flex-1 overflow-y-auto p-2">
                     {!hasResults && (
-                      <div className="flex flex-col items-center gap-3 px-4 py-12 text-center">
-                        <span className="inline-flex size-11 items-center justify-center rounded-full bg-fill-tertiary text-label-tertiary">
-                          <BookOpen className="size-5" strokeWidth={1.75} />
-                        </span>
-                        <div>
-                          <p className="text-base font-medium text-label">No matches</p>
-                          <p className="mt-1 text-xs text-label-secondary">
-                            {target ? <>No action matches &ldquo;{query}&rdquo;.</> : <>No book or command matches &ldquo;{query}&rdquo;.</>}
-                          </p>
-                        </div>
-                      </div>
+                      <p className="px-2.5 py-8 text-center text-sm text-label-secondary">
+                        {target ? <>Nothing you can do with this book matches &ldquo;{query}&rdquo;.</> : <>No book or command matches &ldquo;{query}&rdquo;.</>}
+                      </p>
                     )}
 
                     {groups.map((g) => (
                       <div key={g.label} role="group" aria-label={g.label || "Actions"} className="pb-1">
                         {g.label && (
                           <div className="flex h-7 items-center justify-between px-2.5">
-                            <span className="text-section">{g.label}</span>
+                            <span className="text-xs font-semibold text-label-secondary">{g.label}</span>
                             {g.total > g.rows.length && (
                               <span className="text-2xs tabular-nums text-label-secondary">First {g.rows.length} of {g.total}</span>
                             )}
@@ -355,13 +324,11 @@ export function SearchOverlay({ open, onClose, bookData, comicData, onOpenItem, 
                               onPointerMove={() => idx !== selectedIndex && setSelectedIndex(idx)}
                               onClick={() => run(r)}
                               className={cn(
-                                "relative flex cursor-pointer items-center gap-3 rounded-lg px-2.5",
+                                "flex cursor-pointer items-center gap-3 rounded-md px-2.5",
+                                isSelected && "bg-fill-secondary",
                                 r.kind === "book" ? "h-14" : "h-10",
                               )}
                             >
-                              {isSelected && (
-                                <span aria-hidden className="absolute inset-0 rounded-lg bg-brand" />
-                              )}
                               {r.kind === "book" ? (
                                 <BookRow row={r} selected={isSelected} onMore={() => showActionsFor(r.item)} />
                               ) : (
@@ -375,7 +342,7 @@ export function SearchOverlay({ open, onClose, bookData, comicData, onOpenItem, 
                   </div>
 
                   {/* Footer */}
-                  <div className="flex h-10 items-center justify-between gap-4 border-t border-separator px-4 text-2xs text-label-secondary">
+                  <div className="flex h-10 shrink-0 items-center justify-between gap-4 border-t border-separator px-4 text-2xs text-label-secondary">
                     <span className="truncate">{target ? "" : "Type > for commands only"}</span>
                     <div className="flex shrink-0 items-center gap-3.5">
                       <span className="flex items-center gap-1.5">
@@ -394,9 +361,8 @@ export function SearchOverlay({ open, onClose, bookData, comicData, onOpenItem, 
                       </span>
                     </div>
                   </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
+              </div>
+            )}
           </Panel>
         </div>
       )}
@@ -409,29 +375,16 @@ function BookRow({ row, selected, onMore }: { row: Extract<Row, { kind: "book" }
   const { item, ranges } = row;
   return (
     <>
-      <div className="relative h-10 w-7 shrink-0 overflow-hidden rounded-xs shadow-sm hairline">
-        {item.cover ? (
-          <img src={item.cover} alt="" className="size-full bg-fill-tertiary object-cover" loading="lazy" />
-        ) : (
-          <div className="size-full" style={{ background: item.gradient }} />
-        )}
-      </div>
-      <div className={cn("relative min-w-0 flex-1", selected ? "text-brand-fg" : "text-label")}>
-        <p className="truncate text-sm font-medium" title={item.title}>
-          <Highlight text={item.title} ranges={ranges[0]} onAccent={selected} />
+      <Cover src={item.cover} title={item.title} className="w-7 rounded-xs" />
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-medium text-label" title={item.title}>
+          <Highlight text={item.title} ranges={ranges[0]} />
         </p>
-        <p className={cn("mt-0.5 truncate text-xs", selected ? "text-brand-fg/75" : "text-label-secondary")}>
-          <Highlight text={item.author} ranges={ranges[1]} onAccent={selected} />
+        <p className="truncate text-xs text-label-secondary">
+          <Highlight text={item.author} ranges={ranges[1]} />
         </p>
       </div>
-      <span
-        className={cn(
-          "relative inline-flex h-5 shrink-0 items-center rounded-full px-2 text-2xs font-semibold",
-          selected ? "bg-brand-fg/20 text-brand-fg" : "bg-fill-tertiary text-label-secondary",
-        )}
-      >
-        {item.format}
-      </span>
+      <span className="shrink-0 text-xs text-label-secondary">{item.format}</span>
       <button
         type="button"
         tabIndex={-1}
@@ -441,12 +394,9 @@ function BookRow({ row, selected, onMore }: { row: Extract<Row, { kind: "book" }
           e.stopPropagation();
           onMore();
         }}
-        className={cn(
-          "pressable relative inline-flex size-7 shrink-0 items-center justify-center rounded-md",
-          selected ? "text-brand-fg hover:bg-brand-fg/20" : "opacity-0",
-        )}
+        className={cn("inline-flex size-7 shrink-0 items-center justify-center rounded-md text-label-secondary hover:bg-fill hover:text-label", !selected && "invisible")}
       >
-        <MoreHorizontal className="size-4" strokeWidth={2} />
+        <MoreHorizontal className="size-4" />
       </button>
     </>
   );
@@ -457,23 +407,15 @@ function ActionRow({ row, selected }: { row: Extract<Row, { kind: "action" }>; s
   const Icon = action.icon;
   return (
     <>
-      <span className={cn("relative inline-flex size-7 shrink-0 items-center justify-center", selected ? "text-brand-fg" : "text-label-secondary")}>
-        {action.swatch ? (
-          <span className="size-3.5 rounded-full ring-[0.5px] ring-separator-strong" style={{ background: action.swatch }} />
-        ) : (
-          <Icon className="size-4" strokeWidth={1.75} />
-        )}
+      <span className="inline-flex size-7 shrink-0 items-center justify-center text-label-secondary">
+        {action.swatch ? <span className="size-3.5 rounded-full" style={{ background: action.swatch }} /> : <Icon className="size-4.5" />}
       </span>
-      <span className={cn("relative min-w-0 flex-1 truncate text-sm", selected ? "text-brand-fg" : "text-label")}>
-        <Highlight text={title} ranges={ranges[0]} onAccent={selected} />
+      <span className="min-w-0 flex-1 truncate text-sm text-label">
+        <Highlight text={title} ranges={ranges[0]} />
       </span>
-      {action.active && <Check aria-label="Current" className={cn("relative size-4 shrink-0", selected ? "text-brand-fg" : "text-brand")} strokeWidth={2.25} />}
-      {action.shortcut && <Keys keys={action.shortcut} className={cn("relative", selected && "[&_kbd]:bg-brand-fg/20 [&_kbd]:text-brand-fg")} />}
-      <CornerDownLeft
-        aria-hidden
-        className={cn("relative size-3.5 shrink-0", selected ? "text-brand-fg/80" : "opacity-0")}
-        strokeWidth={2}
-      />
+      {action.active && <Check aria-label="Current" className="size-4 shrink-0 text-brand" />}
+      {action.shortcut && <Keys keys={action.shortcut} />}
+      <CornerDownLeft aria-hidden className={cn("size-3.5 shrink-0 text-label-secondary", !selected && "invisible")} />
     </>
   );
 }

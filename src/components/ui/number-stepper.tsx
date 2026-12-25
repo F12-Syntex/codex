@@ -12,7 +12,7 @@
 
 import * as React from "react";
 import { AnimatePresence, motion, useAnimationControls, useReducedMotion } from "motion/react";
-import { Minus, Plus } from "lucide-react";
+import { Minus, Plus } from "@/components/icons";
 import { cn } from "@/lib/utils";
 
 export interface NumberStepperProps {

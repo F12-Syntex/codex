@@ -1,8 +1,8 @@
 "use client";
 
-/** "Add to Collection" for the book context menu and the selection bar. */
+/** Collections for the book context menu and the selection bar. */
 
-import { Check, FolderPlus, Plus } from "lucide-react";
+import { Check, Plus } from "@/components/icons";
 import {
   ContextMenuItem,
   ContextMenuPortal,
@@ -24,7 +24,7 @@ import { cn } from "@/lib/utils";
 const manualOf = (shelves: Shelves) => shelves.collections.filter((c) => c.kind === "manual");
 const fail = (e: unknown) => console.error("[collections] could not change the collection", e);
 
-/** Submenu row for `ItemContextMenu`: checked collections contain the book; choosing one toggles it. */
+/** Submenu row for `ItemMenu`: checked collections contain the book; choosing one toggles it. */
 export function CollectionContextSubmenu({ filePath }: { filePath: string }) {
   const shelves = useShelvesContext();
   if (!shelves) return null;
@@ -32,7 +32,6 @@ export function CollectionContextSubmenu({ filePath }: { filePath: string }) {
   return (
     <ContextMenuSub>
       <ContextMenuSubTrigger>
-        <FolderPlus className="size-4" strokeWidth={1.75} />
         Collections
       </ContextMenuSubTrigger>
       {/* Portalled: the parent menu clips its overflow. */}
@@ -42,15 +41,15 @@ export function CollectionContextSubmenu({ filePath }: { filePath: string }) {
           const on = c.filePaths.includes(filePath);
           return (
             <ContextMenuItem key={c.id} role="menuitemcheckbox" aria-checked={on} onClick={() => void shelves.setMembers(c.id, [filePath], !on).catch(fail)}>
-              <Check className={cn("size-4", on ? "opacity-100" : "opacity-0")} strokeWidth={2} />
+              <Check className={cn("size-4", on ? "opacity-100" : "opacity-0")} />
               <span className="max-w-52 truncate">{c.name}</span>
             </ContextMenuItem>
           );
         })}
         {manual.length > 0 && <ContextMenuSeparator />}
         <ContextMenuItem onClick={() => shelves.openEditor({ kind: "manual", addPaths: [filePath] })}>
-          <Plus className="size-4" strokeWidth={1.75} />
-          New Collection…
+          <Plus className="size-4" />
+          New collection…
         </ContextMenuItem>
       </ContextMenuSubContent>
       </ContextMenuPortal>
@@ -62,7 +61,7 @@ export function CollectionContextSubmenu({ filePath }: { filePath: string }) {
 export function AddToCollectionMenu({
   filePaths,
   children,
-  side = "top",
+  side = "bottom",
   onDone,
 }: {
   filePaths: string[];
@@ -76,7 +75,7 @@ export function AddToCollectionMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
-      <DropdownMenuContent side={side} align="start" sideOffset={side === "top" ? 14 : 6} className="z-[110] max-h-80 min-w-48 overflow-y-auto">
+      <DropdownMenuContent side={side} align="start" className="z-[110] max-h-80 min-w-48 overflow-y-auto">
         {manual.map((c) => {
           const has = new Set(c.filePaths);
           const all = filePaths.every((fp) => has.has(fp));
@@ -86,15 +85,15 @@ export function AddToCollectionMenu({
               disabled={all}
               onClick={() => void shelves.setMembers(c.id, filePaths, true).then(onDone).catch(fail)}
             >
-              <Check className={cn("size-4", all ? "opacity-100" : "opacity-0")} strokeWidth={2} />
+              <Check className={cn("size-4", all ? "opacity-100" : "opacity-0")} />
               <span className="max-w-52 truncate">{c.name}</span>
             </DropdownMenuItem>
           );
         })}
         {manual.length > 0 && <DropdownMenuSeparator />}
         <DropdownMenuItem onClick={() => shelves.openEditor({ kind: "manual", addPaths: filePaths })}>
-          <Plus className="size-4" strokeWidth={1.75} />
-          New Collection…
+          <Plus className="size-4" />
+          New collection…
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

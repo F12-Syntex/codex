@@ -1,10 +1,10 @@
 "use client"
 
 /**
- * Menu highlight — the accent lozenge behind the focused item of a custom
- * (non-Radix) menu. It appears on the item instantly, like a macOS menu: a
- * gliding lozenge lagged behind the text colour and covered neighbouring rows
- * mid-flight. Radix menus highlight with `data-[highlighted]:bg-brand` instead.
+ * Menu highlight — the fill behind the focused item of a custom
+ * (non-Radix) menu. It appears on the item at once: a
+ * gliding one lagged behind the text colour and covered neighbouring rows
+ * mid-flight. Radix menus highlight with `data-[highlighted]:bg-fill-secondary` instead.
  */
 
 import * as React from "react"
@@ -80,10 +80,10 @@ export function useMenuHighlight(
       <span
         aria-hidden
         className={cn(
-          "pointer-events-none absolute inset-0 -z-10 rounded-lg",
+          "pointer-events-none absolute inset-0 -z-10 rounded-md",
           variant === "destructive"
-            ? "bg-danger"
-            : "bg-brand shadow-[inset_0_1px_0_0_var(--glass-highlight)]"
+            ? "bg-danger/15"
+            : "bg-fill-secondary"
         )}
       />
     ) : null

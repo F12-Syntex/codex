@@ -14,7 +14,7 @@ import { formatDay, formatDuration, MONTHS, plural } from "@/lib/stats/format";
 import { cn } from "@/lib/utils";
 
 const WEEKS = 53;
-const LEVELS = ["bg-fill-tertiary", "bg-brand/25", "bg-brand/50", "bg-brand/75", "bg-brand"] as const;
+const LEVELS = ["bg-heat-0", "bg-heat-1", "bg-heat-2", "bg-heat-3", "bg-heat-4"] as const;
 const LEVEL_LABELS = ["No reading", "Under half your goal", "Half your goal", "Goal reached", "Twice your goal"];
 
 function levelOf(seconds: number, goalMinutes: number): number {
@@ -47,8 +47,8 @@ export function ActivityHeatmap({ days, today, goalMinutes }: { days: DayTotal[]
   return (
     <div>
       <div className="flex items-baseline justify-between gap-4">
-        <h2 className="text-headline text-label">Last 12 months</h2>
-        <p aria-live="polite" className="text-xs tabular-nums text-label-secondary">
+        <h2 className="text-title text-label">Last 12 months</h2>
+        <p aria-live="polite" className="text-sm tabular-nums text-label-secondary">
           {active
             ? `${formatDay(active, { weekday: "short", month: "short", day: "numeric", year: "numeric" })}: ${
                 shown ? `${formatDuration(shown.seconds)}, ${plural(shown.pages, "page")}` : "no reading"

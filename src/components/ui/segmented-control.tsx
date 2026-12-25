@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * SegmentedControl — sliding-pill single choice (macOS / iOS style).
+ * SegmentedControl — one choice of a few, with a sliding thumb.
  * Adapted from 21st.dev "Segmented Control" (balick).
  */
 
@@ -66,7 +66,7 @@ export function SegmentedControl<T extends string>({
     <div
       role="radiogroup"
       className={cn(
-        "relative inline-flex items-center rounded-full bg-fill-tertiary p-0.5",
+        "relative inline-flex items-center rounded-md bg-fill-secondary p-0.5",
         fill && "flex w-full",
         className,
       )}
@@ -89,21 +89,21 @@ export function SegmentedControl<T extends string>({
             onClick={() => onValueChange(option.value)}
             onKeyDown={(event) => onKeyDown(event, index)}
             className={cn(
-              "focus-ring relative inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full font-medium whitespace-nowrap transition-colors duration-200",
-              size === "sm" ? "h-6 px-2.5 text-xs" : "h-7 px-3 text-xs",
-              option.icon && !option.label && (size === "sm" ? "w-7 px-0" : "w-8 px-0"),
+              "focus-ring relative inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-sm font-medium whitespace-nowrap transition-colors duration-200",
+              size === "sm" ? "h-7 px-2.5 text-xs" : "h-8 px-3 text-sm",
+              option.icon && !option.label && (size === "sm" ? "w-8 px-0" : "w-9 px-0"),
               fill && "flex-1",
-              selected ? "text-label" : "text-label-secondary hover:text-label",
+              selected ? "font-semibold text-label" : "text-label-secondary hover:text-label",
             )}
           >
             {selected && (
               <motion.span
                 layoutId={pillId}
                 transition={reduceMotion ? { duration: 0 } : { type: "spring", bounce: 0.18, duration: 0.42 }}
-                className="absolute inset-0 rounded-full bg-[var(--segment-thumb)] shadow-sm ring-[0.5px] ring-separator-strong"
+                className="absolute inset-0 rounded-sm bg-[var(--segment-thumb)]"
               />
             )}
-            <span className="relative flex items-center gap-1.5 [&_svg]:size-3.5 [&_svg]:shrink-0">
+            <span className="relative flex items-center gap-1.5 [&_svg]:size-4 [&_svg]:shrink-0">
               {option.icon}
               {option.label}
               {option.badge != null && (

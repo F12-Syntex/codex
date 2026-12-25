@@ -7,7 +7,6 @@
 
 import * as React from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { Check } from "lucide-react";
 import { DRILL_BATCH, type DrillInput, type DrillOutput, type VocabItem } from "@shared/assistant/types";
 import { checkDrill, drillGrade, type DrillVerdict } from "@shared/assistant/drill";
 import type { SrsGrade } from "@shared/srs";
@@ -48,7 +47,7 @@ export function DrillSession({ due, onGrade, onExit }: {
   React.useEffect(() => { if (verdict) nextRef.current?.focus(); }, [verdict]);
 
   const items = job.status === "done" ? job.output?.items ?? [] : null;
-  if (!items) return <JobState job={job} loading="Writing new sentences for your words…" onRetry={() => start(words)} className="py-4" />;
+  if (!items) return <JobState job={job} loading="Writing new sentences for your words" onRetry={() => start(words)} className="py-4" />;
 
   const item = items[at];
   const word = item && words.find((w) => w.id === item.id);
@@ -56,8 +55,6 @@ export function DrillSession({ due, onGrade, onExit }: {
     const left = due.filter((d) => !words.some((w) => w.id === d.id));
     return (
       <Notice
-        tone="success"
-        icon={<Check strokeWidth={2.25} />}
         title={`${right} of ${items.length} right`}
         action={(
           <>
@@ -110,12 +107,12 @@ export function DrillSession({ due, onGrade, onExit }: {
       <ProgressBar value={(at + (verdict ? 1 : 0)) / items.length} label={`${at + 1} of ${items.length}`} />
       <motion.div
         key={item.id}
-        initial={reduce ? { opacity: 0 } : { opacity: 0, x: 24 }}
-        animate={{ opacity: 1, x: 0 }}
-        transition={reduce ? { duration: 0.12 } : { type: "spring", stiffness: 380, damping: 32 }}
-        className="flex min-h-44 flex-col items-center justify-center gap-4 rounded-2xl bg-fill-quaternary px-6 py-6 text-center hairline"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: reduce ? 0 : 0.12 }}
+        className="flex min-h-44 flex-col items-center justify-center gap-4 rounded-xl bg-elevated px-6 py-6 text-center"
       >
-        <p className="font-display text-lg leading-loose text-label text-balance">
+        <p className="font-book text-lg leading-loose text-label text-balance">
           {item.before}
           {verdict ? (
             <strong className={cn("font-semibold", verdict === "wrong" ? "text-danger" : "text-success")}>{item.answer}</strong>
@@ -130,7 +127,7 @@ export function DrillSession({ due, onGrade, onExit }: {
               autoCapitalize="off"
               spellCheck={false}
               style={{ width: `${Math.max(8, item.answer.length + 3)}ch` }}
-              className="focus-ring mx-1 h-8 rounded-sm bg-fill-tertiary px-2 text-center text-base text-label"
+              className="focus-ring mx-1 h-8 rounded-sm bg-fill-secondary px-2 text-center font-book text-lg text-label"
             />
           )}
           {item.after}
@@ -144,7 +141,7 @@ export function DrillSession({ due, onGrade, onExit }: {
               <span className={cn("font-medium", WORD[verdict].tone)}>{WORD[verdict].text}</span>
               {meaning && <> {meaning}</>}
             </p>
-            <Button ref={nextRef} type="submit">{at === items.length - 1 ? "Finish" : "Next"}<Kbd className="bg-brand-fg/15 text-brand-fg shadow-none">↵</Kbd></Button>
+            <Button ref={nextRef} type="submit">{at === items.length - 1 ? "Finish" : "Next"}<Kbd className="bg-brand-fg/15 text-brand-fg">↵</Kbd></Button>
           </>
         ) : (
           <>

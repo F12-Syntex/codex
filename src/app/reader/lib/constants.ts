@@ -37,7 +37,12 @@ export const DEFAULT_SETTINGS: ReaderSettings = {
   textPadding: 48,
   // Column measure in px (also capped at 70ch by TextContent).
   maxTextWidth: 680,
-  pageFlow: "pages",
+  pageFlow: "scroll",
+  lyrics: true,
+  sleeve: true,
+  listenSleeve: false,
+  listenVoices: false,
+  listenTrack: false,
   animatedPageTurn: true,
   immersiveMode: false,
   letterSpacing: 0,
@@ -52,11 +57,10 @@ export const DEFAULT_SETTINGS: ReaderSettings = {
   autoTurnWpm: DEFAULT_WPM,
   sceneCompanion: true,
   scenePinned: false,
-  sceneAmbience: true,
+  sceneAmbience: false,
 };
 
-// Theme classes following conventions.md
-// Using solid backgrounds for panels (no transparency)
+// Only the comic reader still takes these; the text reader sets tokens (`./papers`).
 export const THEMES: Record<string, ThemeClasses> = {
   dark: {
     bg: "bg-[var(--bg-inset)]",

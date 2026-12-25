@@ -10,6 +10,7 @@ import { randomUUID } from "crypto";
 import type { SqlDb } from "../db/sql";
 import type { Scheduler } from "../ai/scheduler";
 import { Priority } from "../shared/ai/types";
+import { shownItems } from "../shared/features";
 import type {
   LibraryTagInput, LibraryTagItemInput, LibraryTagOutput, LibraryTagRequest, LibraryTagRun, SeriesSuggestion,
 } from "../shared/library/types";
@@ -45,7 +46,7 @@ interface RunState extends LibraryTagRun {
 
 function itemsFromDb(db: SqlDb): LibraryItemRow[] {
   try {
-    return db.all<LibraryItemRow>("SELECT filePath, title, author, format, section FROM items ORDER BY id");
+    return db.all<LibraryItemRow>(`SELECT filePath, title, author, format, section FROM items WHERE ${shownItems()} ORDER BY id`);
   } catch {
     return []; // no items table (tests)
   }

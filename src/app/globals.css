@@ -5,9 +5,9 @@
 @custom-variant dark (&:is(.dark *));
 
 /* ═══════════════════════════════════════════════════════════════════
-   CODEX DESIGN SYSTEM — "Glass"
-   Apple Human Interface inspired: semantic labels, fills, materials,
-   continuous radii, spring motion. See conventions.md before editing.
+   CODEX DESIGN SYSTEM — "Studio"
+   A reading player: flat solid surfaces, big grotesque titles, one accent,
+   covers that colour the page. See conventions.md before editing.
    ═══════════════════════════════════════════════════════════════════ */
 
 
@@ -72,34 +72,48 @@
   --color-warning: var(--system-orange);
   --color-info: var(--system-blue);
 
-  /* ── Radius scale (derived from --radius so the theme slider scales all) ── */
-  --radius-xs: calc(var(--radius) * 0.5);   /*  6px  tiny chips, kbd        */
-  --radius-sm: calc(var(--radius) * 0.667); /*  8px  badges, small thumbs   */
-  --radius-md: calc(var(--radius) * 0.833); /* 10px  buttons, inputs, rows  */
-  --radius-lg: var(--radius);               /* 12px  cards, covers, tiles   */
-  --radius-xl: calc(var(--radius) * 1.333); /* 16px  menus, popovers        */
-  --radius-2xl: calc(var(--radius) * 1.667);/* 20px  panels, modals         */
-  --radius-3xl: calc(var(--radius) * 2.333);/* 28px  sheets, hero surfaces  */
+  /* Book covers and heroes: the current book's colour mixed into the page.
+     Set --book on a container (useBookColor), then bg-book. */
+  --color-book: var(--book-tint);
+  --color-book-hover: color-mix(in oklab, var(--label) 10%, var(--book-tint));
+  --color-book-active: color-mix(in oklab, var(--label) 15%, var(--book-tint));
+  --color-bar: var(--bar);
+  --color-star: var(--star);
+  --color-heat-0: var(--heat-0);
+  --color-heat-1: var(--heat-1);
+  --color-heat-2: var(--heat-2);
+  --color-heat-3: var(--heat-3);
+  --color-heat-4: var(--heat-4);
 
-  /* ── Type scale (macOS density) ── */
+  /* ── Radius scale ── */
+  --radius-xs: 4px;   /* tiny chips, kbd, small covers       */
+  --radius-sm: 6px;   /* covers, badges, segments            */
+  --radius-md: 8px;   /* rows, inputs, icon buttons          */
+  --radius-lg: 10px;  /* cards, panels in the page, heroes   */
+  --radius-xl: 12px;  /* menus, popovers                     */
+  --radius-2xl: 14px; /* modals                              */
+  --radius-3xl: 22px; /* 44px pill buttons                   */
+
+  /* ── Type scale ── */
   --font-sans: var(--font-ui);
-  /* Codex twist: a bookish serif for large titles & hero moments */
-  --font-display: var(--font-serif), "Source Serif 4", "New York", "Iowan Old Style", Georgia, serif;
+  --font-display: var(--font-wix-display), var(--font-ui);
+  /* Book text and anything quoted from a book */
+  --font-book: "Literata", var(--font-literata), Georgia, serif;
   --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono", monospace;
-  --text-2xs: 11px;
-  --text-2xs--line-height: 14px;
-  --text-xs: 12px;
-  --text-xs--line-height: 16px;
-  --text-sm: 13px;
-  --text-sm--line-height: 18px;
+  --text-2xs: 12px;
+  --text-2xs--line-height: 16px;
+  --text-xs: 13px;
+  --text-xs--line-height: 18px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
   --text-base: 15px;
   --text-base--line-height: 20px;
   --text-lg: 17px;
-  --text-lg--line-height: 22px;
-  --text-xl: 21px;
-  --text-xl--line-height: 26px;
-  --text-2xl: 32px;
-  --text-2xl--line-height: 38px;
+  --text-lg--line-height: 24px;
+  --text-xl: 20px;
+  --text-xl--line-height: 24px;
+  --text-2xl: 36px;
+  --text-2xl--line-height: 40px;
 
   /* ── Motion ── */
   --ease-apple: cubic-bezier(0.32, 0.72, 0, 1);
@@ -128,82 +142,79 @@
   --animate-shimmer: shimmer 1.8s linear infinite;
 }
 
-/* ═══ Base palette — dark is the canonical appearance ═══════════════ */
+/* ═══ Palette — dark is the native appearance ═══════════════════════ */
 :root {
-  --radius: 0.75rem;
-  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", var(--font-inter), "Inter", var(--font-geist-sans), system-ui, sans-serif;
+  --font-ui: var(--font-wix-text), system-ui, sans-serif;
 
-  /* System colors (Apple dark variants) */
-  --system-red: #ff453a;
-  --system-orange: #ff9f0a;
-  --system-yellow: #ffd60a;
-  --system-green: #30d158;
-  --system-mint: #63e6e2;
-  --system-teal: #40c8e0;
-  --system-cyan: #64d2ff;
-  --system-blue: #0a84ff;
-  --system-indigo: #5e5ce6;
-  --system-purple: #bf5af2;
-  --system-pink: #ff375f;
+  --system-red: #ff6b81;
+  --system-orange: #ffb057;
+  --system-yellow: #ffc04d;
+  --system-green: #66c98a;
+  --system-mint: #6fd8c4;
+  --system-teal: #58c7d8;
+  --system-cyan: #7ccbf5;
+  --system-blue: #6aa8ff;
+  --system-indigo: #9a96ff;
+  --system-purple: #c08bff;
+  --system-pink: #ff7fa8;
 
-  /* Canvas — the "desktop" everything floats on */
-  --canvas-base: #0c0c0e;
-  --surface-base: #161618;
-  --elevated-base: #232326;
-  --canvas: var(--canvas-base);
-  --segment-thumb: rgb(99 99 102 / 0.8);
-  --canvas-glow-1: color-mix(in srgb, var(--accent-brand) 16%, transparent);
-  --canvas-glow-2: color-mix(in srgb, var(--accent-brand) 7%, transparent);
+  /* Highlighter pens: the wash behind marked words, and the swatches. */
+  --hl-yellow: #ffc04d;
+  --hl-green: #66c98a;
+  --hl-blue: #6aa8ff;
+  --hl-pink: #eb82c4;
+  --hl-purple: #c08bff;
 
-  /* Labels */
-  --label: rgb(255 255 255 / 0.92);
-  --label-secondary: rgb(235 235 245 / 0.62);
-  --label-tertiary: rgb(235 235 245 / 0.46);
-  --label-quaternary: rgb(235 235 245 / 0.2);
+  /* Three planes: page, side (sidebar, right panel), bar (player). */
+  --canvas: #121114;
+  --bg-surface: #19181c;
+  --bg-elevated: #29272e;
+  --bg-inset: #0c0b0e;
+  --bar: #1f1d23;
+  --menu: #26242b;
+  --segment-thumb: #121114;
 
-  /* Fills (for controls, hover, selection) */
-  --fill: rgb(120 120 128 / 0.36);
-  --fill-secondary: rgb(120 120 128 / 0.24);
-  --fill-tertiary: rgb(118 118 128 / 0.16);
-  --fill-quaternary: rgb(118 118 128 / 0.10);
+  --label: #f6f4f7;
+  --label-secondary: #a5a1ab;
+  --label-tertiary: #96929d;
+  --label-quaternary: #5f5b67;
 
-  /* Separators */
-  --separator: rgb(255 255 255 / 0.08);
-  --separator-strong: rgb(255 255 255 / 0.14);
+  /* Fills are ink over whatever is behind, so they work on every plane. */
+  --fill: color-mix(in srgb, var(--label) 17%, transparent);
+  --fill-secondary: color-mix(in srgb, var(--label) 11%, transparent);
+  --fill-tertiary: color-mix(in srgb, var(--label) 8%, transparent);
+  --fill-quaternary: color-mix(in srgb, var(--label) 5%, transparent);
+  --switch-off: #85828d;
 
-  /* Materials (translucent glass backgrounds — pair with backdrop blur) */
-  --material-ultrathin: rgb(30 30 34 / calc(0.38 * var(--surface-opacity, 1)));
-  --material-thin: rgb(30 30 34 / calc(0.55 * var(--surface-opacity, 1)));
-  --material-regular: rgb(28 28 32 / calc(0.68 * var(--surface-opacity, 1)));
-  --material-thick: rgb(26 26 30 / calc(0.82 * var(--surface-opacity, 1)));
-  --material-chrome: rgb(22 22 26 / calc(0.9 * var(--surface-opacity, 1)));
-  --glass-edge: rgb(255 255 255 / 0.1);
-  --glass-highlight: rgb(255 255 255 / 0.07);
-  --glass-blur: 40px;
+  --separator: #2b2930;
+  --separator-strong: #3d3a44;
 
-  /* Elevation — tight, low-spread shadows. Glass already separates itself
-     with its edge ring; the shadow only hints at height. */
-  --elev-xs: 0 1px 2px rgb(0 0 0 / 0.12);
-  --elev-sm: 0 1px 3px rgb(0 0 0 / 0.14), 0 1px 2px rgb(0 0 0 / 0.08);
-  --elev-md: 0 4px 14px -4px rgb(0 0 0 / 0.24), 0 2px 4px -2px rgb(0 0 0 / 0.12);
-  --elev-lg: 0 10px 28px -12px rgb(0 0 0 / 0.36), 0 3px 8px -4px rgb(0 0 0 / 0.18);
-  --elev-xl: 0 18px 48px -18px rgb(0 0 0 / 0.46), 0 6px 14px -8px rgb(0 0 0 / 0.22);
-  --elev-cover: 0 1px 1px rgb(0 0 0 / 0.12), 0 4px 10px -2px rgb(0 0 0 / 0.32), 0 12px 28px -10px rgb(0 0 0 / 0.44);
+  --star: #ffc04d;
+  --heat-0: #29272e;
+  --heat-1: #54303b;
+  --heat-2: #8f3f54;
+  --heat-3: #d14e6b;
+  --heat-4: #ff8fa5;
 
-  /* Solid surfaces (when glass is not appropriate) */
-  --bg-surface: var(--surface-base);
-  --bg-elevated: var(--elevated-base);
-  --bg-inset: rgb(0 0 0 / 0.28);
-  --bg-overlay: var(--material-thick);
-  --bg-image: none;
-  --scrim: rgb(0 0 0 / 0.5);
+  --book: var(--accent-brand);
+  --book-mix: 46%;
+  --book-max: 0.4;
+
+  /* Only things above the page (menus, dialogs, a dragged book) cast a shadow. */
+  --elev-xs: none;
+  --elev-sm: none;
+  --elev-md: 0 6px 18px -6px rgb(0 0 0 / 0.5);
+  --elev-lg: 0 12px 32px -8px rgb(0 0 0 / 0.6);
+  --elev-xl: 0 24px 64px -16px rgb(0 0 0 / 0.7);
+  --elev-cover: none;
+  --scrim: rgb(0 0 0 / 0.6);
 
   /* shadcn semantic bridge */
   --background: var(--canvas);
   --foreground: var(--label);
   --card: var(--bg-surface);
   --card-foreground: var(--label);
-  --popover: var(--material-thick);
+  --popover: var(--menu);
   --popover-foreground: var(--label);
   --primary: var(--accent-brand);
   --primary-foreground: var(--accent-brand-fg);
@@ -217,12 +228,12 @@
   --border: var(--separator);
   --input: var(--fill-tertiary);
   --ring: var(--accent-brand);
-  --chart-1: var(--system-blue);
-  --chart-2: var(--system-green);
-  --chart-3: var(--system-orange);
+  --chart-1: var(--accent-brand);
+  --chart-2: var(--system-blue);
+  --chart-3: var(--system-green);
   --chart-4: var(--system-purple);
-  --chart-5: var(--system-pink);
-  --sidebar: var(--material-thin);
+  --chart-5: var(--system-orange);
+  --sidebar: var(--bg-surface);
   --sidebar-foreground: var(--label);
   --sidebar-primary: var(--accent-brand);
   --sidebar-primary-foreground: var(--accent-brand-fg);
@@ -232,101 +243,92 @@
   --sidebar-ring: var(--accent-brand);
 }
 
-/* ═══ Accent palette — Apple system colors ═══════════════════════════ */
+/* Computed where --book is set, so a card or hero can bring its own colour. */
 :root,
-[data-accent="blue"]    { --accent-brand: #0a84ff; --accent-brand-fg: #fff; --accent-hue: 255; }
-[data-accent="indigo"]  { --accent-brand: #5e5ce6; --accent-brand-fg: #fff; --accent-hue: 280; }
-[data-accent="violet"]  { --accent-brand: #bf5af2; --accent-brand-fg: #fff; --accent-hue: 305; }
-[data-accent="pink"]    { --accent-brand: #ff375f; --accent-brand-fg: #fff; --accent-hue: 10; }
-[data-accent="rose"]    { --accent-brand: #ff6482; --accent-brand-fg: #fff; --accent-hue: 5; }
-[data-accent="crimson"] { --accent-brand: #ff453a; --accent-brand-fg: #fff; --accent-hue: 28; }
-[data-accent="orange"]  { --accent-brand: #ff9f0a; --accent-brand-fg: #1c1c1e; --accent-hue: 60; }
-[data-accent="amber"]   { --accent-brand: #ffd60a; --accent-brand-fg: #1c1c1e; --accent-hue: 95; }
-[data-accent="lime"]    { --accent-brand: #a4e34f; --accent-brand-fg: #1c1c1e; --accent-hue: 130; }
-[data-accent="emerald"] { --accent-brand: #30d158; --accent-brand-fg: #fff; --accent-hue: 150; }
-[data-accent="teal"]    { --accent-brand: #40c8e0; --accent-brand-fg: #1c1c1e; --accent-hue: 210; }
-[data-accent="cyan"]    { --accent-brand: #64d2ff; --accent-brand-fg: #1c1c1e; --accent-hue: 225; }
-
-:root,
-[data-accent] {
-  --accent-brand-dim: color-mix(in srgb, var(--accent-brand) 18%, transparent);
-  --accent-brand-subtle: color-mix(in srgb, var(--accent-brand) 9%, transparent);
-}
-
-/* ═══ Appearance modes ═══════════════════════════════════════════════ */
-[data-appearance="dim"] {
-  --canvas-base: #1a1a1d;
-  --surface-base: #222225;
-  --elevated-base: #2c2c30;
-  --canvas: var(--canvas-base);
-  --bg-surface: var(--surface-base);
-  --bg-elevated: var(--elevated-base);
-  --material-thin: rgb(44 44 48 / calc(0.55 * var(--surface-opacity, 1)));
-  --material-regular: rgb(42 42 46 / calc(0.7 * var(--surface-opacity, 1)));
-  --material-thick: rgb(40 40 44 / calc(0.84 * var(--surface-opacity, 1)));
-  --material-chrome: rgb(36 36 40 / calc(0.92 * var(--surface-opacity, 1)));
+[data-appearance],
+[data-book] {
+  /* `--book-max` keeps a pale cover dark enough for light text to stand out on it. */
+  --book-tint: oklch(from color-mix(in oklab, var(--book) var(--book-mix), var(--canvas)) min(l, var(--book-max)) c h);
 }
 
 [data-appearance="light"] {
-  --system-red: #ff3b30;
-  --system-orange: #ff9500;
-  --system-yellow: #ffcc00;
-  --system-green: #34c759;
-  --system-blue: #007aff;
-  --system-indigo: #5856d6;
-  --system-purple: #af52de;
-  --system-pink: #ff2d55;
+  --system-red: #b8103c;
+  --system-orange: #a35a00;
+  --system-yellow: #8a6100;
+  --system-green: #1f7038;
+  --system-mint: #0f7568;
+  --system-teal: #0b6f80;
+  --system-cyan: #0d6c9c;
+  --system-blue: #1d5cb8;
+  --system-indigo: #4f49c4;
+  --system-purple: #7b3fc4;
+  --system-pink: #b81f5b;
 
-  --canvas-base: #ececf0;
-  --surface-base: #ffffff;
-  --elevated-base: #ffffff;
-  --canvas: var(--canvas-base);
+  --hl-yellow: #f2b705;
+  --hl-green: #3fae5e;
+  --hl-blue: #3f86ea;
+  --hl-pink: #e0479a;
+  --hl-purple: #9a5ce6;
+
+  --canvas: #ffffff;
+  --bg-surface: #f3f3f5;
+  --bg-elevated: #e8e8ec;
+  --bg-inset: #ebebef;
+  --bar: #f3f3f5;
+  --menu: #ffffff;
   --segment-thumb: #ffffff;
-  --canvas-glow-1: color-mix(in srgb, var(--accent-brand) 14%, transparent);
-  --canvas-glow-2: color-mix(in srgb, var(--accent-brand) 6%, transparent);
-  --label: rgb(0 0 0 / 0.88);
-  --label-secondary: rgb(60 60 67 / 0.78);
-  --label-tertiary: rgb(60 60 67 / 0.55);
-  --label-quaternary: rgb(60 60 67 / 0.22);
-  --fill: rgb(120 120 128 / 0.2);
-  --fill-secondary: rgb(120 120 128 / 0.16);
-  --fill-tertiary: rgb(118 118 128 / 0.12);
-  --fill-quaternary: rgb(116 116 128 / 0.08);
-  --separator: rgb(0 0 0 / 0.08);
-  --separator-strong: rgb(0 0 0 / 0.14);
-  --material-ultrathin: rgb(255 255 255 / calc(0.4 * var(--surface-opacity, 1)));
-  --material-thin: rgb(255 255 255 / calc(0.55 * var(--surface-opacity, 1)));
-  --material-regular: rgb(250 250 252 / calc(0.7 * var(--surface-opacity, 1)));
-  --material-thick: rgb(248 248 250 / calc(0.84 * var(--surface-opacity, 1)));
-  --material-chrome: rgb(246 246 248 / calc(0.92 * var(--surface-opacity, 1)));
-  --glass-edge: rgb(0 0 0 / 0.08);
-  --glass-highlight: rgb(255 255 255 / 0.7);
-  --bg-surface: var(--surface-base);
-  --bg-elevated: var(--elevated-base);
-  --bg-inset: rgb(0 0 0 / 0.04);
-  --scrim: rgb(0 0 0 / 0.25);
 
-  /* Light elevation: a fraction of the ink, so panels never cast grey halos. */
-  --elev-xs: 0 1px 2px rgb(0 0 0 / 0.05);
-  --elev-sm: 0 1px 3px rgb(0 0 0 / 0.07), 0 1px 2px rgb(0 0 0 / 0.04);
-  --elev-md: 0 4px 14px -4px rgb(0 0 0 / 0.10), 0 2px 4px -2px rgb(0 0 0 / 0.05);
-  --elev-lg: 0 10px 28px -12px rgb(0 0 0 / 0.14), 0 3px 8px -4px rgb(0 0 0 / 0.06);
-  --elev-xl: 0 18px 44px -18px rgb(0 0 0 / 0.18), 0 6px 14px -8px rgb(0 0 0 / 0.08);
-  --elev-cover: 0 1px 1px rgb(0 0 0 / 0.06), 0 4px 10px -2px rgb(0 0 0 / 0.14), 0 12px 28px -10px rgb(0 0 0 / 0.2);
+  --label: #18171b;
+  --label-secondary: #605e67;
+  --label-tertiary: #66646d;
+  --label-quaternary: #a7a5ae;
+
+  --separator: #e0e0e5;
+  --separator-strong: #cdccd4;
+
+  --star: #c07a00;
+  --heat-0: #e9e9ee;
+  --heat-1: #f6c1cd;
+  --heat-2: #ea8098;
+  --heat-3: #d63f63;
+  --heat-4: #9c0f33;
+
+  --book-mix: 22%;
+  --book-max: 1;
+
+  --elev-md: 0 6px 18px -6px rgb(24 23 27 / 0.16);
+  --elev-lg: 0 12px 32px -8px rgb(24 23 27 / 0.2);
+  --elev-xl: 0 24px 64px -16px rgb(24 23 27 / 0.28);
+  --scrim: rgb(24 23 27 / 0.35);
 }
 html[data-appearance="light"] {
   color-scheme: light;
 }
 
-/* Accent-tinted materials */
-[data-tint="true"] {
-  /* Mix the accent into the *current* appearance's bases; translucent
-     materials pick the tint up from the canvas behind them. */
-  --canvas: color-mix(in srgb, var(--accent-brand) 7%, var(--canvas-base));
-  --bg-surface: color-mix(in srgb, var(--accent-brand) 5%, var(--surface-base));
-  --bg-elevated: color-mix(in srgb, var(--accent-brand) 6%, var(--elevated-base));
-  --glass-edge: color-mix(in srgb, var(--accent-brand) 18%, rgb(255 255 255 / 0.1));
+/* ═══ Accents — one per app; each has a light-page version that stays readable as text ═══ */
+:root,
+[data-accent] {
+  --accent-brand: var(--accent-dark);
+  --accent-brand-fg: var(--accent-dark-fg, #16120a);
 }
+[data-appearance="light"] {
+  --accent-brand: var(--accent-light);
+  --accent-brand-fg: #ffffff;
+}
+:root,
+[data-accent="studio"]  { --accent-dark: #ff5a78; --accent-light: #cf1748; --accent-dark-fg: #22050c; }
+[data-accent="crimson"] { --accent-dark: #ff6b5e; --accent-light: #c4261a; --accent-dark-fg: #230605; }
+[data-accent="rose"]    { --accent-dark: #ff8fa5; --accent-light: #bd2a52; --accent-dark-fg: #24070e; }
+[data-accent="pink"]    { --accent-dark: #ff74b8; --accent-light: #b81f78; --accent-dark-fg: #240717; }
+[data-accent="orange"]  { --accent-dark: #ff9d45; --accent-light: #ad4e00; --accent-dark-fg: #241003; }
+[data-accent="amber"]   { --accent-dark: #ffc64d; --accent-light: #8a6100; --accent-dark-fg: #221703; }
+[data-accent="lime"]    { --accent-dark: #b4e35a; --accent-light: #4a7010; --accent-dark-fg: #141d04; }
+[data-accent="emerald"] { --accent-dark: #55d68a; --accent-light: #1c7440; --accent-dark-fg: #05200f; }
+[data-accent="teal"]    { --accent-dark: #4fd0c4; --accent-light: #0c7268; --accent-dark-fg: #04201d; }
+[data-accent="cyan"]    { --accent-dark: #66cdf5; --accent-light: #0d6c9c; --accent-dark-fg: #041c28; }
+[data-accent="blue"]    { --accent-dark: #6aa8ff; --accent-light: #1d5cb8; --accent-dark-fg: #051630; }
+[data-accent="indigo"]  { --accent-dark: #9a96ff; --accent-light: #4f49c4; --accent-dark-fg: #0d0b33; }
+[data-accent="violet"]  { --accent-dark: #c794ff; --accent-light: #7b3fc4; --accent-dark-fg: #1b0a30; }
 
 /* ═══ Base ═══════════════════════════════════════════════════════════ */
 @layer base {
@@ -342,134 +344,133 @@ html[data-appearance="light"] {
   body {
     @apply bg-canvas text-label;
     font-family: var(--font-ui);
-    font-feature-settings: "cv11", "ss01", "ss03";
-    letter-spacing: -0.003em;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
   }
   ::selection {
     background: color-mix(in srgb, var(--accent-brand) 35%, transparent);
+  }
+  html {
+    cursor: var(--cursor-arrow);
+  }
+  :where(p, h1, h2, h3, h4, h5, h6, li, blockquote, pre, td, figcaption):where(.select-text, .select-text *) {
+    cursor: text;
+  }
+  :where(
+    a[href], button, summary, select, label:has(input, button),
+    [role="button"], [role="tab"], [role="option"], [role="radio"], [role="switch"], [role="checkbox"],
+    [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"],
+    input:is([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"])
+  ) {
+    cursor: var(--cursor-hand);
+  }
+  :where(:disabled, [aria-disabled="true"], [data-disabled]) {
+    cursor: var(--cursor-arrow);
   }
 }
 
 /* ═══ Utilities ══════════════════════════════════════════════════════ */
 
-/* Glass materials — the core of the visual language. */
-@utility glass {
-  background: var(--material-regular);
-  backdrop-filter: blur(var(--glass-blur)) saturate(180%);
-  box-shadow:
-    inset 0 0 0 0.5px var(--glass-edge),
-    inset 0 1px 0 0 var(--glass-highlight),
-    var(--elev-lg);
-}
+/* Planes. Everything is solid: nothing is see-through and nothing floats over content except menus
+   and dialogs. (The `glass-*` names are kept from the previous system for existing call sites.) */
 @utility glass-thin {
-  background: var(--material-thin);
-  backdrop-filter: blur(calc(var(--glass-blur) * 0.75)) saturate(170%);
-  box-shadow:
-    inset 0 0 0 0.5px var(--glass-edge),
-    inset 0 1px 0 0 var(--glass-highlight);
+  background: var(--bg-surface);
+}
+@utility glass {
+  background: var(--menu);
+  box-shadow: 0 0 0 1px var(--separator), var(--elev-md);
 }
 @utility glass-thick {
-  background: var(--material-thick);
-  backdrop-filter: blur(calc(var(--glass-blur) * 1.25)) saturate(190%);
-  box-shadow:
-    inset 0 0 0 0.5px var(--glass-edge),
-    inset 0 1px 0 0 var(--glass-highlight),
-    var(--elev-xl);
+  background: var(--menu);
+  box-shadow: 0 0 0 1px var(--separator), var(--elev-xl);
 }
-/* Menus: thick material, popover-level shadow (not the modal's) */
 @utility glass-menu {
-  background: var(--material-thick);
-  backdrop-filter: blur(calc(var(--glass-blur) * 1.25)) saturate(190%);
-  box-shadow:
-    inset 0 0 0 0.5px var(--glass-edge),
-    inset 0 1px 0 0 var(--glass-highlight),
-    var(--elev-lg);
+  background: var(--menu);
+  box-shadow: 0 0 0 1px var(--separator), var(--elev-lg);
 }
 @utility glass-chrome {
-  background: var(--material-chrome);
-  backdrop-filter: blur(var(--glass-blur)) saturate(180%);
+  background: var(--canvas);
 }
 
-/* 0.5px hairline ring that does not affect layout */
+/* A container that takes the current book's colour. Needs data-book and --book. */
+@utility book-plane {
+  background: var(--book-tint);
+  --separator: color-mix(in oklab, var(--label) 14%, transparent);
+  --label-secondary: color-mix(in oklab, var(--label) 70%, var(--book-tint));
+  --label-tertiary: color-mix(in oklab, var(--label) 66%, var(--book-tint));
+}
+
+/* 1px edge so pale covers don't melt into the page */
+@utility cover-edge {
+  position: relative;
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--label) 13%, transparent);
+  }
+}
+
+/* 1px ring that does not affect layout */
 @utility hairline {
-  box-shadow: inset 0 0 0 0.5px var(--separator-strong);
+  box-shadow: inset 0 0 0 1px var(--separator);
 }
 
-/* Apple focus ring */
+/* Focus ring */
 @utility focus-ring {
   outline: none;
   &:focus-visible {
-    outline: 3px solid color-mix(in srgb, var(--accent-brand) 50%, transparent);
-    outline-offset: 1px;
+    outline: 2px solid var(--accent-brand);
+    outline-offset: 2px;
   }
 }
 
 /* Tactile press feedback */
 @utility pressable {
   transition-property: transform, background-color, color, box-shadow, opacity;
-  transition-duration: 200ms;
-  transition-timing-function: var(--ease-spring);
+  transition-duration: 140ms;
+  transition-timing-function: var(--ease-apple);
   &:active:not(:disabled) {
-    transform: scale(0.96);
+    transform: scale(0.97);
     transition-duration: 80ms;
   }
 }
 
-/* Large-title typography */
+/* Titles */
 @utility text-large-title {
   font-family: var(--font-display);
-  font-size: 32px;
-  line-height: 38px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  font-optical-sizing: auto;
+  font-size: 44px;
+  line-height: 46px;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
 }
 @utility text-title {
   font-family: var(--font-display);
-  font-size: 21px;
-  line-height: 26px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  font-optical-sizing: auto;
+  font-size: 20px;
+  line-height: 24px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
 }
 @utility text-headline {
-  font-size: 13px;
-  line-height: 18px;
+  font-size: 15px;
+  line-height: 20px;
   font-weight: 600;
-  letter-spacing: -0.006em;
 }
+/* Group headings in lists and panels */
 @utility text-section {
-  font-size: 11px;
-  line-height: 14px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  color: var(--label-tertiary);
+  font-family: var(--font-display);
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 700;
+  color: var(--label);
 }
 
 @utility scrollbar-none {
   scrollbar-width: none;
   &::-webkit-scrollbar { display: none; }
-}
-
-/* Paper grain overlay — add to large glass panels (needs position:relative) */
-.grain::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  border-radius: inherit;
-  opacity: 0.03;
-  mix-blend-mode: overlay;
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 1 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
-}
-
-/* App canvas: soft accent aurora so glass has something to refract */
-.app-canvas {
-  background-color: var(--canvas);
-  background-image:
-    radial-gradient(1200px 700px at 12% -10%, var(--canvas-glow-1), transparent 60%),
-    radial-gradient(900px 600px at 100% 110%, var(--canvas-glow-2), transparent 60%);
 }
 
 /* ═══ Window chrome ══════════════════════════════════════════════════ */
@@ -604,18 +605,31 @@ html[data-appearance="light"] {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45) !important;
 }
 
-/* ═══ Custom cursors ═════════════════════════════════════════════════ */
-[data-cursor="modern"],
-[data-cursor="modern"] * {
-  cursor: url("/cursors/modern.svg") 6 3, auto !important;
+/* ═══ Mouse cursors ══════════════════════════════════════════════════
+   The arrow by default, a hand on anything that can be clicked (see `@layer base`), a text cursor on
+   text that can be selected. "Pointer" in Settings swaps the arrow and the hand together, so always
+   use these two through `cursor-default` and `cursor-pointer`, or `var(--cursor-*)` in plain CSS. */
+:root {
+  --cursor-arrow: default;
+  --cursor-hand: pointer;
 }
-[data-cursor="classic"],
-[data-cursor="classic"] * {
-  cursor: url("/cursors/classic.svg") 8 4, auto !important;
+[data-cursor="modern"] {
+  --cursor-arrow: url("/cursors/modern.svg") 6 3, default;
+  --cursor-hand: url("/cursors/modern-hand.svg") 15 3, pointer;
 }
-[data-cursor="dark"],
-[data-cursor="dark"] * {
-  cursor: url("/cursors/modern-dark.svg") 6 3, auto !important;
+[data-cursor="classic"] {
+  --cursor-arrow: url("/cursors/classic.svg") 8 4, default;
+  --cursor-hand: url("/cursors/classic-hand.svg") 15 3, pointer;
+}
+[data-cursor="dark"] {
+  --cursor-arrow: url("/cursors/modern-dark.svg") 6 3, default;
+  --cursor-hand: url("/cursors/modern-dark-hand.svg") 15 3, pointer;
+}
+@utility cursor-default {
+  cursor: var(--cursor-arrow);
+}
+@utility cursor-pointer {
+  cursor: var(--cursor-hand);
 }
 
 /* Group card hover — fan spreads wider + lift */

@@ -1,77 +1,40 @@
 "use client";
 
 /**
- * The reader (Phase 2c cutover). One source of rendered text and one AI path:
+ * The reader: the book beside its text, a tool bar, the text itself, and a column on the right when
+ * one is open. One source of rendered text and one AI path:
  *
  *   useChapterPipeline  → RenderedChapter (source → rewrite → format → sanitize → lexicon →
  *                         entities ≤ frontier → decorations → page/speech projections)
  *   useChapterArtifacts → orchestrator `ensure` for the chapter (+ prefetch), per-kind status
- *   useBookAIPrefs      → per-book feature switches (AI Tools panel)
+ *   useBookAIPrefs      → per-book feature switches (Formatting tab)
  *
- * The page, the speed reader and TTS all read the same RenderedChapter, so they can't disagree;
- * word replacements happen once, in the lexicon layer. Every user anchor (comments, quotes,
+ * The page, the speed reader and reading aloud all read the same RenderedChapter, so they can't
+ * disagree; word replacements happen once, in the lexicon layer. Every user anchor (comments, quotes,
  * bookmarks, branch points, read marks) is a ParaRef resolved with `resolveAnchor`, so it stays
  * on its paragraph whichever variant is showing. The reader reports its position as you read,
  * which moves the spoiler frontier the wiki, entity cards and assistant are gated by.
+ *
+ * Columns open and close beside the text, never over it; the text is laid out again and returns to
+ * the same words (`useReadingPosition`). Behind the library (`!session.shown`) the voice goes on
+ * and everything else stands down.
  */
 
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, useSyncExternalStore } from "react";
-import { AnimatePresence } from "motion/react";
-import { AlertCircle, Loader2, Quote } from "lucide-react";
 import type { Annotation, ParaId, ParaRef, RenderedChapter } from "@shared/pipeline/types";
-import type { EntityIndexItem, WikiEntryType } from "@shared/knowledge/types";
+import type { EntityIndexItem } from "@shared/knowledge/types";
 import type { HighlightColor } from "@shared/notes/types";
 import type { SpeechClip } from "@shared/speech/types";
 import { resolveAnchor } from "@shared/pipeline/build";
 import { applyLexicon, applyLexiconText } from "@shared/pipeline/lexicon";
 import { buildSpeech } from "@shared/pipeline/speech";
-import { getThemeClasses, isLightPaper } from "../lib/theme";
-import type { CustomFont } from "../lib/types";
-import { useReaderSettings } from "../hooks/useReaderSettings";
-import { useAppAppearance } from "@/lib/use-app-theme";
-import type { ReadingTheme } from "../lib/types";
-import { useBookmarks } from "../hooks/useBookmarks";
-import { useTTS, isSpeakable, type TTSItem } from "../hooks/useTTS";
-import { useVoiceCast } from "../hooks/useVoiceCast";
-import { useTTSMetrics } from "../hooks/useTTSMetrics";
-import { useChapterPipeline } from "../hooks/useChapterPipeline";
-import { useReaderAnchors } from "../hooks/useReaderAnchors";
-import { useSimulateBranch } from "../hooks/useSimulateBranch";
-import { highlightAnnotations, useHighlights } from "../hooks/useHighlights";
-import { selectedSegments, type SelectedSegment } from "../lib/highlight-selection";
 import { authorWords, sourceTextOf } from "@shared/pipeline/source-selection";
-import { readingModeInfo, type ReadingMode } from "@shared/pipeline/reading-modes";
-import { ReadingModePanel } from "./ReadingModePanel";
-import { ReaderNotes } from "./notes/ReaderNotes";
-import { markAt, type MarkTarget } from "./notes/highlight-marks";
-import { useReadingPosition } from "../hooks/useReadingPosition";
-import { useReadingPace } from "../hooks/useReadingPace";
-import { useAutoPageTurn } from "../hooks/useAutoPageTurn";
-import { useReaderShortcuts } from "../hooks/useReaderShortcuts";
-import { AutoTurnControl } from "./AutoTurnControl";
-import { useNavHistory } from "../hooks/useNavHistory";
-import { useBookNavigation, type JumpExtra } from "../hooks/useBookNavigation";
-import { NavigationLayer } from "./navigate/NavigationLayer";
-import { useReadingClock } from "../hooks/useReadingClock";
-import { useSceneCompanion } from "../hooks/useSceneCompanion";
-import { ReaderHeader } from "./ReaderHeader";
-import { FOOTER_HEIGHT, ReaderFooter } from "./ReaderFooter";
-import { TOCSidebar } from "./TOCSidebar";
-import { TTSPanel } from "./TTSPanel";
-import { TextSettingsPanel } from "./TextSettingsPanel";
-import { BookTableOfContents, isTOCChapter } from "./BookTableOfContents";
-import { TextContent, type ReaderComment, type Typography } from "./TextContent";
-import { SpeedReaderView } from "./SpeedReaderView";
-import { EntityCard } from "./EntityCard";
-import { EntityContextMenu } from "./EntityContextMenu";
-import { RecapSheet } from "./RecapSheet";
-import { modalOpen, spaceActivates } from "@/lib/shortcuts";
-import { ReaderCompanions, type CompanionView } from "@/components/companion/ReaderCompanions";
+import type { ReadingMode } from "@shared/pipeline/reading-modes";
 import { QUIZ_MIN_CHARS } from "@shared/assistant/types";
-import { AIToolsPanel, BulkDock } from "./ai-tools";
-import { SceneAmbience, SceneCards, SceneFocus, ScenePanel, SceneStrip, sceneCardWidth, type SceneActions } from "./scene";
-import { AssistantLauncher, DefinePopover } from "@/components/assistant";
-import { openAssistant } from "@/lib/assistant/open";
+import { Button } from "@/components/ui/button";
+import { NoticeToast, useNotice } from "@/components/notes/NoticeToast";
+import { ReaderCompanions, type CompanionView } from "@/components/companion/ReaderCompanions";
+import { useAssistantRequests } from "@/components/assistant";
 import { createSelectionActions, type SelectionPayload } from "@/lib/assistant/selection";
 import { useBookAIPrefs, useChapterArtifacts, useChapterTitles } from "@/lib/ai/chapters";
 import { useAISettings } from "@/lib/ai/useAISettings";
@@ -80,106 +43,132 @@ import { onAIEvent } from "@/lib/ai/events";
 import { knowledge } from "@/lib/knowledge/bridge";
 import { useEntityIndex, useFrontier } from "@/lib/knowledge/useKnowledge";
 import { buildChapterLabels, fmtCh, type ChapterLabels } from "@/lib/chapter-labels";
-import { bookProgress } from "@/lib/reading-progress";
-import { chunkParagraphs } from "@/lib/speed-reader-engine";
-
-/** Side panels float over the page; the text column never reflows when one opens, so the
- *  page count and the line you were reading stay put. The right edge is ONE inspector slot
- *  (§13.11): AI Tools and the Assistant take turns in it, never both. */
-
-type Rect = { top: number; left: number; bottom: number; right: number; width: number; height: number };
-const rectOf = (r: { x: number; y: number; width: number; height: number }): Rect => ({
-  top: r.y, left: r.x, bottom: r.y + r.height, right: r.x + r.width, width: r.width, height: r.height,
-});
-
-interface EntityCardState {
-  entityId: string | null;
-  name?: string;
-  rect: Rect | DOMRect;
-  /** Paragraph the entity was clicked in (branch point for "Simulate"). */
-  paraIndex?: number;
-}
+import { bookProgress, placeLabel } from "@/lib/reading-progress";
+import { navigate, type Route } from "@/lib/shell/nav";
+import { isListening } from "@/lib/shell/player";
+import { leaveReader, showReader, type ReaderMode, type ReaderSession } from "@/lib/shell/reader-session";
+import { setTheme, useAppAppearance, usePaper } from "@/lib/use-app-theme";
+import { flippedPaper, paperAppearance, paperTokens } from "../lib/papers";
+import { selectedSegments, type SelectedSegment } from "../lib/highlight-selection";
+import type { ReadingTheme } from "../lib/types";
+import { updateSetting, updateSettings, useReaderSettings } from "../hooks/useReaderSettings";
+import { useBookmarks } from "../hooks/useBookmarks";
+import { useTTS, isSpeakable, type TTSItem } from "../hooks/useTTS";
+import { useVoiceCast } from "../hooks/useVoiceCast";
+import { useTTSMetrics } from "../hooks/useTTSMetrics";
+import { useChapterPipeline } from "../hooks/useChapterPipeline";
+import { useReaderAnchors } from "../hooks/useReaderAnchors";
+import { useSimulateBranch } from "../hooks/useSimulateBranch";
+import { highlightAnnotations, useHighlights } from "../hooks/useHighlights";
+import { useReadingPosition } from "../hooks/useReadingPosition";
+import { useReadingPace } from "../hooks/useReadingPace";
+import { useAutoPageTurn } from "../hooks/useAutoPageTurn";
+import { useReaderKeys } from "../hooks/useReaderKeys";
+import { useReaderShortcuts } from "../hooks/useReaderShortcuts";
+import { useNavHistory } from "../hooks/useNavHistory";
+import { useBookNavigation, type JumpExtra } from "../hooks/useBookNavigation";
+import { usePlayerLink } from "../hooks/usePlayerLink";
+import { useReadingClock } from "../hooks/useReadingClock";
+import { useSceneCompanion } from "../hooks/useSceneCompanion";
+import { useSpeedReading } from "../hooks/useSpeedReading";
+import { useWheelPages } from "../hooks/useWheelPages";
+import { AutoTurnControl } from "./AutoTurnControl";
+import { BookTableOfContents, isTOCChapter } from "./BookTableOfContents";
+import { ReaderPopovers, rectOf, type EntityCardState, type EntityMenuState } from "./ReaderPopovers";
+import { SpeedReaderView } from "./SpeedReaderView";
+import { TextContent, type ReaderComment, type Typography } from "./TextContent";
+import { TextSettingsPanel } from "./TextSettingsPanel";
+import { FormattingPanel, ReaderStatus } from "./ai-tools";
+import { BranchColumn } from "./frame/BranchColumn";
+import { PageFoot } from "./frame/PageFoot";
+import { Sleeve } from "./frame/Sleeve";
+import { ToolBar } from "./frame/ToolBar";
+import { ListenView } from "./listen/ListenView";
+import { VoicePanel } from "./listen/VoicePanel";
+import { NavigationLayer } from "./navigate/NavigationLayer";
+import { markAt, type MarkTarget } from "./notes/highlight-marks";
+import { ReaderNotes } from "./notes/ReaderNotes";
+import { HelpColumn, SceneAmbience, SceneFocus, type SceneActions } from "./scene";
 
 interface ReaderProps {
-  filePath: string;
-  /** Kept for the URL contract; main resolves the format itself (`book:content`). */
-  format: string;
-  title: string;
-  author: string;
-  /** Open at this paragraph instead of the saved position (`book:reveal` with no reader open). */
-  initialReveal?: { chapterId: string; paraId: ParaId; mark?: string } | null;
+  session: ReaderSession;
+}
+
+/** Go to a page of the app; the book goes on in the player bar when it is reading aloud. */
+function leaveTo(route: Route) {
+  navigate(route);
+  leaveReader(isListening());
 }
 
 const NO_ANNOTATIONS: Annotation[] = [];
 const NO_ENTITIES: EntityIndexItem[] = [];
 
-/** Below this the pinned Scene panel would squeeze the text: it goes back to floating. */
-const PIN_QUERY = "(min-width: 1000px)";
-const subscribePin = (cb: () => void) => {
-  const mq = window.matchMedia(PIN_QUERY);
+/** Narrower than this, the text has room for one column beside it, not two. */
+const WIDE = "(min-width: 1200px)";
+const subscribeWide = (cb: () => void) => {
+  const mq = window.matchMedia(WIDE);
   mq.addEventListener("change", cb);
   return () => mq.removeEventListener("change", cb);
 };
 
-export function Reader({ filePath, title, author, initialReveal = null }: ReaderProps) {
+/** A column opened by hand; without one the tab shows its own (`right` below). */
+type Side = "help" | "settings" | "notebook" | "branches";
+
+/** Waits for the saved settings, so the text never shows in another size first. */
+export function Reader({ session }: ReaderProps) {
+  const { isLoaded } = useReaderSettings();
+  return isLoaded ? <OpenReader session={session} /> : null;
+}
+
+function OpenReader({ session }: ReaderProps) {
+  const { filePath, title, author } = session.book;
+  const { shown, ask } = session;
+  /** How the book was opened. */
+  const [first] = useState({ ask, reveal: session.reveal });
   const [chapterLabels, setChapterLabels] = useState<ChapterLabels>({});
   const [currentChapter, setCurrentChapter] = useState(0);
-  const [customFonts] = useState<CustomFont[]>([]);
 
   const [currentPage, setCurrentPage] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   /** Chapter whose page count `totalPages` was measured for (-1 = not measured since the change). */
   const [measuredChapter, setMeasuredChapter] = useState(-1);
   const [visibleRange, setVisibleRange] = useState<[number, number]>([0, 0]);
-  const [showTOC, setShowTOC] = useState(false);
-  const [showTTS, setShowTTS] = useState(false);
-  const [showTextSettings, setShowTextSettings] = useState(false);
-  const [showAI, setShowAI] = useState(false);
-  const [showReadingMode, setShowReadingMode] = useState(false);
+  const [mode, setMode] = useState<ReaderMode>(session.mode);
+  const [side, setSide] = useState<Side | null>(null);
+  /** Too narrow for both columns: the contents were asked for, so the right one waits. */
+  const [peek, setPeek] = useState(false);
+  const wide = useSyncExternalStore(subscribeWide, () => window.matchMedia(WIDE).matches, () => true);
+  /** The lit paragraph (`useLitPara`), -1 while none is. */
+  const [lit, setLit] = useState(-1);
+  /** Text has gone under the tool bar. */
+  const [ruled, setRuled] = useState(false);
   /** The reader went back to the author's text without switching the mode off. */
   const [peekOriginal, setPeekOriginal] = useState(false);
-  const [showScene, setShowScene] = useState(false);
-  /** A companion pill (check-in, series catch-up, way back) holds the bottom-left slot. */
-  const [offerShown, setOfferShown] = useState(false);
   const [sceneFocus, setSceneFocus] = useState<string | null>(null);
-  /** Free space beside the text block (TextContent reports it). */
-  const [gutter, setGutter] = useState(0);
-  const [assistantOpen, setAssistantOpen] = useState(false);
-  const [showNotebook, setShowNotebook] = useState(false);
   const [markTarget, setMarkTarget] = useState<MarkTarget | null>(null);
-  const [maximized, setMaximized] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [immersiveVisible, setImmersiveVisible] = useState(true);
   const [reveal, setReveal] = useState<({ chapterIndex: number; paraId: ParaId; mark?: string } & JumpExtra) | null>(null);
 
   // Popovers over the text
   const [entityCard, setEntityCard] = useState<EntityCardState | null>(null);
-  const [entityMenu, setEntityMenu] = useState<{ entity: EntityIndexItem; x: number; y: number; paraIndex: number } | null>(null);
+  const [entityMenu, setEntityMenu] = useState<EntityMenuState | null>(null);
   const [define, setDefine] = useState<SelectionPayload | null>(null);
   const [companion, setCompanion] = useState<CompanionView | null>(null);
   const [companionOpen, setCompanionOpen] = useState(false);
 
-  // Quote toast
-  const [quoteToastVisible, setQuoteToastVisible] = useState(false);
-  const quoteToastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { notice, show: notify, hide: hideNotice } = useNotice();
 
-  // Speed Reader state
-  const [speedReaderActive, setSpeedReaderActive] = useState(false);
-  const [srChunkParaIndex, setSrChunkParaIndex] = useState(-1);
-  const [srChunkText, setSrChunkText] = useState("");
-  const [srChunkOffset, setSrChunkOffset] = useState(0);
-
-  const immersiveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [autoPlayChapter, setAutoPlayChapter] = useState<number | null>(null);
-  const [showBranchList, setShowBranchList] = useState(false);
+  /** Reading aloud starts as soon as this chapter and its voices are ready: from its first words, or
+   *  from the page on screen. */
+  const [pendingPlay, setPendingPlay] = useState<{ chapter: number | null; from: "start" | "here" } | null>(session.autoplay ? { chapter: null, from: "here" } : null);
   /** Recap asked for from Read Aloud. Each opening is a new sheet, up to the latest page. */
   const [spokenRecap, setSpokenRecap] = useState({ id: 0, open: false });
 
-  const { settings, updateSetting, updateSettings, isLoaded } = useReaderSettings();
+  const { settings } = useReaderSettings();
   // The paper on screen: the library's appearance while "Match app" is on, else the chosen paper.
   const appAppearance = useAppAppearance();
   const paper: ReadingTheme = settings.paperFollowsApp ? appAppearance : settings.readingTheme;
-  const theme = getThemeClasses(paper);
+  usePaper(shown ? paperAppearance(paper) : null);
 
   // ── AI: per-book prefs, chapter artifacts (orchestrator ensure), settings ──────────
   const { prefs, setPrefs } = useBookAIPrefs(filePath);
@@ -221,7 +210,6 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   const chapter: RenderedChapter | null = ready ? pipeline.chapter : null;
   const chapterId = ready ? pipeline.source?.id ?? null : null;
   const isImageBook = book?.isImageBook ?? false;
-  const isLoading = !book && pipeline.status !== "error";
 
   useEffect(() => {
     if (chapterId) setPipelineChapterId(chapterId);
@@ -249,13 +237,16 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   // AI output shown to the user passes through the display lexicon too (§4.5 contracts).
   const chapterTitle = applyLexiconText(aiTitle || rawChapterTitle, lexicon, "display");
 
-  const chapterLabel = useCallback((i: number) => `Ch. ${fmtCh(i, chapterLabels) ?? i + 1}`, [chapterLabels]);
+  const chapterLabel = useCallback((i: number) => {
+    const n = fmtCh(i, chapterLabels);
+    return n === null ? chapters[i]?.title || `Chapter ${i + 1}` : `Chapter ${n}`;
+  }, [chapters, chapterLabels]);
 
   // ── Spoiler frontier + entities ≤ frontier ───────────────────────────────────────
   const frontier = useFrontier(filePath);
-  const frontierLabel = frontier && frontier.chapterIndex >= 0
-    ? `Chapter ${fmtCh(frontier.chapterIndex, chapterLabels) ?? frontier.chapterIndex + 1}`
-    : undefined;
+  // Not while only the cover or the contents were seen.
+  const frontierLabel = frontier && frontier.chapterIndex >= 0 && fmtCh(frontier.chapterIndex, chapterLabels) !== null
+    ? chapterLabel(frontier.chapterIndex) : undefined;
   const { data: entityIndex, error: entityError } = useEntityIndex(prefs?.knowledge ? filePath : null);
   const entityById = useMemo(() => new Map((entityIndex ?? []).map((e) => [e.id, e])), [entityIndex]);
 
@@ -278,10 +269,13 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
     return segs;
   }, [branchSegmentsHtml, branchHere, sim.streamText, lexicon]);
 
+  const speed = useSpeedReading(chapter, branchHere ? sim.truncateAt : null, extraParagraphs);
+  const { stop: stopSpeed, start: startSpeed } = speed;
+
   // ── TTS over the speech projection ───────────────────────────────────────────────
   const ttsChapter = readAloudOriginal && pipeline.original ? pipeline.original : chapter;
   const ttsItems = useMemo<TTSItem[]>(() => {
-    if (!ttsChapter) return [];
+    if (!ttsChapter || isTOCChapter(rawChapterTitle)) return [];
     const out: TTSItem[] = [];
     ttsChapter.paras.forEach((p, i) => {
       if (p.hidden || !p.speech) return;
@@ -293,7 +287,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
       if (sp) out.push({ id: `branch:${sim.active?.id}:${k}`, index: ttsChapter.paras.length + k, text: sp.text, tokens: sp.tokens });
     });
     return out;
-  }, [ttsChapter, branchHere, sim.truncateAt, sim.active?.id, branchSegmentsHtml, lexicon]);
+  }, [ttsChapter, rawChapterTitle, branchHere, sim.truncateAt, sim.active?.id, branchSegmentsHtml, lexicon]);
 
   const ttsChapterRef = useRef(ttsChapter);
   ttsChapterRef.current = ttsChapter;
@@ -348,7 +342,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
       if (currentChapter < totalChapters - 1) {
         const next = currentChapter + 1;
         handleChapterChangeRef.current(next);
-        setAutoPlayChapter(next);
+        setPendingPlay({ chapter: next, from: "start" });
       }
     },
   });
@@ -358,27 +352,18 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   // Full cast: each character's lines in their own voice.
   const voiceCast = useVoiceCast({
     enabled: settings.ttsFullCast && !isImageBook,
-    listening: showTTS || isTTSActive || autoPlayChapter !== null,
+    listening: mode === "listen" || isTTSActive || pendingPlay !== null,
     filePath,
     bookTitle: title,
     chapterIndex: currentChapter,
     chapter: ttsChapter,
-    fromParagraph: autoPlayChapter !== null ? 0 : visibleRange[0],
+    fromParagraph: pendingPlay?.from === "start" ? 0 : visibleRange[0],
     entities: entityIndex ?? (!prefs || (prefs.knowledge && !entityError) ? null : NO_ENTITIES),
     lexicon,
     voices: tts.voices,
     narrator: settings.ttsVoice,
   });
   voicePlanRef.current = voiceCast.plan;
-
-  // Auto-play after chapter change from auto-advance (once the new chapter is built)
-  useEffect(() => {
-    if (autoPlayChapter !== null && autoPlayChapter === currentChapter && ttsItems.length > 0 && voiceCast.settled) {
-      setAutoPlayChapter(null);
-      tts.actions.playFrom(0);
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoPlayChapter, currentChapter, ttsItems.length, voiceCast.settled]);
 
   /** Page index of the paragraph TTS is reading (merged/dropped → the paragraph showing it). */
   const ttsParagraphIndex = useMemo(() => {
@@ -472,7 +457,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
     setCurrentPage(0);
     setTotalPages(1);
     setCurrentChapter(index);
-    setShowTOC(false);
+    setPendingPlay(null);
   }, [tts.actions, branchLockChapter, recordJump]);
   handleChapterChangeRef.current = handleChapterChange;
 
@@ -489,9 +474,11 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
     setReveal({ ...extra, chapterIndex: target, paraId: ref.paraId, mark: ref.mark });
   }, [chapters, currentChapter, handleChapterChange, recordJump]);
 
-  // `book:reveal` from another window (citation chips in Buddy / Wiki): main focused this window.
+  // `book:reveal` (citation chips in Buddy / Wiki): the book may be parked behind that page.
   useEffect(() => onAIEvent("reveal", (e) => {
-    if (e.filePath === filePath) navigateToRef(e.ref);
+    if (e.filePath !== filePath) return;
+    showReader();
+    navigateToRef(e.ref);
   }), [filePath, navigateToRef]);
 
   const revealParaIndex = reveal && reveal.chapterIndex === currentChapter && chapter
@@ -509,13 +496,17 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
     totalPages: measuredChapter === currentChapter ? totalPages : undefined,
     chapterLabels,
     // Opened by `book:reveal`: land on the cited paragraph, not the saved position.
-    skipRestore: !!initialReveal,
-    onSkipRestore: () => { if (initialReveal) navigateToRef(initialReveal, undefined, false, { quiet: true }); },
+    skipRestore: !!first.reveal,
+    onSkipRestore: () => { if (first.reveal) navigateToRef(first.reveal, undefined, false, { quiet: true }); },
     onRestore: (index, page) => {
       navViaRef.current = "jump";
       pendingLastPageRef.current = false;
       setCurrentChapter(index);
       setCurrentPage(page);
+    },
+    onSkipContents: () => {
+      reportPosition({ chapterIndex: 0, atChapterEnd: true, via: "page" });
+      setCurrentChapter(1);
     },
     onReflow: setCurrentPage,
   });
@@ -525,8 +516,8 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
     : null;
   useLayoutEffect(() => { savingRef.current = { hold: holdSaving, resume: resumeSaving }; }, [holdSaving, resumeSaving]);
   useEffect(() => {
-    if (isTTSActive || speedReaderActive) resumeSaving();
-  }, [isTTSActive, speedReaderActive, resumeSaving]);
+    if (isTTSActive || speed.active) resumeSaving();
+  }, [isTTSActive, speed.active, resumeSaving]);
 
   // ── Find in book, Go to, notes and links, pictures, Back/Forward ─────────────────
   const navTitleOf = useCallback(
@@ -549,47 +540,45 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
       else resumeSaving();
       handleChapterChange(i, { quiet: extra?.quiet, via: "jump", force: true });
     }, [handleChapterChange, sim, holdSaving, resumeSaving]),
-    otherPanelOpen: showTOC || showScene || showTTS || showTextSettings || showReadingMode || showAI || assistantOpen || showNotebook,
-    closeOtherPanels: useCallback(() => { setShowTOC(false); setShowScene(false); setShowTTS(false); setShowTextSettings(false); setShowReadingMode(false); setShowAI(false); setShowNotebook(false); }, []),
-    suspended: speedReaderActive,
+    suspended: speed.active,
   });
   const { onPageTurn } = nav;
 
   // Words on the page, and time left at the reader's own pace.
-  const attentionElsewhere = showTOC || showScene || showTTS || showTextSettings || showReadingMode || showAI || assistantOpen || showNotebook || showBranchList
+  const attentionElsewhere = mode === "listen" || (side !== null && side !== "help")
     || !!entityCard || !!entityMenu || !!define || !!markTarget
     || companionOpen || nav.findOpen || nav.goToOpen || !!nav.note || !!nav.externalUrl || !!nav.viewer;
-  const { pageWords, timeLeft, recordTurn } = useReadingPace({
+  const { pageWords, timeLeft, chapterMinutes, recordTurn } = useReadingPace({
     book, chapter, currentChapter, pageInfo,
-    distracted: attentionElsewhere || isTTSActive || speedReaderActive || !!sim.active,
+    distracted: attentionElsewhere || isTTSActive || speed.active || !!sim.active,
   });
 
   // Record page view for reading activity tracking
   const recordPageRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
-    if (!filePath || !book) return;
+    if (!filePath || !book || !shown) return;
     if (recordPageRef.current) clearTimeout(recordPageRef.current);
     recordPageRef.current = setTimeout(() => {
       window.electronAPI?.recordPageView(filePath, title, currentChapter, chapterTitle, currentPage, totalPages, totalChapters);
     }, 1000);
     return () => { if (recordPageRef.current) clearTimeout(recordPageRef.current); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentChapter, currentPage, filePath, book]);
+  }, [currentChapter, currentPage, filePath, book, shown]);
 
   // Reading time per day, for the Stats page
   useReadingClock({
     filePath,
     title,
-    ready: !!book,
+    ready: !!book && (shown || tts.state.status === "playing"),
     page: `${currentChapter}:${currentPage}`,
     listening: tts.state.status === "playing",
-    activity: speedReaderActive ? `${srChunkParaIndex}:${srChunkOffset}:${srChunkText}` : "",
+    activity: speed.active ? `${speed.at.para}:${speed.at.offset}:${speed.at.text}` : "",
   });
 
   // Spoiler safety: report the position as you read (reading_state → frontier). A chapter is
   // finished on its last page, or when 90% of a long chapter's pages were viewed.
   useEffect(() => {
-    if (!chapter || !chapterId || speedReaderActive || !restored) return;
+    if (!chapter || !chapterId || speed.active || !restored || !shown) return;
     const t = setTimeout(() => {
       const mp = maxPageRef.current;
       // Page numbers only compare within one layout: a new font size starts over from here.
@@ -608,23 +597,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
       reportPosition({ chapterIndex: currentChapter, paraId: last?.id, atChapterEnd, via: navViaRef.current });
     }, 600);
     return () => clearTimeout(t);
-  }, [chapter, chapterId, currentChapter, currentPage, totalPages, measuredChapter, rawChapterTitle, visibleRange, speedReaderActive, restored, reportPosition]);
-
-  useEffect(() => window.electronAPI?.onMaximized(setMaximized), []);
-
-  // Immersive mode
-  useEffect(() => {
-    if (!settings.immersiveMode) { setImmersiveVisible(true); return; }
-    const handler = (e: MouseEvent) => {
-      if (window.innerHeight - e.clientY < 80) {
-        setImmersiveVisible(true);
-        if (immersiveTimerRef.current) clearTimeout(immersiveTimerRef.current);
-        immersiveTimerRef.current = setTimeout(() => setImmersiveVisible(false), 2500);
-      }
-    };
-    window.addEventListener("mousemove", handler);
-    return () => { window.removeEventListener("mousemove", handler); if (immersiveTimerRef.current) clearTimeout(immersiveTimerRef.current); };
-  }, [settings.immersiveMode]);
+  }, [chapter, chapterId, currentChapter, currentPage, totalPages, measuredChapter, rawChapterTitle, visibleRange, speed.active, restored, shown, reportPosition]);
 
   // Called by TextContent when it measures the real page count (of the chapter it shows).
   const shownChapterRef = useRef(-1);
@@ -665,7 +638,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
       return;
     }
     // Scrolled part way down the first page: its top comes before the last chapter.
-    const scroller = settings.pageFlow === "scroll" ? document.querySelector(".reader-content") : null;
+    const scroller = settings.pageFlow === "scroll" ? readerContentRef.current?.querySelector(".reader-content") : null;
     if (scroller && scroller.scrollTop > 2) {
       scroller.scrollTo({ top: 0, behavior: settings.animatedPageTurn ? "smooth" : "instant" });
     } else if (currentChapter > 0) {
@@ -718,14 +691,13 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   const { status: autoStatus, stop: stopAutoTurn, toggle: flipAutoTurn, togglePause: pauseAutoTurn } = auto;
   // One thing moves the pages at a time.
   useEffect(() => {
-    if (isTTSActive || speedReaderActive) stopAutoTurn();
-  }, [isTTSActive, speedReaderActive, stopAutoTurn]);
+    if (isTTSActive || speed.active) stopAutoTurn();
+  }, [isTTSActive, speed.active, stopAutoTurn]);
   const toggleAutoTurn = useCallback(() => {
-    if (isImageBook || speedReaderActive) return;
+    if (isImageBook || speed.active) return;
     if (isTTSActive) tts.actions.stop();
     flipAutoTurn();
-  }, [isImageBook, speedReaderActive, isTTSActive, tts.actions, flipAutoTurn]);
-  const autoTurnInFooter = autoStatus !== "off" && (!settings.immersiveMode || immersiveVisible);
+  }, [isImageBook, speed.active, isTTSActive, tts.actions, flipAutoTurn]);
 
   // ── Reading mode ─────────────────────────────────────────────────────────────────
   const noKey = aiSettings?.hasKey === false;
@@ -740,7 +712,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   const flipOriginal = useCallback(() => setPeekOriginal((v) => !v), []);
 
   useReaderShortcuts({
-    "reader-original": () => { if (readingMode !== "off" && !isImageBook && !speedReaderActive) flipOriginal(); },
+    "reader-original": () => { if (readingMode !== "off" && !isImageBook && !speed.active) flipOriginal(); },
     "reader-ruler": () => { if (!isImageBook) updateSetting("rulerOn", !settings.rulerOn); },
     "reader-auto-turn": toggleAutoTurn,
   });
@@ -751,64 +723,192 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
     setCurrentPage(p);
   }, [resumeSaving]);
 
-  const chooseChapter = useCallback((i: number) => {
+  /** From the contents, the player or Listen. A voice that was reading goes on there. */
+  const speaking = tts.state.status === "playing" || tts.state.status === "synthesizing" || pendingPlay !== null;
+  const chooseChapter = useCallback((i: number, quiet = false) => {
     resumeSaving();
-    handleChapterChange(i, { via: "jump" });
-  }, [handleChapterChange, resumeSaving]);
+    handleChapterChange(i, { via: "jump", quiet });
+    if (speaking) setPendingPlay({ chapter: i, from: "start" });
+  }, [speaking, handleChapterChange, resumeSaving]);
 
-  const toggleTOC = useCallback(() => { setShowScene(false); setShowTTS(false); setShowTextSettings(false); setShowReadingMode(false); setShowAI(false); setShowTOC(v => !v); }, []);
-  const toggleTTS = useCallback(() => { setShowTOC(false); setShowScene(false); setShowTextSettings(false); setShowReadingMode(false); setShowAI(false); setShowTTS(v => !v); }, []);
-  const toggleTextSettings = useCallback(() => { setShowTOC(false); setShowScene(false); setShowTTS(false); setShowAI(false); setShowReadingMode(false); setShowTextSettings(v => !v); }, []);
-  const toggleAI = useCallback(() => { setShowTOC(false); setShowScene(false); setShowTTS(false); setShowTextSettings(false); setShowReadingMode(false); setShowAI(v => !v); }, []);
+  /** Paragraph being read: the lit one, else the first on the page. */
+  const here = lit >= visibleRange[0] && lit <= visibleRange[1] ? lit : visibleRange[0];
 
-  const toggleReadingMode = useCallback(() => { setShowTOC(false); setShowScene(false); setShowTTS(false); setShowTextSettings(false); setShowAI(false); setShowNotebook(false); setShowReadingMode(v => !v); }, []);
+  // ── Reading aloud: from the paragraph being read, and on through chapters ─────────
+  const startReading = useCallback((from: "start" | "here" = "here") => {
+    if (isImageBook || tts.state.status === "playing" || tts.state.status === "synthesizing") return;
+    stopSpeed();
+    if (tts.state.status === "paused") { tts.actions.play(); return; }
+    // Nothing to read on this page (a cover, the contents): the next chapter with words is found below.
+    if (ttsItems.length === 0) { setPendingPlay({ chapter: null, from: "here" }); return; }
+    const bottom = visibleRange[1];
+    // What was heard on this page isn't read again.
+    const index = from === "start" ? 0 : readMarkIndex >= here && readMarkIndex < bottom ? readMarkIndex + 1 : here;
+    tts.actions.playFrom(index);
+  }, [isImageBook, tts.state.status, tts.actions, stopSpeed, ttsItems.length, visibleRange, here, readMarkIndex]);
+  const pauseReading = useCallback(() => {
+    setPendingPlay(null);
+    tts.actions.pause();
+  }, [tts.actions]);
 
-  const toggleScene = useCallback(() => { setShowTOC(false); setShowTTS(false); setShowTextSettings(false); setShowReadingMode(false); setShowAI(false); setShowNotebook(false); setShowScene(v => !v); }, []);
+  const due = pendingPlay !== null && restored && !!chapter && (pendingPlay.chapter ?? currentChapter) === currentChapter && reveal === null;
+  const laidOut = measuredChapter === currentChapter;
+  useEffect(() => {
+    if (!due || !pendingPlay) return;
+    if (ttsItems.length === 0) {
+      const next = currentChapter + 1;
+      if (next < totalChapters && branchLockChapter === null) {
+        handleChapterChange(next);
+        setPendingPlay({ chapter: next, from: "start" });
+      } else setPendingPlay(null);
+      return;
+    }
+    // The first page has to be there to know where "here" is. Behind the library nothing waits for it.
+    if (!voiceCast.settled || (pendingPlay.from === "here" && !laidOut)) return;
+    const t = setTimeout(() => {
+      setPendingPlay(null);
+      startReading(pendingPlay.from);
+    }, pendingPlay.from === "here" ? 120 : 0);
+    return () => clearTimeout(t);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- a new page range must not start the wait again
+  }, [due, pendingPlay, ttsItems.length, voiceCast.settled, laidOut]);
 
-  // The Notebook gives way when another panel opens (`otherPanelOpen` on <ReaderNotes>).
-  const toggleNotebook = useCallback(() => { setShowTOC(false); setShowScene(false); setShowTTS(false); setShowTextSettings(false); setShowReadingMode(false); setShowAI(false); setAssistantOpen(false); setShowNotebook(v => !v); }, []);
-  const closeNotebook = useCallback(() => setShowNotebook(false), []);
+  const ttsError = tts.state.error;
+  useEffect(() => {
+    if (ttsError && !(mode === "listen" && settings.listenVoices)) notify({ text: ttsError });
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once per error
+  }, [ttsError]);
 
-  const handleAssistantOpenChange = useCallback((open: boolean) => {
-    setAssistantOpen(open);
-    // One panel at a time: the Assistant shares the right slot with AI Tools and Text settings.
-    if (open) { setShowAI(false); setShowTextSettings(false); setShowReadingMode(false); }
+  const onPrevChapter = !sim.active && currentChapter > 0 ? () => chooseChapter(currentChapter - 1, true) : null;
+  const onNextChapter = !sim.active && currentChapter < totalChapters - 1 ? () => chooseChapter(currentChapter + 1, true) : null;
+
+  // ── The columns and tabs around the text ──────────────────────────────────────────
+  const tab: ReaderMode = isImageBook ? "text" : mode;
+  const focusMode = settings.immersiveMode;
+  const listenShown = tab === "listen" && !speed.active;
+
+  // Paused, and read on by hand: the pause is over, so light, player and Play go by the page again.
+  const pausedAway = tts.state.status === "paused" && !listenShown && session.shown && ttsParagraphIndex >= 0
+    && (ttsParagraphIndex < visibleRange[0] || ttsParagraphIndex > visibleRange[1]);
+  const stopVoice = tts.actions.stop;
+  useEffect(() => {
+    if (!pausedAway) return;
+    // Columns opening or closing move the range for a moment.
+    const t = setTimeout(stopVoice, 500);
+    return () => clearTimeout(t);
+  }, [pausedAway, stopVoice]);
+
+  const right = side
+    ?? (tab === "formatting" ? "formatting" : tab === "listen" ? (speed.active || !settings.listenVoices ? null : "voices") : settings.scenePinned && !isImageBook ? "help" : null);
+  const crowded = !wide && right !== null;
+  // Listening keeps its own choice: the text alone, until the chapters are asked for.
+  const sleeveKey = tab === "listen" ? "listenSleeve" : "sleeve";
+  const sleeveShown = nav.findOpen || (!focusMode && (crowded ? peek : settings[sleeveKey]));
+  const rightShown = !focusMode && !(crowded && sleeveShown) ? right : null;
+  const helpOpen = rightShown === "help";
+
+  const { closeFind } = nav;
+  const openSide = useCallback((next: Side | null) => {
+    setSide(next);
+    setPeek(false);
+    if (next === null) return;
+    if (!window.matchMedia(WIDE).matches) closeFind();
+    updateSetting("immersiveMode", false);
+  }, [closeFind]);
+  const toggleSide = useCallback((s: Side) => openSide(rightShown === s ? null : s), [openSide, rightShown]);
+  const closeHelp = useCallback(() => {
+    openSide(null);
+    if (tab === "text") updateSetting("scenePinned", false);
+  }, [openSide, tab]);
+  const toggleHelp = useCallback(() => {
+    if (isImageBook) return;
+    if (helpOpen) { closeHelp(); return; }
+    // Beside the text it stays open for the next time; over another tab's column it is a visit.
+    if (tab === "text") updateSetting("scenePinned", true);
+    openSide(tab === "text" ? null : "help");
+    updateSetting("immersiveMode", false);
+  }, [isImageBook, helpOpen, closeHelp, openSide, tab]);
+  const helpRequest = useAssistantRequests(filePath, () => openSide("help"));
+
+  const chooseMode = useCallback((next: ReaderMode) => {
+    stopSpeed();
+    setMode(next);
+    setSide(null);
+    setPeek(false);
+  }, [stopSpeed]);
+  const beginSpeedReading = useCallback(() => {
+    tts.actions.stop();
+    setPendingPlay(null);
+    setMode("listen");
+    setSide(null);
+    startSpeed();
+  }, [tts.actions, startSpeed]);
+  /** Done with it: the text is where the eye left off. */
+  const endSpeedReading = useCallback(() => chooseMode("text"), [chooseMode]);
+  const toggleBookmark = useCallback(() => void bookmarkState.toggleBookmark(), [bookmarkState]);
+  const toggleFocusMode = useCallback(() => {
+    // The bar shows while the keyboard is on it, so a clicked button must let go of it.
+    const at = document.activeElement;
+    if (!focusMode && at instanceof HTMLElement && at.closest("[data-reader-bar]")) at.blur();
+    updateSetting("immersiveMode", !focusMode);
+  }, [focusMode]);
+  const toggleDark = useCallback(() => {
+    if (settings.paperFollowsApp) setTheme({ appearance: appAppearance === "dark" ? "light" : "dark" });
+    else updateSettings({ readingTheme: flippedPaper(paper) });
+  }, [settings.paperFollowsApp, appAppearance, paper]);
+  const hideSleeve = () => {
+    closeFind();
+    if (crowded) setPeek(false);
+    else updateSetting(sleeveKey, false);
+  };
+  const toggleVoices = () => {
+    const on = rightShown !== "voices";
+    openSide(null);
+    updateSettings({ listenVoices: on, immersiveMode: false });
+  };
+  const backToBook = useCallback(() => leaveTo({ view: "book", book: filePath }), [filePath]);
+
+  useEffect(() => {
+    const onChange = () => setIsFullscreen(!!document.fullscreenElement);
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, []);
+  const toggleFullscreen = useCallback(() => {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void document.documentElement.requestFullscreen().catch(() => undefined);
   }, []);
 
-  // ── Speed reader (same RenderedChapter: lexicon + entities applied) ──────────────
-  const speedReaderChunks = useMemo(() => {
-    if (!speedReaderActive || !chapter) return [];
-    const html = chapter.paras.map((p, i) =>
-      p.hidden || (branchHere && sim.truncateAt !== null && i > sim.truncateAt) ? "" : p.html,
-    );
-    return chunkParagraphs([...html, ...extraParagraphs]);
-  }, [speedReaderActive, chapter, branchHere, sim.truncateAt, extraParagraphs]);
+  // ── Opened again, and left ─────────────────────────────────────────────────────────
+  const [seenAsk, setSeenAsk] = useState(ask);
+  if (seenAsk !== ask) {
+    setSeenAsk(ask);
+    setMode(session.mode);
+    setSide(null);
+    if (session.autoplay) setPendingPlay({ chapter: null, from: "here" });
+  }
+  const answered = useRef(first.ask);
+  useEffect(() => {
+    if (!totalChapters || answered.current === ask) return;
+    answered.current = ask;
+    if (session.reveal) navigateToRef(session.reveal);
+  }, [ask, session.reveal, totalChapters, navigateToRef]);
 
-  const handleSpeedReaderToggle = useCallback(() => {
-    setSpeedReaderActive(prev => {
-      if (prev) { setSrChunkParaIndex(-1); setSrChunkText(""); setSrChunkOffset(0); }
-      return !prev;
-    });
-  }, []);
+  const { dismissAll } = nav;
+  useEffect(() => {
+    if (shown) return;
+    // Behind the library only the voice goes on; what was open over the page is put away.
+    dismissAll();
+    stopSpeed();
+    stopAutoTurn();
+    setCompanion(null);
+    if (document.fullscreenElement) void document.exitFullscreen();
+  }, [shown, dismissAll, stopSpeed, stopAutoTurn]);
 
-  const exitSpeedReader = useCallback(() => {
-    setSpeedReaderActive(false);
-    setSrChunkParaIndex(-1);
-    setSrChunkText("");
-    setSrChunkOffset(0);
-  }, []);
-
-  const handleSpeedReaderChunkChange = useCallback((paraIndex: number, chunkText: string, charOffset: number) => {
-    setSrChunkParaIndex(paraIndex);
-    setSrChunkText(chunkText);
-    setSrChunkOffset(charOffset);
-  }, []);
-
+  // ── Speed reader ─────────────────────────────────────────────────────────────────
   const handleSpeedReaderChapterEnd = useCallback(() => {
     reportPosition({ chapterIndex: currentChapter, atChapterEnd: true, via: "speed" });
     if (currentChapter < totalChapters - 1) handleChapterChange(currentChapter + 1);
   }, [currentChapter, totalChapters, handleChapterChange, reportPosition]);
-
   const handleSpeedReaderReadProgress = useCallback((paraIndex: number) => {
     const p = chapter?.paras[paraIndex];
     if (!p) return;
@@ -816,24 +916,21 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
     reportPosition({ chapterIndex: currentChapter, paraId: p.id, atChapterEnd: false, via: "speed" });
   }, [chapter, markReadAt, reportPosition, currentChapter]);
 
-  // Theme scope is <html> (conventions §1): mirror the paper's appearance so
-  // portals (modals, menus, tooltips) match the reader chrome.
-  useLayoutEffect(() => {
-    const root = document.documentElement;
-    const light = isLightPaper(paper);
-    if (light) root.setAttribute("data-appearance", "light");
-    else root.removeAttribute("data-appearance");
-    root.style.colorScheme = light ? "light" : "dark";
-    return () => {
-      root.removeAttribute("data-appearance");
-      root.style.removeProperty("color-scheme");
-    };
-  }, [paper]);
-
-  const toggleFullscreen = useCallback(() => {
-    if (!document.fullscreenElement) { document.documentElement.requestFullscreen?.(); setIsFullscreen(true); }
-    else { document.exitFullscreen?.(); setIsFullscreen(false); }
-  }, []);
+  usePlayerLink({
+    book: session.book, chapterIndex: currentChapter, chapterTitle, items: ttsItems, state: tts.state, wordIndex: tts.activeWordIndex,
+    pending: pendingPlay !== null, from: here, rate: settings.ttsRate, estimate: ttsMetrics.estimate,
+    mode: tab, helpOpen, // From a contents page it goes on to the first chapter with words.
+    silent: isImageBook || (!!chapter && ttsItems.length === 0 && !onNextChapter),
+    play: startReading, pause: pauseReading, onPrev: onPrevChapter, onNext: onNextChapter,
+    onSeekParagraph: (i) => tts.actions.playFrom(i),
+    onSeekPage: (fraction) => {
+      if (tts.state.status === "paused") tts.actions.stop();
+      seekPage(Math.round(fraction * (totalPages - 1)));
+    },
+    onRateChange: (r) => updateSetting("ttsRate", r),
+    onModeChange: chooseMode,
+    onToggleHelp: toggleHelp,
+  });
 
   // ── Comments: AI (artifact) + yours (annotations), resolved through merges/drops ──
   const commentsByPara = useMemo(() => {
@@ -885,10 +982,8 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
     if (!saved) return;
     quoteIdsRef.current.set(s.text, saved.id);
     void anchorsState.setAnchor({ kind: "quote", refId: String(saved.id), filePath, chapterId: s.ref.chapterId, paraId: s.ref.paraId, quote: text });
-    if (quoteToastTimer.current) clearTimeout(quoteToastTimer.current);
-    setQuoteToastVisible(true);
-    quoteToastTimer.current = setTimeout(() => setQuoteToastVisible(false), 2000);
-  }, [chapter, filePath, currentChapter, chapterTitle, title, anchorsState, reworded, inAuthorWords]);
+    notify({ text: "Saved to your quotes" });
+  }, [chapter, filePath, currentChapter, chapterTitle, title, anchorsState, reworded, inAuthorWords, notify]);
 
   const findEntityByName = useCallback((name: string): string | null => {
     const n = name.trim().toLowerCase();
@@ -935,8 +1030,8 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   }, [refAt, sim, tts.actions]);
 
   const openWiki = useCallback((entryId?: string) => {
-    window.electronAPI?.openWiki({ filePath, title, ...(entryId ? { entryId } : {}) });
-  }, [filePath, title]);
+    leaveTo({ view: "wiki", book: filePath, ...(entryId ? { entryId } : {}) });
+  }, [filePath]);
 
   const handleEntityClick = useCallback((id: string, rect: DOMRect, paraIndex: number) => {
     setEntityMenu(null);
@@ -951,7 +1046,7 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
   }, [entityById]);
 
   // ── Scene companion: what's on the visible page, and what the wiki knows about it ─────
-  const sceneAvailable = settings.sceneCompanion && !isImageBook && !speedReaderActive && !branchHere && !isTOCChapter(rawChapterTitle);
+  const sceneAvailable = settings.sceneCompanion && !isImageBook && !speed.active && !branchHere && !isTOCChapter(rawChapterTitle);
   const scene = useSceneCompanion({
     enabled: (sceneAvailable || settings.sceneAmbience) && !isImageBook,
     useWiki: sceneAvailable && !!prefs?.knowledge,
@@ -964,20 +1059,6 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
     frontier,
     lexicon,
   });
-  const canPinScene = useSyncExternalStore(subscribePin, () => window.matchMedia(PIN_QUERY).matches, () => false);
-  /** Room is kept for the panel whatever covers it (Contents, speed reader), so the text stays put. */
-  const sceneDocked = canPinScene && settings.sceneCompanion && settings.scenePinned && !isImageBook;
-  /** Pinning changes the page width: turn back to the paragraph that was at the top. */
-  const setScenePinned = useCallback((pinned: boolean) => {
-    const top = pageRef;
-    updateSetting("scenePinned", pinned);
-    setShowScene(!pinned);
-    if (top) setTimeout(() => setReveal({ chapterIndex: currentChapter, paraId: top.paraId }), 250);
-  }, [pageRef, updateSetting, currentChapter]);
-  const closeScene = useCallback(() => {
-    if (sceneDocked) setScenePinned(false);
-    setShowScene(false);
-  }, [sceneDocked, setScenePinned]);
   const sceneActions = useMemo<SceneActions>(() => ({
     chapterLabel,
     onOpenEntity: (id, rect) => setEntityCard({ entityId: id, rect }),
@@ -992,563 +1073,369 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
     setEntityCard(null);
     setDefine(null);
     setMarkTarget(null);
-  }, [currentPage, currentChapter]);
+  }, [currentPage, currentChapter, shown]);
 
-  /** The assistant asked to show an entity: a card beside the assistant panel. */
-  const showEntityFromAssistant = useCallback((id: string) => {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    setEntityCard({ entityId: id, rect: { top: h / 2 - 120, bottom: h / 2 - 100, left: w - 444 - 300, right: w - 444 - 16, width: 284, height: 20 } });
+  /** An answer named someone: their card, beside the help column. */
+  const showEntityFromHelp = useCallback((id: string, rect?: DOMRect) => {
+    const x = window.innerWidth - 360;
+    const y = window.innerHeight / 2 - 120;
+    setEntityCard({ entityId: id, rect: rect ?? new DOMRect(x, y, 1, 20) });
   }, []);
 
-  // Escape: the window handler only acts on keys nobody consumed (surfaces that consume Escape
-  // call preventDefault in the capture phase). Esc NEVER closes the window — Ctrl+W does.
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return;
-      // Ctrl/Cmd+W closes the reader, like every desktop app (Esc never does).
-      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "w") {
-        e.preventDefault();
-        window.electronAPI?.close();
-        return;
-      }
-      if (e.key === "Escape") {
-        const tag = (e.target as HTMLElement)?.tagName;
-        if (tag === "INPUT" || tag === "TEXTAREA") {
-          (e.target as HTMLElement).blur();
-          return;
-        }
-        if (speedReaderActive) exitSpeedReader();
-        else if (sim.active) sim.exit();
-        else if (showNotebook) setShowNotebook(false);
-        else if (nav.findOpen) nav.closeFind();
-        else if (showAI) setShowAI(false);
-        else if (showReadingMode) setShowReadingMode(false);
-        else if (showTextSettings) setShowTextSettings(false);
-        else if (showTOC) setShowTOC(false);
-        else if (showScene) setShowScene(false);
-        else if (showTTS) setShowTTS(false);
-        else if (isTTSActive) tts.actions.stop();
-        else if (autoStatus !== "off") stopAutoTurn();
-        else if (isFullscreen) { document.exitFullscreen?.(); setIsFullscreen(false); }
-        return;
-      }
-      if (e.key === " " && !isImageBook && !modalOpen() && !spaceActivates(e.target)) {
-        const tag = (e.target as HTMLElement)?.tagName;
-        if (tag === "INPUT" || tag === "TEXTAREA" || (e.target as HTMLElement)?.isContentEditable) return;
-        e.preventDefault();
-        if (autoStatus !== "off") pauseAutoTurn();
-        else if (tts.state.status === "playing") tts.actions.pause();
-        else tts.actions.play();
-      }
-    };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, [speedReaderActive, exitSpeedReader, showTextSettings, showReadingMode, showTOC, showTTS, showAI, showScene, showNotebook, sim, isFullscreen, isTTSActive, isImageBook, tts.state.status, tts.actions, autoStatus, stopAutoTurn, pauseAutoTurn, nav]);
-
-  // Arrow key page navigation
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return;
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || (e.target as HTMLElement)?.isContentEditable || modalOpen()) return;
-      if (e.key === "ArrowRight" || e.key === "PageDown") {
-        e.preventDefault();
-        goNextPage();
-      } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
-        e.preventDefault();
-        goPrevPage();
-      } else if (e.key.toLowerCase() === "s" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && sceneAvailable) {
-        e.preventDefault();
-        if (sceneDocked) closeScene();
-        else toggleScene();
-      }
-    };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, [goNextPage, goPrevPage, sceneAvailable, sceneDocked, closeScene, toggleScene]);
-
-  // Scroll wheel / trackpad page navigation
-  const scrollAccum = useRef(0);
-  const scrollTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    const el = readerContentRef.current;
-    if (!el) return;
-    const handler = (e: WheelEvent) => {
-      let node = e.target as HTMLElement | null;
-      while (node && node !== el) {
-        const { overflowY } = getComputedStyle(node);
-        if ((overflowY === "auto" || overflowY === "scroll") && node.scrollHeight > node.clientHeight) return;
-        node = node.parentElement;
-      }
-      e.preventDefault();
-      scrollAccum.current += e.deltaY;
-      const threshold = 80;
-      if (scrollAccum.current > threshold) {
-        goNextPage();
-        scrollAccum.current = 0;
-      } else if (scrollAccum.current < -threshold) {
-        goPrevPage();
-        scrollAccum.current = 0;
-      }
-      if (scrollTimeout.current) clearTimeout(scrollTimeout.current);
-      scrollTimeout.current = setTimeout(() => { scrollAccum.current = 0; }, 200);
-    };
-    el.addEventListener("wheel", handler, { passive: false });
-    return () => {
-      el.removeEventListener("wheel", handler);
-      if (scrollTimeout.current) clearTimeout(scrollTimeout.current);
-    };
-  }, [goNextPage, goPrevPage]);
+  const movePage = (dir: 1 | -1) => {
+    // Over the text in Listen, the arrows step through what is being read.
+    if (listenShown) {
+      if (isTTSActive) (dir > 0 ? tts.actions.skipNext : tts.actions.skipPrev)();
+    } else (dir > 0 ? goNextPage : goPrevPage)();
+  };
+  useReaderKeys({
+    next: () => movePage(1),
+    prev: () => movePage(-1),
+    space: (back) => {
+      if (autoStatus !== "off") pauseAutoTurn();
+      else if (!isImageBook && (isTTSActive || pendingPlay || listenShown || settings.pageFlow === "pages")) {
+        if (pendingPlay || tts.state.status === "playing" || tts.state.status === "synthesizing") pauseReading();
+        else startReading();
+      } else movePage(back ? -1 : 1);
+    },
+    // The topmost thing first; the book itself never closes on Escape.
+    escape: () => {
+      if (speed.active) endSpeedReading();
+      else if (nav.findOpen) closeFind();
+      else if (sim.active) sim.exit();
+      else if (focusMode) updateSetting("immersiveMode", false);
+      else if (helpOpen) closeHelp();
+      else if (side) openSide(null);
+      else if (peek) setPeek(false);
+      else if (autoStatus !== "off") stopAutoTurn();
+      else if (isFullscreen) toggleFullscreen();
+      else if (tts.state.status === "playing") tts.actions.pause();
+    },
+    leave: () => leaveReader(isListening()),
+    bookmark: toggleBookmark,
+    fullscreen: toggleFullscreen,
+    help: isImageBook ? null : toggleHelp,
+    focusMode: toggleFocusMode,
+  });
+  useWheelPages(readerContentRef, goNextPage, goPrevPage);
 
   const handleVisibleRange = useCallback((first: number, last: number) => {
     setVisibleRange((cur) => (cur[0] === first && cur[1] === last ? cur : [first, last]));
   }, []);
 
-  if (!isLoaded) return null;
 
-  const scenePanelOpen = (showScene || sceneDocked) && sceneAvailable && !showTOC;
-  const sceneWidth = sceneCardWidth(gutter);
-  const sceneCardsVisible = sceneAvailable && !!chapter && sceneWidth > 0 && !scenePanelOpen && !(showTOC && totalChapters > 1);
-  // Docked, the panel is part of the page rather than something open over it.
-  const anyPanelOpen = (scenePanelOpen && !sceneDocked) || (showTOC && totalChapters > 1) || (showTTS && !isImageBook) || showAI || assistantOpen || showNotebook || nav.findOpen;
+  const pageText = useMemo(() => {
+    if (!pageRef || !chapter || rightShown !== "help") return null;
+    const text = chapter.paras.slice(visibleRange[0], visibleRange[1] + 1).filter((p) => !p.hidden).map((p) => p.text).join("\n\n");
+    return { ref: pageRef, text };
+  }, [pageRef, chapter, visibleRange, rightShown]);
 
   // Last page of a chapter long enough for a check-in, and nothing else going on.
   const hasStory = (i: number) => (chapters[i]?.paras.reduce((n, p) => n + p.text.length, 0) ?? 0) >= QUIZ_MIN_CHARS;
-  const endOfChapter = !isImageBook && !sim.active && !isTTSActive && !speedReaderActive
-    && measuredChapter === currentChapter && currentPage === totalPages - 1 && hasStory(currentChapter) ? currentChapter : null;
+  const plain = !isImageBook && !sim.active && !speed.active;
+  const endOfChapter = plain && !isTTSActive && laidOut && currentPage === totalPages - 1 && hasStory(currentChapter) ? currentChapter : null;
   const justStarted = !isImageBook && !!frontier && !chapters.slice(0, frontier.chapterIndex + 1).some((_, i) => hasStory(i));
 
-  const recapSpeech = { voice: settings.ttsVoice, rate: settings.ttsRate, pitch: settings.ttsPitch, volume: settings.ttsVolume };
-
-  const simulateMode = branchHere;
-  const branchEntityName = sim.active?.entityName;
+  const numbered = Object.keys(chapterLabels).length;
+  const place = totalChapters > 0 ? placeLabel({
+    chapter: currentChapter, page: currentPage, totalPages, totalChapters,
+    ...(numbered > 0 ? { number: chapterLabels[currentChapter] ?? null, numbered } : {}),
+  }) : null;
+  const progress = bookProgress({ chapterIndex: currentChapter, totalChapters, page: currentPage, totalPages, number: chapterLabels[currentChapter] ?? null, numbered });
+  const speech = { voice: settings.ttsVoice, rate: settings.ttsRate, pitch: settings.ttsPitch, volume: settings.ttsVolume };
+  const bookmarked = !!bookmarkState.currentBookmark;
+  const scrolls = settings.pageFlow === "scroll";
+  const chooseFormatting = () => chooseMode("formatting");
+  const openQuotes = () => leaveTo({ view: "notebook", book: filePath });
 
   return (
-    <div
-      className={`relative flex h-screen flex-col ${theme.bg} transition-colors duration-500 ease-apple`}
-      data-appearance={isLightPaper(paper) ? "light" : undefined}
-      // Light papers (White, Sepia, Sage) take the light appearance, which also brings its
-      // paper-weight elevation (--elev-*), so panels never cast a grey slab.
-      style={{
-        "--reader-paper": paper === "dark" ? "var(--canvas)" : theme.bgRaw,
-      } as React.CSSProperties}
-    >
-      {settings.sceneAmbience && !isImageBook && !branchHere && !speedReaderActive && <SceneAmbience mood={scene?.mood ?? null} />}
-
-      {/* Header — floating pills on the paper, no bar */}
-      <header className="relative shrink-0">
-        <ReaderHeader
-          title={title} author={author} theme={theme}
-          chapterTitle={book ? chapterTitle : undefined}
-          readingTheme={paper} maximized={maximized}
-          isFullscreen={isFullscreen} hasMultipleChapters={totalChapters > 1}
-          isImageBook={isImageBook} isBookmarked={!!bookmarkState.currentBookmark}
-          isTTSActive={isTTSActive} showTOC={showTOC} showScene={scenePanelOpen} showTTS={showTTS}
-          showTextSettings={showTextSettings} showAI={showAI}
-          onThemeChange={(t) => updateSettings({ readingTheme: t, paperFollowsApp: false })}
-          onTOCToggle={toggleTOC} onTTSToggle={toggleTTS}
-          showFind={nav.findOpen} onFindToggle={nav.toggleFind}
-          onSceneToggle={sceneAvailable ? (sceneDocked ? closeScene : toggleScene) : undefined}
-          onTextSettingsToggle={toggleTextSettings}
-          showReadingMode={showReadingMode}
-          onReadingModeToggle={toggleReadingMode}
-          readingMode={readingMode !== "off" && (reworded || peekOriginal || rewording)
-            ? { label: readingModeInfo(readingMode).label, showingOriginal: peekOriginal, working: rewording, onFlip: flipOriginal }
-            : undefined}
-          onBookmarkToggle={() => void bookmarkState.toggleBookmark()}
-          onFullscreenToggle={toggleFullscreen}
-          onAIToggle={toggleAI}
-          speedReaderActive={speedReaderActive}
-          onSpeedReaderToggle={handleSpeedReaderToggle}
-          playbackInFooter={!settings.immersiveMode}
-          onOpenQuotes={() => window.electronAPI?.openQuotes({ filePath, title })}
-          showNotebook={showNotebook}
-          onNotebookToggle={toggleNotebook}
-        />
-
-        <AnimatePresence>
-        {showReadingMode && !isImageBook && (
-          <ReadingModePanel
-            key="reading-mode"
-            mode={readingMode}
-            onModeChange={chooseReadingMode}
-            state={rewriteState}
-            error={chapterAI.status?.errors?.rewrite}
-            onRetry={() => void chapterAI.retry("rewrite")}
-            noKey={noKey}
-            onKeyReady={() => void chapterAI.retry("rewrite")}
-            showingOriginal={peekOriginal}
-            onShowOriginalChange={setPeekOriginal}
-            onClose={() => setShowReadingMode(false)}
-          />
-        )}
-        {showTextSettings && !isImageBook && (
-          <TextSettingsPanel
-            key="text-settings"
-            theme={theme} fontFamily={settings.fontFamily} fontSize={settings.fontSize}
-            readingTheme={paper}
-            onThemeChange={(t) => updateSettings({ readingTheme: t, paperFollowsApp: false })}
-            followApp={settings.paperFollowsApp}
-            onFollowAppChange={(on) => updateSettings({ paperFollowsApp: on, readingTheme: paper })}
-            lineHeight={settings.lineHeight} paraSpacing={settings.paraSpacing}
-            textPadding={settings.textPadding} maxTextWidth={settings.maxTextWidth}
-            animatedPageTurn={settings.animatedPageTurn} immersiveMode={settings.immersiveMode}
-            customFonts={customFonts}
-            pageFlow={settings.pageFlow}
-            onPageFlowChange={(f) => updateSetting("pageFlow", f)}
-            onFontFamilyChange={(f) => updateSetting("fontFamily", f)}
-            onFontSizeChange={(s) => updateSetting("fontSize", s)}
-            onLineHeightChange={(lh) => updateSetting("lineHeight", lh)}
-            onParaSpacingChange={(ps) => updateSetting("paraSpacing", ps)}
-            onTextPaddingChange={(tp) => updateSetting("textPadding", tp)}
-            onMaxTextWidthChange={(mw) => updateSetting("maxTextWidth", mw)}
-            onAnimatedPageTurnChange={(a) => updateSetting("animatedPageTurn", a)}
-            onImmersiveModeChange={(im) => updateSetting("immersiveMode", im)}
-            comfort={{ settings, onChange: updateSettings, autoTurnOn: autoStatus !== "off", onAutoTurnChange: toggleAutoTurn }}
-            sceneCompanion={settings.sceneCompanion}
-            onSceneCompanionChange={(on) => updateSetting("sceneCompanion", on)}
-            sceneAmbience={settings.sceneAmbience}
-            onSceneAmbienceChange={(on) => updateSetting("sceneAmbience", on)}
-            onClose={() => setShowTextSettings(false)}
-          />
-        )}
-        </AnimatePresence>
-      </header>
-
-      {/* Side panels live on the reader root, outside the overflow-hidden content wrappers, so
-          their glass shadows are never clipped (a hard grey slab on White and Sepia). They sit
-          between the header and the footer row: top 52 + 8, bottom 60 + 8. */}
-      <AnimatePresence>
-      {showTOC && totalChapters > 1 && (
-        <TOCSidebar
-          key="toc"
-          chapters={chapters} currentChapter={currentChapter}
-          bookmarks={bookmarkState.bookmarks} theme={theme}
+    <div className="flex h-full overflow-hidden bg-canvas text-label">
+      {sleeveShown && (
+        <Sleeve
+          title={title}
+          author={author}
+          cover={session.book.cover}
+          nav={nav}
+          chapterCount={totalChapters}
           chapterLabels={chapterLabels}
-          titles={displayTitles}
-          currentPage={currentPage}
-          totalPages={totalPages}
-          onSelectChapter={chooseChapter}
-          onJumpToBookmark={(bm) => {
-            const a = bookmarkState.anchorOf.get(String(bm.id));
-            if (a) navigateToRef(a, bm.chapterIndex);
-            else handleChapterChange(bm.chapterIndex, { via: "jump" });
+          chapterMinutes={chapterMinutes}
+          currentChapter={currentChapter}
+          readUpTo={frontier?.chapterIndex ?? -1}
+          bookmarks={bookmarkState.bookmarks}
+          onBack={backToBook}
+          onHide={hideSleeve}
+          onSelectChapter={(i) => chooseChapter(i)}
+          onOpenBookmark={(b) => {
+            const a = bookmarkState.anchorOf.get(String(b.id));
+            if (a) navigateToRef(a, b.chapterIndex);
+            else handleChapterChange(b.chapterIndex, { via: "jump" });
           }}
-          onDeleteBookmark={bookmarkState.removeBookmark}
-          onGoTo={() => { setShowTOC(false); nav.openGoTo(); }}
-          onClose={() => setShowTOC(false)}
+          onRemoveBookmark={bookmarkState.removeBookmark}
         />
       )}
-      </AnimatePresence>
 
-      <AnimatePresence>
-      {scenePanelOpen && (
-        <ScenePanel key="scene" scene={scene} actions={sceneActions} wikiEnabled={!prefs || prefs.knowledge} onEnableWiki={aiSettings?.hasKey ? () => void setPrefs({ knowledge: true }) : undefined} onOpenAITools={toggleAI} pinned={sceneDocked} onPinnedChange={canPinScene ? setScenePinned : undefined} onClose={closeScene} />
-      )}
-      </AnimatePresence>
-      <SceneFocus entityId={sceneFocus} />
-
-      <AnimatePresence>
-      {showAI && (
-        <AIToolsPanel
-          key="ai-tools"
-          filePath={filePath}
-          chapterIndex={currentChapter}
-          totalChapters={totalChapters || undefined}
-          chapterLabel={chapterLabel}
-          onClose={() => setShowAI(false)}
-          onOpenReadingMode={toggleReadingMode}
-          onOpenWiki={() => openWiki()}
-          onOpenStyleDictionary={() => window.electronAPI?.openStyleDictionary({ filePath, title })}
-          onOpenCompanion={isImageBook ? undefined : (v) => { setShowAI(false); setCompanion(v); }}
-        />
-      )}
-      </AnimatePresence>
-
-      {/* Notebook panel, highlight popover, share card, undo toast */}
-      <ReaderNotes
-        filePath={filePath} title={title} author={author} titles={displayTitles}
-        highlights={highlights} anchorsState={anchorsState} bookmarkState={bookmarkState}
-        open={showNotebook} onClose={closeNotebook}
-        otherPanelOpen={showTOC || showTTS || showTextSettings || showReadingMode || showAI || showScene || assistantOpen || nav.findOpen}
-        target={markTarget} onTargetChange={setMarkTarget}
-        onJump={navigateToRef}
-      />
-
-      <NavigationLayer
-        nav={nav}
-        fontFamily={settings.fontFamily}
-        where={`You’re ${Math.round(bookProgress({ chapterIndex: currentChapter, totalChapters, page: currentPage, totalPages }))}% through, in ${chapterTitle}`}
-      />
-
-      <div className="relative flex flex-1 flex-col overflow-hidden">
-        <div
-          ref={readerContentRef}
-          className="relative flex-1 overflow-hidden"
-          onClickCapture={(e) => {
-            // A footnote or link inside a highlight stays a link.
-            const hit = (e.target as Element).closest("[data-link]") ? null : markAt(e);
-            if (!hit) return;
-            e.stopPropagation();
-            setMarkTarget(hit);
+      <main data-reader-paper={paper} data-appearance={paperAppearance(paper)} style={paperTokens(paper)} className="relative flex min-w-0 flex-1 flex-col bg-canvas text-label transition-colors duration-200">
+        <ToolBar
+          text={isImageBook ? null : {
+            mode: tab,
+            onModeChange: chooseMode,
+            wording: {
+              mode: readingMode,
+              onModeChange: chooseReadingMode,
+              showingOriginal: peekOriginal,
+              onShowOriginalChange: setPeekOriginal,
+              working: rewording,
+              noKey,
+              onOpenFormatting: chooseFormatting,
+            },
+            speedReader: speed.active,
+            onSpeedReaderChange: (on) => (on ? beginSpeedReading() : stopSpeed()),
+            fontSize: settings.fontSize,
+            onFontSizeChange: (size) => updateSetting("fontSize", size),
+            settingsOpen: rightShown === "settings",
+            onToggleSettings: () => toggleSide("settings"),
+            helpOpen,
+            onToggleHelp: toggleHelp,
+            voicesOpen: rightShown === "voices",
+            onToggleVoices: toggleVoices,
+            trackOpen: settings.listenTrack && !focusMode,
+            onToggleTrack: () => updateSettings({ listenTrack: focusMode || !settings.listenTrack, immersiveMode: false }),
+            onHideSleeve: hideSleeve,
           }}
-        >
-          <div className={`h-full ${sceneDocked ? "pl-83" : ""}`}>
-          {isLoading || (!chapter && pipeline.status !== "error") ? (
-            <div className="flex h-full items-center justify-center">
-              <Loader2 className={`size-5 animate-spin ${theme.muted}`} strokeWidth={1.5} />
-            </div>
-          ) : pipeline.status === "error" || !chapter ? (
-            <div className="flex h-full flex-col items-center justify-center gap-2 px-8 text-center">
-              <AlertCircle className={`size-5 ${theme.muted}`} strokeWidth={1.5} />
-              <p className={`text-sm ${theme.muted}`}>This book couldn’t be opened.</p>
-              {pipeline.error && <p className={`max-w-md text-xs ${theme.muted}`}>{pipeline.error}</p>}
-            </div>
-          ) : isTOCChapter(rawChapterTitle) ? (
-            <div className="h-full overflow-y-auto" style={{ padding: `${settings.textPadding}px` }}>
-              <BookTableOfContents
-                toc={book?.toc ?? []}
-                currentChapter={currentChapter}
-                theme={theme}
-                titles={displayTitles}
-                onSelectChapter={chooseChapter}
+          sleeveHidden={!sleeveShown}
+          onShowSleeve={() => {
+            if (crowded) setPeek(true);
+            else updateSettings({ [sleeveKey]: true, immersiveMode: false });
+          }}
+          onBack={backToBook}
+          status={<ReaderStatus filePath={filePath} chapterLabel={chapterLabel} onOpenFormatting={chooseFormatting} />}
+          place={{ timeLeft: sim.active ? null : timeLeft, page: currentPage, pages: totalPages, chapter: place, progress, onSeekPage: sim.active ? undefined : seekPage, onGoTo: nav.openGoTo }}
+          dark={paperAppearance(paper) === "dark"}
+          onToggleDark={toggleDark}
+          bookmarked={bookmarked}
+          onToggleBookmark={toggleBookmark}
+          more={{
+            bookmarked,
+            onToggleBookmark: toggleBookmark,
+            onOpenNotebook: () => openSide("notebook"),
+            onOpenQuotes: openQuotes,
+            onOpenBranches: sim.branches.length > 0 ? () => openSide("branches") : undefined,
+            onGoTo: nav.openGoTo,
+            aids: isImageBook ? null : {
+              speedReader: beginSpeedReading,
+              autoTurn: { on: autoStatus !== "off", toggle: toggleAutoTurn },
+              ruler: { on: settings.rulerOn, toggle: () => updateSetting("rulerOn", !settings.rulerOn) },
+            },
+            onFocusMode: toggleFocusMode,
+            fullscreen: isFullscreen,
+            onToggleFullscreen: toggleFullscreen,
+          }}
+          focusMode={focusMode}
+          ruled={ruled && !listenShown}
+        />
+
+        <div className="relative min-h-0 flex-1">
+          <div
+            ref={readerContentRef}
+            inert={listenShown}
+            className="relative h-full overflow-hidden"
+            onClickCapture={(e) => {
+              // A footnote or link inside a highlight stays a link.
+              const hit = (e.target as Element).closest("[data-link]") ? null : markAt(e);
+              if (!hit) return;
+              e.stopPropagation();
+              setMarkTarget(hit);
+            }}
+          >
+            {pipeline.status === "error" ? (
+              <div className="flex h-full flex-col items-center justify-center px-8 text-center">
+                <h2 className="text-title">This book couldn’t be opened</h2>
+                <p className="mt-1.5 max-w-md text-base text-label-secondary">{pipeline.error || "The file may have been moved, renamed or damaged."}</p>
+                <Button variant="secondary" className="mt-5" onClick={backToBook}>Back to book</Button>
+              </div>
+            ) : !book || !chapter ? <Opening slow={!book} />
+            : onContentsPage ? (
+              <div className="h-full overflow-y-auto px-8">
+                <BookTableOfContents toc={book.toc ?? []} currentChapter={currentChapter} titles={displayTitles} onSelectChapter={(i) => chooseChapter(i)} />
+              </div>
+            ) : (
+              <TextContent
+                chapterTitle={chapterTitle}
+                paras={chapter.paras}
+                chapterId={chapterId}
+                truncateAfter={branchHere ? sim.truncateAt : null}
+                extraParagraphs={extraParagraphs}
+                paper={paper}
+                lyrics={settings.lyrics}
+                covered={listenShown}
+                onLit={setLit}
+                fontFamily={settings.fontFamily}
+                fontSize={settings.fontSize}
+                lineHeight={settings.lineHeight}
+                paraSpacing={settings.paraSpacing}
+                padding={settings.textPadding}
+                maxTextWidth={settings.maxTextWidth}
+                typography={typography}
+                position={position}
+                ruler={ruler}
+                animated={settings.animatedPageTurn}
+                flow={settings.pageFlow}
+                onScrolled={handleScrolled}
+                onPastEdge={handlePastEdge}
+                nextChapterTitle={currentChapter < totalChapters - 1 ? navTitleOf(currentChapter + 1) : null}
+                currentPage={currentPage}
+                totalPages={totalPages}
+                onMeasure={handleMeasure}
+                onScrolledUnder={setRuled}
+                onVisibleRangeChange={handleVisibleRange}
+                onPageRequest={handlePageRequest}
+                revealParaIndex={revealParaIndex}
+                revealMark={reveal?.mark}
+                revealLocate={reveal?.locate}
+                onRevealed={clearReveal}
+                ttsStatus={tts.state.status}
+                ttsParagraphIndex={ttsParagraphIndex}
+                ttsActiveWordIndex={ttsWordIndex}
+                ttsHighWaterMark={readMarkIndex}
+                ttsHighlightMode={settings.ttsHighlightMode}
+                ttsShowReadMark={settings.ttsShowReadMark}
+                onPlayFromParagraph={isImageBook ? undefined : (idx) => { stopSpeed(); tts.actions.playFrom(idx); }}
+                filePath={filePath}
+                chapterIndex={currentChapter}
+                onEntityClick={prefs?.knowledge ? handleEntityClick : undefined}
+                onEntityContextMenu={prefs?.knowledge ? handleEntityContextMenu : undefined}
+                simulateMode={branchHere}
+                simulateInputVisible={branchHere && !sim.pending}
+                simulateGenerating={branchHere && sim.pending}
+                onSimulateSubmit={(text) => void sim.submit(text)}
+                branchEntityName={sim.active?.entityName}
+                simulateChoices={branchHere ? sim.choices : []}
+                commentsEnabled={commentsUI}
+                commentsByPara={commentsByPara}
+                onAddComment={handleAddComment}
+                onDeleteComment={handleDeleteComment}
+                selectionActions={pageActions}
+                speedReaderActive={speed.active}
+                speedReaderParaIndex={speed.at.para}
+                speedReaderChunkText={speed.at.text}
+                speedReaderChunkOffset={speed.at.offset}
+              />
+            )}
+          </div>
+          {settings.sceneAmbience && !isImageBook && !branchHere && !speed.active && <SceneAmbience mood={scene?.mood ?? null} />}
+          {/* The text keeps its place underneath and follows the voice. */}
+          {listenShown && (
+            <div className="absolute inset-0 z-20 flex bg-canvas">
+              <ListenView
+                chapterTitle={chapterTitle}
+                chapter={ttsChapter}
+                items={ttsItems}
+                state={tts.state}
+                actions={tts.actions}
+                activeWordIndex={tts.activeWordIndex}
+                cast={voiceCast}
+                fullCast={settings.ttsFullCast}
+                voices={tts.voices}
+                narrator={settings.ttsVoice}
+                rate={settings.ttsRate}
+                highlightMode={settings.ttsHighlightMode}
+                showTrack={settings.listenTrack && !focusMode}
+                onHideTrack={() => updateSetting("listenTrack", false)}
+                showReadMark={settings.ttsShowReadMark}
+                readMarkIndex={readMarkIndex}
+                fromParagraph={here}
+                estimatedSeconds={ttsProgress.estimatedSeconds}
+                fontFamily={settings.fontFamily}
+                fontSize={settings.fontSize}
+                lineHeight={settings.lineHeight}
+                onPrevChapter={onPrevChapter}
+                onNextChapter={onNextChapter}
               />
             </div>
-          ) : (
-            <TextContent
-              chapterTitle={chapterTitle}
-              paras={chapter.paras}
-              chapterId={chapterId}
-              truncateAfter={branchHere ? sim.truncateAt : null}
-              extraParagraphs={extraParagraphs}
-              theme={theme}
-              readingTheme={paper}
-              fontFamily={settings.fontFamily}
-              fontSize={settings.fontSize}
-              lineHeight={settings.lineHeight}
-              paraSpacing={settings.paraSpacing}
-              padding={settings.textPadding}
-              maxTextWidth={settings.maxTextWidth}
-              typography={typography}
-              position={position}
-              ruler={ruler}
-              animated={settings.animatedPageTurn}
-              flow={settings.pageFlow}
-              onScrolled={handleScrolled}
-              onPastEdge={handlePastEdge}
-              nextChapterTitle={currentChapter < totalChapters - 1 ? navTitleOf(currentChapter + 1) : null}
-              currentPage={currentPage}
-              totalPages={totalPages}
-              onMeasure={handleMeasure}
-              onGutterChange={setGutter}
-              onVisibleRangeChange={handleVisibleRange}
-              onPageRequest={handlePageRequest}
-              revealParaIndex={revealParaIndex}
-              revealMark={reveal?.mark}
-              revealLocate={reveal?.locate}
-              onRevealed={clearReveal}
-              ttsStatus={tts.state.status}
-              ttsParagraphIndex={ttsParagraphIndex}
-              ttsActiveWordIndex={ttsWordIndex}
-              ttsHighWaterMark={readMarkIndex}
-              ttsHighlightMode={settings.ttsHighlightMode}
-              ttsShowReadMark={settings.ttsShowReadMark}
-              onPlayFromParagraph={(idx) => tts.actions.playFrom(idx)}
-              filePath={filePath}
-              chapterIndex={currentChapter}
-              onEntityClick={prefs?.knowledge ? handleEntityClick : undefined}
-              onEntityContextMenu={prefs?.knowledge ? handleEntityContextMenu : undefined}
-              simulateMode={simulateMode}
-              simulateInputVisible={simulateMode && !sim.pending}
-              simulateGenerating={simulateMode && sim.pending}
-              onSimulateSubmit={(text) => void sim.submit(text)}
-              branchEntityName={branchEntityName}
-              simulateChoices={simulateMode ? sim.choices : []}
-              commentsEnabled={commentsUI}
-              commentsByPara={commentsByPara}
-              onAddComment={handleAddComment}
-              onDeleteComment={handleDeleteComment}
-              selectionActions={pageActions}
-              speedReaderActive={speedReaderActive}
-              speedReaderParaIndex={srChunkParaIndex}
-              speedReaderChunkText={srChunkText}
-              speedReaderChunkOffset={srChunkOffset}
-            />
           )}
-          </div>
-
-
-          {/* Top fade */}
-          <div
-            className="pointer-events-none absolute left-0 right-0 top-0"
-            style={{ height: `${settings.textPadding}px`, background: `linear-gradient(to bottom, ${theme.bgRaw}, transparent)` }}
-          />
-          {/* Bottom fade */}
-          <div
-            className="pointer-events-none absolute bottom-0 left-0 right-0"
-            style={{ height: `${settings.textPadding}px`, background: `linear-gradient(to top, ${theme.bgRaw}, transparent)` }}
-          />
-          {sceneCardsVisible && scene && <SceneCards scene={scene} width={sceneWidth} actions={sceneActions} />}
         </div>
 
-        {/* Bulk progress (orchestrator status). One bottom row on the footer's centre line:
-            progress · page controls · Ask. Floating pills hide while a panel is open (§13.11);
-            AI Tools shows the run itself ("Bulk run in progress…"). */}
-        {!anyPanelOpen && (
-          <BulkDock
-            filePath={filePath}
-            chapterLabel={chapterLabel}
-            // Never reaches the centred footer pill (~610px, ~680 on wide windows, where it says
-            // "in chapter"): half of it + this inset + a 12px gap.
-            className="absolute bottom-2.5 left-4 z-40 max-w-[min(26rem,calc(50vw-334px))] xl:max-w-[min(26rem,calc(50vw-368px))]"
+        {speed.active && (
+          <SpeedReaderView
+            chunks={speed.chunks}
+            chapterKey={currentChapter}
+            startPara={here}
+            onExit={endSpeedReading}
+            onChapterEnd={handleSpeedReaderChapterEnd}
+            onReadProgress={handleSpeedReaderReadProgress}
+            onChunkChange={speed.onChunk}
           />
         )}
+        {!speed.active && !listenShown && (
+          <PageFoot
+            pages={scrolls || focusMode || onContentsPage ? null : {
+              page: currentPage,
+              count: totalPages,
+              onPrev: !sim.active && (currentPage > 0 || currentChapter > 0) ? goPrevPage : null,
+              onNext: !sim.active && (currentPage < totalPages - 1 || currentChapter < totalChapters - 1) ? goNextPage : null,
+            }}
+            back={nav.offerBack ? { go: nav.back, dismiss: nav.dismissBack } : null}
+            branch={sim.active ? { name: sim.active.entityName ?? sim.active.title, onExit: sim.exit } : null}
+            autoTurn={autoStatus !== "off" ? <AutoTurnControl auto={auto} wpm={settings.autoTurnWpm} onWpmChange={(w) => updateSetting("autoTurnWpm", w)} /> : null}
+          />
+        )}
+      </main>
 
-        <ReaderCompanions
+      {rightShown === "help" && (
+        <HelpColumn
           filePath={filePath}
           bookTitle={title}
-          view={companion}
-          onViewChange={setCompanion}
-          onOpenChange={setCompanionOpen}
-          onPillChange={setOfferShown}
-          chapterLabel={chapterLabel}
-          onReveal={(ref, i) => navigateToRef(ref, i)}
-          onReadCleanedUp={readingMode === "off" ? () => chooseReadingMode("clean") : undefined}
-          frontier={frontier}
-          endOfChapter={endOfChapter}
-          justStarted={justStarted}
-          roomForOffer={!anyPanelOpen && !speedReaderActive && !sim.active}
+          chapterIndex={currentChapter}
+          page={pageText}
+          scene={sceneAvailable ? scene : null}
+          actions={sceneActions}
+          wikiEnabled={!prefs || prefs.knowledge}
+          onEnableWiki={aiSettings?.hasKey ? () => void setPrefs({ knowledge: true }) : undefined}
+          onOpenFormatting={chooseFormatting}
+          upTo={frontierLabel}
+          request={helpRequest}
+          onReveal={(ref) => navigateToRef(ref)}
+          onOpenEntity={showEntityFromHelp}
+          onOpenBuddy={(threadId) => leaveTo({ view: "buddy", book: filePath, ...(threadId ? { threadId } : {}) })}
+          onOpenCompanion={setCompanion}
+          speech={speech}
+          onListen={tts.actions.pause}
+          onClose={closeHelp}
         />
-        {/* No room for cards beside the text: the scene in one line, on the same row. */}
-        {sceneAvailable && !anyPanelOpen && !scenePanelOpen && !sceneCardsVisible && !offerShown && (!settings.immersiveMode || immersiveVisible) && (
-          <SceneStrip
-            scene={scene}
-            filePath={filePath}
-            onOpen={toggleScene}
-            className="absolute bottom-2.5 left-4 z-30 max-w-[min(18rem,calc(50vw-292px))]"
-          />
-        )}
-
-        {!isImageBook && book && (
-          <AssistantLauncher
-            filePath={filePath}
-            bookTitle={title}
-            frontierLabel={frontierLabel}
-            material="glass-thick"
-            onOpenChange={handleAssistantOpenChange}
-            onDetach={() => window.electronAPI?.openBuddy({ filePath, title, currentChapter, totalChapters })}
-            onOpenEntity={showEntityFromAssistant}
-            onReveal={(ref) => navigateToRef(ref)}
-            hidePill={speedReaderActive}
-            yieldSlot={showAI || showTextSettings || showNotebook || nav.findOpen}
-            slotClassName="right-3"
-          />
-        )}
-
-        {/* Quote saved toast */}
-        <div
-          className="pointer-events-none absolute bottom-20 left-1/2 z-50 -translate-x-1/2 transition-all duration-300 ease-spring"
-          style={{ opacity: quoteToastVisible ? 1 : 0, transform: `translateX(-50%) translateY(${quoteToastVisible ? "0" : "6px"})` }}
-        >
-          <div className="glass-thick flex h-9 items-center gap-2 rounded-full px-4 text-xs font-medium text-label">
-            <Quote className="size-3.5 text-brand" strokeWidth={2} />
-            Quote saved
-          </div>
-        </div>
-
-        {/* Speed reader spans the page and the footer zone; its pill sits on the footer's line. */}
-        {speedReaderActive && (
-          <SpeedReaderView
-            theme={theme}
-            chunks={speedReaderChunks}
-            chapterTitle={chapterTitle}
-            onExit={exitSpeedReader}
-            onChapterEnd={handleSpeedReaderChapterEnd}
-            onParagraphChange={() => {}}
-            onReadProgress={handleSpeedReaderReadProgress}
-            onChunkChange={handleSpeedReaderChunkChange}
-          />
-        )}
-
-        {speedReaderActive && <div aria-hidden className="shrink-0" style={{ height: FOOTER_HEIGHT }} />}
-        {!speedReaderActive && <ReaderFooter
-          currentPage={currentPage} totalPages={totalPages}
-          chapterIndex={currentChapter} chapterCount={totalChapters}
-          chapterTitle={chapterTitle} theme={theme} immersiveMode={settings.immersiveMode}
-          immersiveVisible={immersiveVisible}
-          canGoPrev={!sim.active && (currentPage > 0 || currentChapter > 0)}
-          canGoNext={!sim.active && (currentPage < totalPages - 1 || currentChapter < totalChapters - 1)}
-          onPrev={goPrevPage}
-          onNext={goNextPage}
-          onSeekPage={sim.active ? undefined : seekPage}
-          showPlayback={!isImageBook && !settings.immersiveMode}
-          showTTS={showTTS}
-          onTTSToggle={toggleTTS}
-          speedReaderActive={speedReaderActive}
-          onSpeedReaderToggle={handleSpeedReaderToggle}
-          ttsStatus={tts.state.status}
-          estimatedSeconds={ttsProgress.estimatedSeconds}
-          branchMode={!!sim.active}
-          branchEntityName={branchEntityName}
-          onExitBranch={sim.exit}
-          savedBranches={sim.branches}
-          showBranchList={showBranchList}
-          onToggleBranchList={() => setShowBranchList((v) => !v)}
-          onLoadBranch={(b) => {
-            setShowBranchList(false);
+      )}
+      {rightShown === "settings" && (
+        <TextSettingsPanel settings={settings} onChange={updateSettings} paper={paper} autoTurnOn={autoStatus !== "off"} onAutoTurnChange={toggleAutoTurn} onClose={() => openSide(null)} />
+      )}
+      {rightShown === "branches" && (
+        <BranchColumn
+          branches={sim.branches}
+          activeId={sim.active?.id}
+          chapterLabel={chapterLabel}
+          onOpen={(b) => {
             void sim.load(b.id);
             navigateToRef(b.ref, b.chapterIndex, true);
           }}
-          onDeleteBranch={(id) => void sim.remove(id)}
-          activeBranchId={sim.active?.id}
-          chapterLabels={chapterLabels}
-          timeLeft={sim.active ? null : timeLeft}
-          autoTurn={autoTurnInFooter ? <AutoTurnControl auto={auto} wpm={settings.autoTurnWpm} onWpmChange={(w) => updateSetting("autoTurnWpm", w)} /> : undefined}
-        />}
-        {autoStatus !== "off" && !autoTurnInFooter && (
-          <div className="absolute bottom-2.5 left-1/2 z-40 -translate-x-1/2">
-            <AutoTurnControl compact auto={auto} wpm={settings.autoTurnWpm} onWpmChange={(w) => updateSetting("autoTurnWpm", w)} />
-          </div>
-        )}
-      </div>
-
-      {/* TTS Panel — rises above the footer pill */}
-      <AnimatePresence>
-      {showTTS && !isImageBook && (
-        <TTSPanel
-          key="tts"
-          theme={theme}
+          onDelete={(id) => void sim.remove(id)}
+          onClose={() => openSide(null)}
+        />
+      )}
+      {rightShown === "voices" && (
+        <VoicePanel
+          onClose={toggleVoices}
           state={tts.state}
           voices={tts.voices}
           selectedVoice={settings.ttsVoice}
-          rate={settings.ttsRate}
-          volume={settings.ttsVolume}
-          autoAdvance={settings.ttsAutoAdvance}
-          highlightMode={settings.ttsHighlightMode}
-          showReadMark={settings.ttsShowReadMark}
-          currentParagraph={ttsProgress.current}
-          totalParagraphs={ttsProgress.total}
-          estimatedSeconds={ttsProgress.estimatedSeconds}
-          onPlayFromStart={() => tts.actions.playFrom(0)}
-          onPlayFromCurrent={() => {
-            // Resume after the read mark if it's on this page or later, else from the page.
-            const from = readMarkIndex >= visibleRange[0] ? readMarkIndex + 1 : visibleRange[0];
-            tts.actions.playFrom(from);
-          }}
-          onPause={() => tts.actions.pause()}
-          onResume={() => tts.actions.play()}
-          onStop={() => tts.actions.stop()}
-          onSkipPrev={() => tts.actions.skipPrev()}
-          onSkipNext={() => tts.actions.skipNext()}
           onVoiceChange={(v) => updateSetting("ttsVoice", v)}
+          rate={settings.ttsRate}
           onRateChange={(r) => updateSetting("ttsRate", r)}
+          volume={settings.ttsVolume}
           onVolumeChange={(v) => updateSetting("ttsVolume", v)}
-          onAutoAdvanceChange={(a) => updateSetting("ttsAutoAdvance", a)}
+          highlightMode={settings.ttsHighlightMode}
           onHighlightModeChange={(m) => updateSetting("ttsHighlightMode", m)}
-          onShowReadMarkChange={(s) => updateSetting("ttsShowReadMark", s)}
-          onClose={() => setShowTTS(false)}
+          autoAdvance={settings.ttsAutoAdvance}
+          onAutoAdvanceChange={(a) => updateSetting("ttsAutoAdvance", a)}
+          showReadMark={settings.ttsShowReadMark}
+          onShowReadMarkChange={(on) => updateSetting("ttsShowReadMark", on)}
           sample={ttsChapter?.paras[visibleRange[0]]?.speech?.text ?? ""}
           fullCast={settings.ttsFullCast}
           onFullCastChange={(on) => updateSetting("ttsFullCast", on)}
@@ -1558,95 +1445,93 @@ export function Reader({ filePath, title, author, initialReveal = null }: Reader
           onCastVoiceReset={voiceCast.resetVoice}
           onListenToRecap={frontier && frontier.chapterIndex >= 0 ? () => {
             tts.actions.pause();
-            setShowTTS(false);
-            setSpokenRecap((r) => ({ id: r.id + 1, open: true }));
+            setSpokenRecap((cur) => ({ id: cur.id + 1, open: true }));
           } : undefined}
         />
       )}
-      </AnimatePresence>
-
-      {/* Spoiler-safe entity card (click on a highlighted name, "Who's this?") */}
-      {entityCard && (
-        <EntityCard
+      {rightShown === "formatting" && (
+        <FormattingPanel
           filePath={filePath}
-          entityId={entityCard.entityId}
-          name={entityCard.name}
-          anchorRect={entityCard.rect}
-          bookTitle={title}
+          chapterIndex={currentChapter}
+          totalChapters={totalChapters}
           chapterLabel={chapterLabel}
-          onAsk={(e) => {
-            setEntityCard(null);
-            if (e.id) openAssistant({ entityId: e.id }, { filePath });
-            else openAssistant(undefined, { filePath, mode: "lookup", prompt: `Who is ${e.name}?`, autoSend: true });
-          }}
-          onSimulate={(e) => {
-            const at = entityCard.paraIndex;
-            setEntityCard(null);
-            startSimulate(e, at);
-          }}
-          onStory={(entity) => {
-            setEntityCard(null);
-            setCompanion({ kind: "story", entity });
-          }}
-          onOpenWiki={(id) => openWiki(id)}
-          onOpenEntity={(id) => setEntityCard((cur) => (cur ? { ...cur, entityId: id, name: undefined } : cur))}
-          onClose={() => setEntityCard(null)}
+          readingMode={readingMode}
+          onReadingModeChange={chooseReadingMode}
+          rewriteState={rewriteState}
+          rewriteError={chapterAI.status?.errors?.rewrite}
+          onRetryRewrite={() => void chapterAI.retry("rewrite")}
+          showingOriginal={peekOriginal}
+          onShowOriginalChange={setPeekOriginal}
+          gameElements={settings.gameElements}
+          onGameElementsChange={(on) => updateSetting("gameElements", on)}
+          sceneCompanion={settings.sceneCompanion}
+          onSceneCompanionChange={(on) => updateSetting("sceneCompanion", on)}
+          sceneAmbience={settings.sceneAmbience}
+          onSceneAmbienceChange={(on) => updateSetting("sceneAmbience", on)}
+          onOpenWiki={() => openWiki()}
+          onOpenStyleDictionary={() => leaveTo({ view: "style-dictionary", book: filePath })}
         />
       )}
+      {/* The notes column when it is open, the popover on a highlight, the share card. */}
+      <ReaderNotes
+        filePath={filePath} title={title} author={author} titles={displayTitles}
+        highlights={highlights} anchorsState={anchorsState} bookmarkState={bookmarkState}
+        open={rightShown === "notebook"} onClose={() => openSide(null)}
+        target={markTarget} onTargetChange={setMarkTarget}
+        onJump={navigateToRef}
+        notify={notify}
+      />
 
-      {/* Right-click on a highlighted name */}
-      {entityMenu && (
-        <EntityContextMenu
-          entity={{ id: entityMenu.entity.id, name: applyLexiconText(entityMenu.entity.name, lexicon, "display"), type: entityMenu.entity.type as WikiEntryType, color: entityMenu.entity.color }}
-          x={entityMenu.x}
-          y={entityMenu.y}
-          onSimulate={() => startSimulate({ id: entityMenu.entity.id, name: entityMenu.entity.name }, entityMenu.paraIndex)}
-          onOpenWiki={() => openWiki(entityMenu.entity.id)}
-          onAsk={() => openAssistant({ entityId: entityMenu.entity.id }, { filePath })}
-          onClose={() => setEntityMenu(null)}
-        />
-      )}
+      <NavigationLayer nav={nav} fontFamily={settings.fontFamily} where={`You’re ${Math.round(progress)}% through, in ${chapterTitle}`} />
+      <SceneFocus entityId={sceneFocus} />
+      <ReaderCompanions
+        filePath={filePath}
+        bookTitle={title}
+        view={companion}
+        onViewChange={setCompanion}
+        onOpenChange={setCompanionOpen}
+        chapterLabel={chapterLabel}
+        onReveal={(ref, i) => navigateToRef(ref, i)}
+        onReadCleanedUp={readingMode === "off" ? () => chooseReadingMode("clean") : undefined}
+        frontier={frontier}
+        endOfChapter={endOfChapter}
+        justStarted={justStarted}
+        roomForOffer={shown && plain && !focusMode}
+      />
+      <ReaderPopovers
+        filePath={filePath}
+        title={title}
+        lexicon={lexicon}
+        chapterLabel={chapterLabel}
+        card={entityCard}
+        onCardChange={setEntityCard}
+        menu={entityMenu}
+        onMenuChange={setEntityMenu}
+        define={define}
+        onDefineChange={setDefine}
+        findEntityByName={findEntityByName}
+        onSimulate={startSimulate}
+        onCompanion={setCompanion}
+        onOpenWiki={openWiki}
+        recapOnReopen={!!prefs?.recapOnReopen}
+        spokenRecap={spokenRecap}
+        onSpokenRecapClose={() => setSpokenRecap((cur) => ({ ...cur, open: false }))}
+        speech={speech}
+        onListen={tts.actions.pause}
+      />
+      <NoticeToast notice={notice} onHide={hideNotice} className="bottom-26" />
+    </div>
+  );
+}
 
-      {/* In-place Define / Translate */}
-      {define && (
-        <DefinePopover
-          term={define.text}
-          sentence={define.sentence}
-          anchorRect={define.rect}
-          filePath={filePath}
-          bookTitle={title}
-          ref={define.ref}
-          onClose={() => setDefine(null)}
-          onWhoIs={(name) => {
-            const rect = rectOf(define.rect);
-            setDefine(null);
-            setEntityCard({ entityId: findEntityByName(name), name, rect });
-          }}
-        />
-      )}
-
-      {/* "Previously on…" when reopening after a while (per-book pref) */}
-      {prefs?.recapOnReopen && (
-        <RecapSheet
-          filePath={filePath}
-          bookTitle={title}
-          onEntityClick={(id, rect) => setEntityCard({ entityId: id, rect })}
-          speech={recapSpeech}
-          onListen={tts.actions.pause}
-        />
-      )}
-      {spokenRecap.id > 0 && (
-        <RecapSheet
-          key={spokenRecap.id}
-          filePath={filePath}
-          bookTitle={title}
-          open={spokenRecap.open}
-          onClose={() => setSpokenRecap((r) => ({ ...r, open: false }))}
-          onEntityClick={(id, rect) => setEntityCard({ entityId: id, rect })}
-          speech={recapSpeech}
-          listen
-        />
-      )}
+/** While the text is on its way. Shown only when it takes a moment, so quick chapters don't flicker. */
+function Opening({ slow }: { slow: boolean }) {
+  return (
+    <div role="status" aria-label="Opening the book" className={`mx-auto max-w-2xl animate-fade-in px-8 pt-20 ${slow ? "" : "[animation-delay:400ms] [animation-fill-mode:backwards]"}`}>
+      <div className="h-8 w-2/3 rounded-md bg-fill-secondary" />
+      {[100, 96, 88, 0, 100, 92, 64].map((w, i) => (
+        <div key={i} className="mt-5 h-4 rounded-sm bg-fill-tertiary" style={{ width: `${w}%` }} />
+      ))}
     </div>
   );
 }

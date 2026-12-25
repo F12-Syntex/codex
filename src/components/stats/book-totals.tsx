@@ -1,62 +1,48 @@
 "use client";
 
-/** BookTotals — books ranked by reading time, each with a bar relative to the first. */
+/** Books ranked by reading time in two columns, each with a bar relative to the first. */
 
-import * as React from "react";
 import type { BookTotal } from "@shared/stats/types";
-import type { MockItem } from "@/lib/mock-data";
+import { Cover } from "@/components/shell/cover";
+import { useLibrary } from "@/components/shell/library-context";
 import { formatDuration, plural } from "@/lib/stats/format";
 import { cn } from "@/lib/utils";
 
-export interface BookTotalsProps {
-  books: BookTotal[];
-  itemsByPath: Map<string, MockItem>;
-  onOpenItem: (item: MockItem) => void;
-}
-
-export function BookTotals({ books, itemsByPath, onOpenItem }: BookTotalsProps) {
+export function BookTotals({ books }: { books: BookTotal[] }) {
+  const { byPath, showBook } = useLibrary();
   const max = books[0]?.seconds ?? 0;
   return (
-    <ol className="-mx-2 flex flex-col">
-      {books.map((b) => {
-        const item = itemsByPath.get(b.filePath);
+    <ol
+      className="-mx-3 grid gap-x-8 @3xl:grid-flow-col @3xl:grid-cols-2"
+      // Ranks run down the first column, then down the second.
+      style={{ gridTemplateRows: `repeat(${Math.ceil(books.length / 2)}, auto)` }}
+    >
+      {books.map((b, i) => {
+        const item = byPath.get(b.filePath);
+        const title = item?.title || b.title || "Untitled";
         const row = (
           <>
-            <span
-              aria-hidden
-              className="hairline h-11 w-8 shrink-0 overflow-hidden rounded-xs bg-fill-secondary bg-cover bg-center"
-              style={item?.cover ? undefined : item ? { background: item.gradient } : undefined}
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element -- local cover data */}
-              {item?.cover && <img src={item.cover} alt="" loading="lazy" className="size-full object-cover" />}
-            </span>
+            <span className="w-4 shrink-0 text-center text-base text-label-secondary tabular-nums">{i + 1}</span>
+            <Cover src={item?.cover ?? ""} title={title} className="w-10 rounded-xs" />
             <span className="min-w-0 flex-1">
-              <span className="flex items-baseline justify-between gap-4">
-                <span className="truncate text-headline text-label">{item?.title || b.title || "Untitled"}</span>
-                <span className="shrink-0 text-sm tabular-nums text-label">{formatDuration(b.seconds)}</span>
+              <span className="block truncate text-headline text-label">{title}</span>
+              <span aria-hidden className="mt-2 block h-1 overflow-hidden rounded-full bg-fill">
+                <span className="block h-full bg-label-tertiary" style={{ width: `${max ? Math.max(1, (b.seconds / max) * 100) : 0}%` }} />
               </span>
-              <span className="mt-1.5 flex items-center gap-4">
-                <span aria-hidden className="h-1.5 flex-1 overflow-hidden rounded-full bg-fill-tertiary">
-                  <span className="block h-full rounded-full bg-brand" style={{ width: `${max ? Math.max(1, (b.seconds / max) * 100) : 0}%` }} />
-                </span>
-                <span className="shrink-0 text-xs tabular-nums text-label-secondary">
-                  {plural(b.days, "day")}, {plural(b.pages, "page")}
-                </span>
-              </span>
+            </span>
+            <span className="shrink-0 text-right text-sm text-label-secondary tabular-nums" title={`${plural(b.days, "day")}, ${plural(b.pages, "page")}`}>
+              {formatDuration(b.seconds)}
+              <span className="block text-xs">{plural(b.pages, "page")}</span>
             </span>
           </>
         );
-        const cls = "flex w-full items-center gap-3 rounded-md px-2 py-2 text-left";
+        const cls = "flex h-19 w-full items-center gap-3.5 rounded-md px-3 text-left";
         return (
-          <li key={b.filePath}>
-            {item ? (
-              <button type="button" onClick={() => onOpenItem(item)} className={cn(cls, "focus-ring transition-colors duration-150 hover:bg-fill-quaternary")}>
-                {row}
-              </button>
-            ) : (
+          <li key={b.filePath} className="min-w-0">
+            {item
+              ? <button type="button" onClick={() => showBook(item)} className={cn(cls, "focus-ring transition-colors duration-150 hover:bg-fill-secondary")}>{row}</button>
               // Removed from the library: its time still counts, but there is nothing to open.
-              <div className={cls}>{row}</div>
-            )}
+              : <div className={cls}>{row}</div>}
           </li>
         );
       })}

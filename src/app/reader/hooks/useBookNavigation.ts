@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Finding and moving around inside the open book: the Find panel, Go to, footnotes and links in
+ * Finding and moving around inside the open book: Find (in the sleeve), Go to, footnotes and links in
  * the text, the image viewer, and Back/Forward. The reader wires this hook once and renders
  * `<NavigationLayer nav={…}>`; everything here moves the page through the reader's own
  * `navigate`/`openChapter`, which report jumps as jumps, so none of it advances the spoiler frontier.
@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { paraAtFraction, type GoToTarget, type Place } from "@shared/find/navigation";
 import type { BookContentV2, Lexicon, ParaId, ParaLink, SourceChapter } from "@shared/pipeline/types";
 import { applyLexicon } from "@shared/pipeline/lexicon";
+import { readerParked } from "@/lib/shell/reader-session";
 import { modalOpen } from "@/lib/shortcuts";
 import { linkByRef, noteHtml } from "@shared/pipeline/links";
 import type { NoteView } from "../components/navigate/NotePopover";
@@ -51,8 +52,6 @@ interface Options {
   revealing: boolean;
   navigate: (ref: { chapterId: string; paraId: ParaId }, chapterIndex: number, extra?: JumpExtra) => void;
   openChapter: (chapterIndex: number, extra?: { quiet?: boolean; held?: boolean }) => void;
-  otherPanelOpen: boolean;
-  closeOtherPanels: () => void;
   /** The speed reader owns the window. */
   suspended: boolean;
 }
@@ -60,8 +59,6 @@ interface Options {
 /** Page turns after which "Back to where you were" gives up. */
 const TURNS_TO_SETTLE = 3;
 const LANDING_MS = 1600;
-/** The page slide (300ms) has settled by then. */
-const PAGE_TURN_MS = 340;
 
 /** The line a link points at. A list of notes is one paragraph: only its own line, not the ones around it. */
 function landingRange(root: HTMLElement, at: { paraId: ParaId; at: number }): Range | null {
@@ -80,7 +77,7 @@ function landingRange(root: HTMLElement, at: { paraId: ParaId; at: number }): Ra
 }
 
 export function useBookNavigation(o: Options) {
-  const { filePath, contentRef, book, source, lexicon, history, currentChapter, currentPage, visibleRange, titleOf, numberOf, revealing, navigate, openChapter, otherPanelOpen, closeOtherPanels, suspended } = o;
+  const { filePath, contentRef, book, source, lexicon, history, currentChapter, currentPage, visibleRange, titleOf, numberOf, revealing, navigate, openChapter, suspended } = o;
   const searchable = !!book && !book.isImageBook;
 
   const [findOpen, setFindOpen] = useState(false);
@@ -92,13 +89,12 @@ export function useBookNavigation(o: Options) {
   const [offerBack, setOfferBack] = useState(false);
   const turnsRef = useRef(0);
 
-  // One panel at a time: whichever opened last wins. A note belongs to the page it was opened on.
+  // A note belongs to the page it was opened on.
   const page = `${currentChapter}:${currentPage}`;
-  const [prev, setPrev] = useState({ otherPanelOpen, page });
-  if (prev.otherPanelOpen !== otherPanelOpen || prev.page !== page) {
-    setPrev({ otherPanelOpen, page });
-    if (otherPanelOpen && !prev.otherPanelOpen) setFindOpen(false);
-    if (prev.page !== page) setNote(null);
+  const [notePage, setNotePage] = useState(page);
+  if (notePage !== page) {
+    setNotePage(page);
+    setNote(null);
   }
 
   // ── Jumping ──
@@ -177,33 +173,14 @@ export function useBookNavigation(o: Options) {
   useEffect(() => { matcherRef.current = find.matcher; });
   useFindHighlights(contentRef, find.matcher, find.activeHit);
 
-  // In a narrow window the panel floats over part of the text (it never moves, §13.6). If the match
-  // just reached is underneath, dock the panel to the other edge.
-  const [findSide, setFindSide] = useState<"left" | "right">("left");
-  const activeHit = find.activeHit;
-  useEffect(() => {
-    if (!findOpen || !activeHit || revealing) return;
-    const t = setTimeout(() => {
-      const range = Array.from(CSS.highlights?.get("codex-find-current") ?? [])[0] as Range | undefined;
-      const r = range?.getClientRects()[0];
-      if (!r) return;
-      const under = (panel: DOMRect | undefined) => !!panel && r.right > panel.left && r.left < panel.right && r.bottom > panel.top && r.top < panel.bottom;
-      if (under(document.querySelector("[data-find-panel]")?.getBoundingClientRect())) setFindSide((s) => (s === "left" ? "right" : "left"));
-    }, PAGE_TURN_MS);
-    return () => clearTimeout(t);
-  }, [findOpen, activeHit, revealing, currentPage, currentChapter]);
-
   const closeFind = useCallback(() => setFindOpen(false), []);
   const openFind = useCallback(() => {
     if (!searchable) return;
-    closeOtherPanels();
     endGroup();
     setNote(null);
-    setFindSide("left");
     setFindOpen(true);
     setFindFocus((k) => k + 1);
-  }, [searchable, closeOtherPanels, endGroup]);
-  const toggleFind = useCallback(() => (findOpen ? closeFind() : openFind()), [findOpen, closeFind, openFind]);
+  }, [searchable, endGroup]);
   const step = find.step;
 
   // ── Go to ──
@@ -272,7 +249,7 @@ export function useBookNavigation(o: Options) {
   useEffect(() => {
     if (suspended) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || modalOpen()) return;
+      if (readerParked() || e.defaultPrevented || modalOpen()) return;
       const mod = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey;
       const key = e.key.toLowerCase();
       let act: (() => void) | null = null;
@@ -290,11 +267,13 @@ export function useBookNavigation(o: Options) {
   }, [suspended, searchable, book, openFind, back, forward, findOpen, step]);
 
   return {
-    find, findOpen, findFocus, findSide, toggleFind, closeFind,
+    find, findOpen, findFocus, openFind, closeFind, searchable,
     goToOpen, openGoTo: useCallback(() => setGoToOpen(true), []), closeGoTo: useCallback(() => setGoToOpen(false), []), goToChapters, goTo,
     note, closeNote: useCallback(() => setNote(null), []), followLink, jumpToTarget,
     externalUrl, closeExternal: useCallback(() => setExternalUrl(null), []),
     viewer, setViewer,
+    /** Close whatever is open over the page (the book went behind the library). */
+    dismissAll: useCallback(() => { setNote(null); setExternalUrl(null); setViewer(null); setGoToOpen(false); }, []),
     offerBack: offerBack && history.canGoBack && !findOpen && !suspended,
     dismissBack: useCallback(() => setOfferBack(false), []),
     back, forward, onPageTurn, titleOf,

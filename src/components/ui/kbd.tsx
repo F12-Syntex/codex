@@ -12,8 +12,7 @@ export function Kbd({ children, className, ...props }: React.ComponentProps<"kbd
     <kbd
       data-slot="kbd"
       className={cn(
-        "inline-flex h-5 min-w-5 shrink-0 select-none items-center justify-center gap-0.5 rounded-xs bg-fill-tertiary px-1.5 font-sans text-2xs font-medium leading-none whitespace-nowrap text-label-secondary",
-        "shadow-[inset_0_0_0_0.5px_var(--separator-strong),inset_0_-1px_0_0_var(--separator)]",
+        "inline-flex h-5 min-w-5 shrink-0 select-none items-center justify-center gap-0.5 rounded-xs bg-fill-secondary px-1.5 font-sans text-2xs font-medium leading-none whitespace-nowrap text-label-secondary",
         "[&_svg]:size-3 [&_svg]:shrink-0",
         className,
       )}

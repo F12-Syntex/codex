@@ -1,38 +1,41 @@
+import { FONT_FACE_CSS } from "./reader/lib/constants";
 import type { Metadata } from "next";
-import { Geist, Geist_Mono, Inter, Source_Serif_4 } from "next/font/google";
+import { Geist_Mono, Literata, Wix_Madefor_Display, Wix_Madefor_Text } from "next/font/google";
 import { MotionConfig } from "motion/react";
 import "./globals.css";
-
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
 
 const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
   subsets: ["latin"],
 });
 
-/** Display serif — feeds `--font-display` (globals.css). Keeps the optical-size axis. */
-const sourceSerif = Source_Serif_4({
-  variable: "--font-serif",
+/** Titles, big numbers and buttons: feeds `--font-display` (globals.css). */
+const wixDisplay = Wix_Madefor_Display({
+  variable: "--font-wix-display",
+  subsets: ["latin"],
+  display: "swap",
+});
+
+/** Everything else in the interface: feeds `--font-ui`. */
+const wixText = Wix_Madefor_Text({
+  variable: "--font-wix-text",
+  subsets: ["latin"],
+  style: ["normal", "italic"],
+  display: "swap",
+});
+
+/** Words from a book, wherever they are shown: feeds `--font-book`. */
+const literata = Literata({
+  variable: "--font-literata",
   subsets: ["latin"],
   axes: ["opsz"],
   style: ["normal", "italic"],
   display: "swap",
 });
 
-/** UI sans fallback for non-Apple platforms — feeds `--font-ui`. */
-const inter = Inter({
-  variable: "--font-inter",
-  subsets: ["latin"],
-  axes: ["opsz"],
-  display: "swap",
-});
-
 export const metadata: Metadata = {
   title: "Codex",
-  description: "Codex — a quiet library for your books and manga",
+  description: "Codex — read, listen and remember your books",
   icons: { icon: "/codex-logo.svg" },
 };
 
@@ -41,15 +44,16 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  // Theme attributes (data-accent / data-appearance / data-tint / data-cursor),
-  // the custom-accent / radius / font / surface-opacity vars and color-scheme
-  // are set on <html> at runtime by each window, so portals inherit them.
+  // Theme attributes (data-accent / data-appearance / data-cursor), the
+  // custom accent and color-scheme are set on <html> at runtime by each window, so portals inherit them.
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} ${sourceSerif.variable} ${inter.variable}`}
+      className={`${geistMono.variable} ${wixDisplay.variable} ${wixText.variable} ${literata.variable}`}
     >
-      <body className="bg-canvas font-sans text-sm text-label antialiased select-none">
+      <body className="bg-canvas font-sans text-base text-label antialiased select-none">
+        {/* Reading typefaces (one registry: @shared/reader-fonts). */}
+        <style dangerouslySetInnerHTML={{ __html: FONT_FACE_CSS }} />
         {/* Every window: motion (incl. exits and portaled overlays) honours
             prefers-reduced-motion, not just components that check it. */}
         <MotionConfig reducedMotion="user">

@@ -3,6 +3,7 @@ import path from "path";
 import { app } from "electron";
 import { wrapBetterSqlite, type SqlDb } from "./db/sql";
 import { runMigrations } from "./db/migrate";
+import { shownItems } from "./shared/features";
 import { applyPendingRestore } from "./library/files/backup";
 import * as wiki from "./knowledge/store";
 import type {
@@ -329,7 +330,7 @@ export function initDatabase(): void {
 // ── Items ──────────────────────────────────────────
 
 export function getAllItems(section: string): LibraryItem[] {
-  const stmt = db.prepare("SELECT * FROM items WHERE section = ? ORDER BY addedAt DESC");
+  const stmt = db.prepare(`SELECT * FROM items WHERE section = ? AND ${shownItems()} ORDER BY addedAt DESC`);
   return stmt.all(section) as LibraryItem[];
 }
 

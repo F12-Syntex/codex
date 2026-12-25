@@ -1,17 +1,16 @@
 "use client";
 
 /**
- * ReaderNotes — everything about highlights and notes that floats over the page: the Notebook
- * panel, the popover on a highlight, the share card and the undo toast. The reader passes its
- * state hooks; this component owns what changing or removing an entry means for each kind.
+ * Highlights and notes of the open book: the notes column, the popover on a highlight and the share
+ * card. The reader passes its state hooks; this component owns what changing or removing an entry
+ * means for each kind.
  */
 
 import { useCallback, useEffect, useState } from "react";
-import { AnimatePresence } from "motion/react";
 import type { ParaRef } from "@shared/pipeline/types";
 import type { NoteItem } from "@shared/notes/types";
 import { useLastHighlightColor } from "@/components/notes/colors";
-import { NoticeToast, useNotice } from "@/components/notes/NoticeToast";
+import type { Notice } from "@/components/notes/NoticeToast";
 import { ShareCardModal } from "@/components/notes/ShareCardModal";
 import { book } from "@/lib/book/bridge";
 import type { CardContent } from "@/lib/notes/share-card";
@@ -32,22 +31,21 @@ interface ReaderNotesProps {
   bookmarkState: ReturnType<typeof useBookmarks>;
   open: boolean;
   onClose: () => void;
-  /** Another reader panel is up: the Notebook gives way (one panel at a time). */
-  otherPanelOpen: boolean;
   /** The highlight the reader clicked. */
   target: MarkTarget | null;
   onTargetChange: (t: MarkTarget | null) => void;
   onJump: (ref: ParaRef, chapterIndex: number) => void;
+  /** One line for the reader's toast. */
+  notify: (n: Notice) => void;
 }
 
 export function ReaderNotes({
-  filePath, title, author, titles, highlights, anchorsState, bookmarkState, open, onClose, otherPanelOpen, target, onTargetChange, onJump,
+  filePath, title, author, titles, highlights, anchorsState, bookmarkState, open, onClose, target, onTargetChange, onJump, notify: show,
 }: ReaderNotesProps) {
   const [items, setItems] = useState<NoteItem[] | null>(null);
   const [version, setVersion] = useState(0);
   const [card, setCard] = useState<CardContent | null>(null);
   const [, setLastColor] = useLastHighlightColor();
-  const { notice, show, hide } = useNotice();
   const { anchors, comments } = anchorsState;
   const { bookmarks } = bookmarkState;
   const refresh = useCallback(() => setVersion((v) => v + 1), []);
@@ -66,10 +64,6 @@ export function ReaderNotes({
     );
     return () => { alive = false; };
   }, [active, filePath, highlights.items, anchors, comments, bookmarks, version]);
-
-  useEffect(() => {
-    if (open && otherPanelOpen) onClose();
-  }, [open, otherPanelOpen, onClose]);
 
   const share = (n: NoteItem) => {
     onTargetChange(null);
@@ -131,10 +125,8 @@ export function ReaderNotes({
   return (
     <>
       <HighlightStyles />
-      <AnimatePresence>
-        {open && !otherPanelOpen && (
+        {open && (
           <NotebookPanel
-            key="notebook"
             filePath={filePath}
             items={items}
             titles={titles}
@@ -148,7 +140,6 @@ export function ReaderNotes({
             onClose={onClose}
           />
         )}
-      </AnimatePresence>
       {target && picked && (
         <HighlightPopover
           key={picked.key}
@@ -165,7 +156,6 @@ export function ReaderNotes({
         />
       )}
       <ShareCardModal content={card} onClose={() => setCard(null)} />
-      <NoticeToast notice={notice} onHide={hide} />
     </>
   );
 }

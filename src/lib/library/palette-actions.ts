@@ -1,4 +1,4 @@
-import type { LucideIcon } from "lucide-react";
+import type { Icon } from "@/components/icons";
 
 export type PaletteGroup = "Actions" | "Go to" | "Appearance";
 
@@ -8,7 +8,7 @@ export interface PaletteAction {
   /** May depend on what is typed, e.g. (q) => `Search inside books for “${q}”`. */
   title: string | ((query: string) => string);
   group: PaletteGroup;
-  icon: LucideIcon;
+  icon: Icon;
   /** Extra words that find it ("night" for Dark). */
   keywords?: string;
   /** Colour dot instead of the icon. */

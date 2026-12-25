@@ -42,25 +42,25 @@ export function SimplifyModal({ open, onClose, selection, bookTitle, onReadClean
   useDialogKeys(open);
 
   return (
-    <GlassModal open={open} onClose={onClose} title="Simplify" subtitle={HINT[level]} width={820}>
+    <GlassModal open={open} onClose={onClose} title="In simpler words" subtitle={HINT[level]} width={820}>
       <GlassModal.Body className="space-y-4 pt-1">
         <SegmentedControl size="sm" value={level} onValueChange={setLevel} options={LEVELS} aria-label="How simple" />
         <div className="grid grid-cols-2 gap-5">
           <section aria-label="Original" className="space-y-1.5">
-            <h3 className="text-headline text-label-secondary">Original</h3>
-            <p className="font-display text-base leading-relaxed whitespace-pre-line text-label-secondary">{text}</p>
+            <h3 className="text-base font-bold text-label">Original</h3>
+            <p className="font-book text-lg whitespace-pre-line text-label-secondary">{text}</p>
           </section>
           <section aria-label="Simplified" className="space-y-1.5">
-            <h3 className="text-headline text-label-secondary">In plain words</h3>
-            <JobState job={job} loading="Rewriting…" onRetry={() => start(level)} />
+            <h3 className="text-base font-bold text-label">Simpler</h3>
+            <JobState job={job} loading="Rewriting" onRetry={() => start(level)} />
             {job.status === "done" && job.output && (
-              <p className="font-display text-base leading-relaxed whitespace-pre-line text-label">{t(job.output.text)}</p>
+              <p className="font-book text-lg whitespace-pre-line text-label">{t(job.output.text)}</p>
             )}
           </section>
         </div>
         {onReadCleanedUp && (
-          <div className="flex items-center justify-between gap-3 rounded-lg bg-fill-quaternary px-3 py-2">
-            <p className="text-xs text-label-secondary">Is the whole book hard going? Cleaned up smooths every chapter and keeps the author’s voice.</p>
+          <div className="flex items-center justify-between gap-4 border-t border-separator pt-4">
+            <p className="text-sm text-label-secondary">Is the whole book hard going? Cleaned up smooths every chapter and keeps the author’s voice.</p>
             <Button size="sm" variant="secondary" onClick={() => { onReadCleanedUp(); onClose(); }}>Read it cleaned up</Button>
           </div>
         )}

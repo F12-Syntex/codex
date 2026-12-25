@@ -6,10 +6,8 @@
  */
 
 import * as React from "react";
-import { BookOpenCheck, Library } from "lucide-react";
 import type { SeriesCatchupInput, SeriesCatchupOutput, SeriesPlan, SeriesPlanVolume } from "@shared/assistant/types";
 import { Priority } from "@shared/ai/types";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { GlassModal } from "@/components/ui/glass-modal";
 import { ShimmerText } from "@/components/ui/shimmer-text";
@@ -73,25 +71,25 @@ export function SeriesCatchupModal({ open, onClose, filePath, bookTitle }: {
     >
       <GlassModal.Body className="space-y-4 pt-1">
         {failed && (
-          <div role="alert" className="flex items-center justify-between gap-3 rounded-lg bg-fill-quaternary p-3">
+          <div role="alert" className="flex items-center justify-between gap-4">
             <p className="text-sm text-label-secondary">{failed}</p>
-            <Button size="sm" variant="secondary" onClick={load}>Retry</Button>
+            <Button size="sm" variant="secondary" onClick={load}>Try again</Button>
           </div>
         )}
-        {plan === undefined && !failed && <p role="status" className="py-6 text-sm"><ShimmerText>Checking your earlier volumes…</ShimmerText></p>}
+        {plan === undefined && !failed && <p role="status" className="py-6 text-sm"><ShimmerText>Checking your earlier volumes</ShimmerText></p>}
         {plan === null && (
-          <Notice icon={<Library strokeWidth={1.75} />} title="No earlier volumes">
+          <Notice title="No earlier volumes">
             There are no earlier books of this series in your library.
           </Notice>
         )}
         {plan && !plan.enough && (
-          <Notice icon={<BookOpenCheck strokeWidth={1.75} />} title="Not enough to go on">
+          <Notice title="Not enough to go on">
             You haven’t finished a chapter of the earlier books in Codex, so there is nothing to look back on. It only uses what you have read here.
           </Notice>
         )}
         {plan && !out && !job.busy && job.status !== "error" && <VolumeList volumes={plan.volumes} />}
         {planning && (
-          <p className="text-sm leading-relaxed text-label-secondary">
+          <p className="text-sm text-label-secondary">
             {job.status === "cancelled" && "Stopped. Chapters summarised so far are kept. "}
             {missing === 0
               ? "Every chapter you read already has a summary."
@@ -102,8 +100,8 @@ export function SeriesCatchupModal({ open, onClose, filePath, bookTitle }: {
           <JobState
             job={job}
             loading={job.progress && job.progress.total > 1 && job.progress.done < job.progress.total - 1
-              ? `Summarising chapter ${job.progress.done + 1} of ${job.progress.total - 1}…`
-              : "Putting the story together…"}
+              ? `Summarising chapter ${job.progress.done + 1} of ${job.progress.total - 1}`
+              : "Putting the story together"}
             onRetry={() => start(depth)}
           />
         )}
@@ -111,21 +109,21 @@ export function SeriesCatchupModal({ open, onClose, filePath, bookTitle }: {
           <div className="space-y-5">
             {out.volumes.map((v) => (
               <section key={v.number} className="space-y-2">
-                <h3 className="flex items-baseline gap-2 text-headline text-label">
+                <h3 className="flex items-baseline gap-2 text-base font-bold text-label">
                   <span className="min-w-0 truncate">{v.title}</span>
                   {v.chaptersRead < v.chaptersTotal && (
-                    <span className="shrink-0 text-xs font-normal text-label-tertiary tabular-nums">first {plural(v.chaptersRead, "chapter")}</span>
+                    <span className="shrink-0 text-xs font-normal text-label-secondary tabular-nums">first {plural(v.chaptersRead, "chapter")}</span>
                   )}
                 </h3>
-                <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-label marker:text-label-tertiary">
+                <ul className="list-disc space-y-1.5 pl-5 text-sm text-label marker:text-label-secondary">
                   {v.bullets.map((b, i) => <li key={i}>{t(b)}</li>)}
                 </ul>
               </section>
             ))}
             {out.openThreads.length > 0 && (
               <section className="space-y-2">
-                <h3 className="text-headline text-label">Still open</h3>
-                <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-label-secondary marker:text-label-tertiary">
+                <h3 className="text-base font-bold text-label">Still open</h3>
+                <ul className="list-disc space-y-1.5 pl-5 text-sm text-label-secondary marker:text-label-secondary">
                   {out.openThreads.map((b, i) => <li key={i}>{t(b)}</li>)}
                 </ul>
               </section>
@@ -135,8 +133,8 @@ export function SeriesCatchupModal({ open, onClose, filePath, bookTitle }: {
       </GlassModal.Body>
       {planning && (
         <GlassModal.Footer>
-          {missing > 0 && <Button variant="secondary" onClick={() => start("quick")}>Quick · {plural(plan.requests.quick, "request")}</Button>}
-          <Button onClick={() => start("full")}>{missing > 0 ? "Full" : "Catch me up"} · {plural(plan.requests.full, "request")}</Button>
+          {missing > 0 && <Button variant="secondary" onClick={() => start("quick")}>Quick, {plural(plan.requests.quick, "request")}</Button>}
+          <Button onClick={() => start("full")}>{missing > 0 ? "Full" : "Catch me up"}, {plural(plan.requests.full, "request")}</Button>
         </GlassModal.Footer>
       )}
     </GlassModal>
@@ -145,12 +143,12 @@ export function SeriesCatchupModal({ open, onClose, filePath, bookTitle }: {
 
 function VolumeList({ volumes }: { volumes: SeriesPlanVolume[] }) {
   return (
-    <ul className="divide-y divide-separator overflow-hidden rounded-lg bg-fill-quaternary hairline">
+    <ul className="divide-y divide-separator">
       {volumes.map((v) => (
-        <li key={v.filePath} className="flex min-h-11 items-center gap-3 px-3 py-2">
-          <span className="w-5 shrink-0 text-right text-sm tabular-nums text-label-tertiary">{v.number}</span>
+        <li key={v.filePath} className="flex min-h-11 items-center gap-3 py-2">
+          <span className="w-5 shrink-0 text-sm tabular-nums text-label-secondary">{v.number}</span>
           <span className="min-w-0 flex-1 truncate text-sm text-label">{v.title}</span>
-          <Badge variant={v.state === "read" ? "success" : "default"}>{volumeState(v)}</Badge>
+          <span className="shrink-0 text-xs text-label-secondary tabular-nums">{volumeState(v)}</span>
         </li>
       ))}
     </ul>

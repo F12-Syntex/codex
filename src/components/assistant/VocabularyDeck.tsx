@@ -1,17 +1,11 @@
 "use client";
 
-/**
- * VocabularyDeck — review saved words with SM-2 (AI_AUDIT §6 F4), as a GlassModal.
- *
- * Adapted from 21st.dev "Spaced Repetition Flashcards" (klyv-ui, id 38653: SM-2 session queue,
- * per-button interval previews, 1–4 keyboard grading, cards below "Good" repeat in-session without
- * being rescheduled twice) and "Tilt Flip Card" (cesaroeduardo, id 12635: 3D front/back flip),
- * rebuilt on Codex Glass tokens with motion springs. Scheduling is `@shared/srs` in main.
- */
+/** Going over the words kept while reading: flash cards or fill in the blanks, and the whole list.
+ *  When a word comes back is decided in main (SM-2, `@shared/srs`). */
 
 import * as React from "react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { BookOpen, Check, Trash2 } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
+import { Trash2 } from "@/components/icons";
 import type { VocabItem } from "@shared/assistant/types";
 import { formatInterval, previewIntervals, SRS_GRADES, type SrsGrade } from "@shared/srs";
 import { GlassModal } from "@/components/ui/glass-modal";
@@ -21,6 +15,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { cn } from "@/lib/utils";
 import { useVocabDeck } from "@/lib/assistant/useVocab";
 import { DrillSession } from "@/components/companion/DrillSession";
+import { Notice, ProgressBar } from "@/components/companion/kit";
 
 const GRADE_LABEL: Record<SrsGrade, string> = { again: "Again", hard: "Hard", good: "Good", easy: "Easy" };
 
@@ -37,58 +32,26 @@ function Highlighted({ text, term }: { text: string; term: string }) {
   return (
     <>
       {text.slice(0, i)}
-      <mark className="rounded-xs bg-brand/15 px-0.5 text-label">{text.slice(i, i + term.length)}</mark>
+      <mark className="bg-transparent font-semibold text-label">{text.slice(i, i + term.length)}</mark>
       {text.slice(i + term.length)}
     </>
   );
 }
 
 function Flashcard({ item, revealed, onReveal }: { item: VocabItem; revealed: boolean; onReveal: () => void }) {
-  const reduce = useReducedMotion();
-  const face = "absolute inset-0 flex flex-col items-center justify-center gap-3 rounded-2xl bg-fill-quaternary px-6 py-5 text-center hairline [backface-visibility:hidden]";
   return (
-    <div className="relative h-60 w-full [perspective:1200px]">
-      <motion.button
-        type="button"
-        onClick={onReveal}
-        disabled={revealed}
-        aria-label={revealed ? undefined : "Show answer"}
-        className="focus-ring relative h-full w-full rounded-2xl [transform-style:preserve-3d] disabled:cursor-default"
-        initial={false}
-        animate={{ rotateY: revealed && !reduce ? 180 : 0 }}
-        transition={{ type: "spring", stiffness: 260, damping: 26 }}
-      >
-        {/* Front */}
-        <div className={cn(face, reduce && revealed && "invisible")}>
-          <span className="font-display text-2xl font-semibold text-label">{item.term}</span>
-          {item.context && (
-            <p className="line-clamp-3 max-w-sm font-display text-sm leading-relaxed text-label-secondary italic">
-              <Highlighted text={item.context} term={item.term} />
-            </p>
-          )}
-          <span className="mt-1 inline-flex items-center gap-1.5 text-2xs text-label-tertiary">
-            <Kbd>Space</Kbd> to reveal
-          </span>
-        </div>
-        {/* Back */}
-        <div className={cn(face, !reduce && "[transform:rotateY(180deg)]", reduce && !revealed && "invisible")}>
-          <div className="flex items-baseline gap-2">
-            <span className="font-display text-xl font-semibold text-label">{item.lemma ?? item.term}</span>
-          </div>
-          {item.definition ? (
-            <p className="max-w-sm text-sm leading-relaxed text-label">{item.definition}</p>
-          ) : (
-            <p className="text-sm text-label-tertiary">No definition saved.</p>
-          )}
-          {item.translation && <p className="font-display text-base text-brand">{item.translation}</p>}
-          {item.context && (
-            <p className="line-clamp-2 max-w-sm font-display text-xs leading-relaxed text-label-tertiary italic">
-              <Highlighted text={item.context} term={item.term} />
-            </p>
-          )}
-        </div>
-      </motion.button>
-    </div>
+    <button type="button" onClick={onReveal} disabled={revealed} className="focus-ring flex min-h-60 w-full flex-col justify-center rounded-xl bg-elevated px-8 py-6 text-left disabled:cursor-default">
+      <span className="font-display text-2xl font-bold text-label">{revealed ? item.lemma ?? item.term : item.term}</span>
+      {revealed && (
+        <span className="mt-2 block text-base text-label">{item.definition ?? "No meaning was kept with this word."}</span>
+      )}
+      {revealed && item.translation && <span className="mt-1 block text-base text-label-secondary">{item.translation}</span>}
+      {item.context && (
+        <span className="mt-4 line-clamp-3 font-book text-base text-label-secondary">
+          <Highlighted text={item.context} term={item.term} />
+        </span>
+      )}
+    </button>
   );
 }
 
@@ -141,7 +104,7 @@ export function VocabularyDeck({ open, onClose, filePath, scopeLabel }: Vocabula
     setRevealed(false);
   }, [card, turn, queue, deck]);
 
-  // Keyboard: Space reveals, 1–4 grade.
+  // Keyboard: Space reveals, 1 to 4 grade.
   React.useEffect(() => {
     if (!open || view !== "review" || !card) return;
     const onKey = (e: KeyboardEvent) => {
@@ -162,12 +125,12 @@ export function VocabularyDeck({ open, onClose, filePath, scopeLabel }: Vocabula
   // A new card graded Again or Hard comes back in this session, not "in 1 d".
   const isNew = !!card && card.srs.reps === 0 && card.srs.intervalDays === 0;
   const gradeHint = (g: SrsGrade) =>
-    !previews ? "repeat" : isNew && (g === "again" || g === "hard") ? "Again soon" : formatInterval(previews[g]);
+    !previews ? "Once more" : isNew && (g === "again" || g === "hard") ? "Again soon" : formatInterval(previews[g]);
   const total = queue ? done + queue.length : 0;
-  const subtitle = `${deck.stats.due} due · ${deck.stats.total} ${deck.stats.total === 1 ? "word" : "words"}${scopeLabel ? ` · ${scopeLabel}` : ""}`;
+  const subtitle = `${deck.stats.total} ${deck.stats.total === 1 ? "word" : "words"}, ${deck.stats.due} due${scopeLabel ? `, from ${scopeLabel}` : ""}`;
 
   return (
-    <GlassModal open={open} onClose={onClose} title="Vocabulary" subtitle={subtitle} width={520}>
+    <GlassModal open={open} onClose={onClose} title="Your words" subtitle={subtitle} width={520}>
       <GlassModal.Body className="pt-1">
         <SegmentedControl
           size="sm"
@@ -175,7 +138,7 @@ export function VocabularyDeck({ open, onClose, filePath, scopeLabel }: Vocabula
           value={view}
           onValueChange={setView}
           options={[
-            { value: "review", label: "Review", badge: deck.stats.due || undefined },
+            { value: "review", label: "Practise", badge: deck.stats.due || undefined },
             { value: "words", label: "All words" },
           ]}
         />
@@ -185,38 +148,13 @@ export function VocabularyDeck({ open, onClose, filePath, scopeLabel }: Vocabula
             <DrillSession due={deck.due} onGrade={deck.review} onExit={() => setDrilling(false)} />
           ) : card && queue ? (
             <div className="space-y-4">
-              <div className="flex items-center gap-2 text-2xs tabular-nums text-label-tertiary">
-                <div className="h-1 flex-1 overflow-hidden rounded-xs bg-fill-tertiary">
-                  <motion.div
-                    className="h-full rounded-xs bg-brand"
-                    initial={false}
-                    animate={{ width: `${total ? (done / total) * 100 : 0}%` }}
-                    transition={{ type: "spring", bounce: 0.2, duration: 0.45 }}
-                  />
-                </div>
-                <span>{done} / {total}{turn?.drill ? " · repeat" : ""}</span>
-              </div>
-              <AnimatePresence mode="popLayout" initial={false}>
-                <motion.div
-                  key={`${card.id}:${done}`}
-                  initial={reduce ? { opacity: 0 } : { opacity: 0, x: 40, rotate: 2 }}
-                  animate={{ opacity: 1, x: 0, rotate: 0 }}
-                  exit={reduce ? { opacity: 0 } : { opacity: 0, x: -40, rotate: -2 }}
-                  transition={{ type: "spring", stiffness: 380, damping: 32 }}
-                >
-                  <Flashcard item={card} revealed={revealed} onReveal={() => setRevealed(true)} />
-                </motion.div>
-              </AnimatePresence>
+              <ProgressBar value={total ? done / total : 0} label={`${done} of ${total}${turn?.drill ? ", once more" : ""}`} />
+              <motion.div key={`${card.id}:${done}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: reduce ? 0 : 0.12 }}>
+                <Flashcard item={card} revealed={revealed} onReveal={() => setRevealed(true)} />
+              </motion.div>
               <div className="h-12">
                 {revealed ? (
-                  <motion.div
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                    className="grid grid-cols-4 gap-2"
-                    role="group"
-                    aria-label="How well did you remember?"
-                  >
+                  <div className="grid grid-cols-4 gap-2" role="group" aria-label="How well did you remember?">
                     {SRS_GRADES.map((g, i) => (
                       <button
                         key={g}
@@ -224,88 +162,61 @@ export function VocabularyDeck({ open, onClose, filePath, scopeLabel }: Vocabula
                         onClick={() => void grade(g)}
                         aria-keyshortcuts={String(i + 1)}
                         className={cn(
-                          "focus-ring pressable flex h-12 flex-col items-center justify-center rounded-lg text-xs font-medium transition-colors duration-150",
-                          g === "again" && "bg-danger/12 text-danger hover:bg-danger/20",
-                          g === "hard" && "bg-fill-tertiary text-label hover:bg-fill-secondary",
-                          g === "good" && "bg-brand text-brand-fg shadow-[0_0_20px_-8px_var(--accent-brand)]",
-                          g === "easy" && "bg-success/15 text-success hover:bg-success/22",
+                          "focus-ring flex h-12 flex-col items-center justify-center rounded-md text-sm font-semibold transition-colors duration-150",
+                          g === "good" ? "bg-brand text-brand-fg hover:brightness-108" : "bg-fill-secondary text-label hover:bg-fill",
                         )}
                       >
                         {GRADE_LABEL[g]}
-                        <span className="text-2xs tabular-nums opacity-75">{gradeHint(g)}</span>
+                        <span className="text-xs font-normal tabular-nums">{gradeHint(g)}</span>
                       </button>
                     ))}
-                  </motion.div>
+                  </div>
                 ) : (
-                  <Button variant="secondary" className="h-12 w-full" onClick={() => setRevealed(true)}>Show answer</Button>
+                  <Button variant="secondary" className="h-12 w-full" onClick={() => setRevealed(true)}>Show the meaning <Kbd>Space</Kbd></Button>
                 )}
               </div>
             </div>
           ) : (
-            <div className="flex flex-col items-center gap-3 py-10 text-center">
-              <motion.div
-                initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.8 }}
-                animate={{ opacity: 1, scale: 1 }}
-                transition={{ type: "spring", stiffness: 300, damping: 22 }}
-                className={cn("flex size-12 items-center justify-center rounded-full", queue ? "bg-success/15 text-success" : "bg-fill-tertiary text-label-tertiary")}
-              >
-                {queue ? <Check className="size-5" strokeWidth={2.25} /> : <BookOpen className="size-5" />}
-              </motion.div>
-              <div className="space-y-1">
-                <p className="text-title font-display text-label">
-                  {queue ? "All caught up" : deck.stats.total === 0 ? "No words yet" : deck.due.length ? `${deck.due.length} ${deck.due.length === 1 ? "word is" : "words are"} due` : "Nothing due right now"}
-                </p>
-                <p className="text-xs text-label-secondary">
-                  {deck.stats.total === 0
-                    ? "Select a word while reading and choose Define → Save word."
-                    : queue
-                      ? `You reviewed ${done} ${done === 1 ? "card" : "cards"}.`
-                      : deck.due.length > 0
-                        ? "Review them now, or come back any time."
-                        : "Come back later; cards return when they’re due."}
-                </p>
-              </div>
-              {deck.due.length > 0 && (
-                <div className="flex gap-2">
-                  <Button onClick={startSession}>{queue ? "Review again" : "Start review"}</Button>
+            <Notice
+              title={queue ? "All caught up" : deck.stats.total === 0 ? "No words yet" : deck.due.length ? `${deck.due.length} ${deck.due.length === 1 ? "word is" : "words are"} due` : "Nothing due today"}
+              action={deck.due.length > 0 && (
+                <>
+                  <Button onClick={startSession}>{queue ? "Go again" : "Start"}</Button>
                   <Button variant="secondary" onClick={() => setDrilling(true)}>Fill in the blanks</Button>
-                </div>
+                </>
               )}
-            </div>
+            >
+              {deck.stats.total === 0 ? "Select a word while you read, choose Define, then Keep this word."
+                : queue ? `You went over ${done} ${done === 1 ? "card" : "cards"}.`
+                : deck.due.length > 0 ? "Go over them now, or come back any time."
+                : "Each word comes back when it is time to see it again."}
+            </Notice>
           )
         ) : deck.items.length === 0 ? (
-          <p className="py-10 text-center text-sm text-label-tertiary">No saved words yet.</p>
+          <Notice title="No words yet">Select a word while you read, choose Define, then Keep this word.</Notice>
         ) : (
-          <ul className="divide-y divide-separator overflow-hidden rounded-lg bg-fill-quaternary hairline">
-            {deck.items.map((it, i) => {
+          <ul className="divide-y divide-separator">
+            {deck.items.map((it) => {
               const due = it.srs.dueAt <= now;
               return (
-                <motion.li
-                  key={it.id}
-                  initial={reduce ? false : { opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: Math.min(i, 12) * 0.025, duration: 0.2 }}
-                  className="group flex min-h-11 items-center gap-3 px-3 py-2"
-                >
+                <li key={it.id} className="group flex min-h-13 items-center gap-3 py-2">
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-baseline gap-2">
-                      <span className="truncate text-headline text-label">{it.term}</span>
-                      {it.translation && <span className="truncate text-xs text-brand">{it.translation}</span>}
-                    </div>
+                    <p className="truncate text-sm font-semibold text-label">{it.term}{it.translation && <span className="font-normal text-label-secondary">, {it.translation}</span>}</p>
                     {it.definition && <p className="truncate text-xs text-label-secondary">{it.definition}</p>}
                   </div>
-                  <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-2xs tabular-nums", due ? "bg-brand/15 text-brand" : "bg-fill-tertiary text-label-tertiary")}>
-                    {due ? "Due" : formatInterval(Math.max(1, Math.round((it.srs.dueAt - now) / 86_400_000)))}
+                  <span className={cn("shrink-0 text-xs tabular-nums", due ? "font-semibold text-brand" : "text-label-secondary")}>
+                    {due ? "Due" : `In ${formatInterval(Math.max(1, Math.round((it.srs.dueAt - now) / 86_400_000)))}`}
                   </span>
                   <button
                     type="button"
-                    aria-label={`Delete ${it.term}`}
+                    aria-label={`Remove ${it.term}`}
+                    title="Remove this word"
                     onClick={() => void deck.remove(it.id)}
-                    className="focus-ring inline-flex size-7 shrink-0 items-center justify-center rounded-full text-label-tertiary opacity-0 transition-[opacity,colors] duration-150 group-hover:opacity-100 hover:bg-danger/15 hover:text-danger focus-visible:opacity-100"
+                    className="focus-ring grid size-8 shrink-0 place-items-center rounded-md text-label-secondary opacity-0 transition-[opacity,color] duration-150 group-hover:opacity-100 hover:text-danger focus-visible:opacity-100"
                   >
-                    <Trash2 className="size-3.5" />
+                    <Trash2 className="size-4" />
                   </button>
-                </motion.li>
+                </li>
               );
             })}
           </ul>

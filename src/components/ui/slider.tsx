@@ -46,11 +46,11 @@ function Slider({
     >
       <SliderPrimitive.Track
         data-slot="slider-track"
-        className="relative grow rounded-full bg-fill-secondary shadow-[inset_0_1px_1px_0_var(--bg-inset),inset_0_0_0_0.5px_var(--separator)] data-[orientation=horizontal]:h-1 data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-1"
+        className="relative grow rounded-full bg-fill data-[orientation=horizontal]:h-1 data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-1"
       >
         <SliderPrimitive.Range
           data-slot="slider-range"
-          className="absolute rounded-full bg-brand shadow-[0_0_10px_-2px_var(--accent-brand)] data-[orientation=horizontal]:h-full data-[orientation=vertical]:w-full"
+          className="absolute rounded-full bg-brand data-[orientation=horizontal]:h-full data-[orientation=vertical]:w-full"
         />
       </SliderPrimitive.Track>
       {Array.from({ length: _values.length }, (_, index) => (
@@ -59,13 +59,10 @@ function Slider({
           key={index}
           className={cn(
             // Physical white knob in every appearance (Apple sliders).
-            "block h-4.5 w-7 shrink-0 cursor-grab rounded-full bg-white outline-none",
-            "group-data-[orientation=vertical]/slider:h-7 group-data-[orientation=vertical]/slider:w-4.5",
-            "shadow-[0_2px_6px_-1px_var(--scrim),0_0_0_0.5px_var(--separator-strong)]",
+            "block size-4 shrink-0 cursor-grab rounded-full bg-label outline-none",
             "transition-[scale,box-shadow] duration-[420ms] ease-spring",
-            "group-hover/slider:scale-105 active:scale-125 active:cursor-grabbing active:duration-200",
-            "active:shadow-[0_6px_16px_-4px_var(--scrim),0_0_0_0.5px_var(--separator-strong),0_0_0_6px_color-mix(in_srgb,var(--accent-brand)_18%,transparent)]",
-            "focus-visible:shadow-[0_2px_6px_-1px_var(--scrim),0_0_0_4px_color-mix(in_srgb,var(--accent-brand)_40%,transparent)]",
+            "group-hover/slider:scale-105 active:scale-110 active:cursor-grabbing active:duration-200",
+            "focus-visible:shadow-[0_0_0_2px_var(--canvas),0_0_0_4px_var(--accent-brand)]",
             "data-[disabled]:pointer-events-none"
           )}
         />

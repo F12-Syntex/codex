@@ -9,7 +9,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 export const badgeVariants = cva(
-  "inline-flex h-5 shrink-0 items-center gap-1 rounded-full px-2 text-2xs font-medium whitespace-nowrap tabular-nums transition-colors duration-150 [&_svg]:size-3 [&_svg]:shrink-0",
+  "inline-flex h-5.5 shrink-0 items-center gap-1 rounded-full px-2 text-2xs font-medium whitespace-nowrap tabular-nums transition-colors duration-150 [&_svg]:size-3 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
@@ -18,7 +18,7 @@ export const badgeVariants = cva(
         success: "bg-success/15 text-success",
         warning: "bg-warning/15 text-warning",
         danger: "bg-danger/15 text-danger",
-        outline: "text-label-secondary shadow-[inset_0_0_0_0.5px_var(--separator-strong)]",
+        outline: "text-label-secondary shadow-[inset_0_0_0_1px_var(--separator-strong)]",
       },
     },
     defaultVariants: { variant: "default" },

@@ -1,19 +1,21 @@
 "use client";
 
 /**
- * CitationChip — inline pill that jumps the reader to the cited paragraph: "Ch 12 ¶4", or just
- * its number when `compact` (in prose; the label is in the hover card).
- * Adapted from 21st.dev "AI Citations" (kokonutd, id 39090): inline source chips with a hover
- * preview card of the cited passage; restyled with Codex tokens (`rounded-full bg-fill-tertiary
- * text-2xs h-5`, glass-menu preview) and Radix Tooltip for positioning/escape handling.
+ * A link from an answer to the paragraph it rests on. In prose it is the source's number; under an
+ * answer it names the place. Hovering shows the passage.
  */
 
 import * as React from "react";
 import { Tooltip as TooltipPrimitive } from "radix-ui";
-import { BookOpen } from "lucide-react";
 import type { Citation } from "@shared/assistant/types";
 import { cn } from "@/lib/utils";
 import { useAssistantUI } from "./context";
+
+/** "Ch 12 ¶4" → "Chapter 12, paragraph 4". */
+export function placeName(label: string): string {
+  const m = /^Ch (.+) ¶(\d+)$/.exec(label);
+  return m ? `${/^\d/.test(m[1]) ? "Chapter " : ""}${m[1]}, paragraph ${m[2]}` : label;
+}
 
 export interface CitationChipProps {
   citation: Citation;
@@ -25,6 +27,7 @@ export interface CitationChipProps {
 
 export function CitationChip({ citation, n, compact = false, className }: CitationChipProps) {
   const { reveal } = useAssistantUI();
+  const place = placeName(citation.label);
   return (
     <TooltipPrimitive.Provider delayDuration={180} skipDelayDuration={300}>
       <TooltipPrimitive.Root>
@@ -32,14 +35,14 @@ export function CitationChip({ citation, n, compact = false, className }: Citati
           <button
             type="button"
             onClick={() => reveal(citation.ref)}
-            aria-label={`Go to ${citation.label}`}
+            aria-label={`Go to ${place}`}
             className={cn(
-              "focus-ring pressable mr-0 ml-0.5 inline-flex h-5 -translate-y-px items-center justify-center gap-1 rounded-full bg-fill-tertiary align-middle text-2xs font-medium whitespace-nowrap text-label-secondary tabular-nums transition-colors duration-150 hover:bg-brand/15 hover:text-brand",
-              compact ? "min-w-5 px-1.5" : "px-2",
+              "focus-ring inline-flex items-center justify-center rounded-full bg-fill-secondary font-medium whitespace-nowrap text-label tabular-nums transition-colors duration-150 hover:bg-fill",
+              compact ? "ml-0.5 h-4.5 min-w-4.5 -translate-y-px px-1.5 align-middle text-2xs text-label-secondary" : "h-8 px-3 text-xs",
               className,
             )}
           >
-            {compact && n !== undefined ? n : citation.label}
+            {compact && n !== undefined ? n : place}
           </button>
         </TooltipPrimitive.Trigger>
         <TooltipPrimitive.Portal>
@@ -47,23 +50,15 @@ export function CitationChip({ citation, n, compact = false, className }: Citati
             side="top"
             sideOffset={6}
             collisionPadding={12}
-            className="glass-menu z-[120] w-64 origin-(--radix-tooltip-content-transform-origin) animate-pop-in rounded-xl p-3 text-label"
+            className="glass-menu z-[120] w-72 animate-fade-in rounded-xl p-3 text-label"
           >
-            <div className="flex items-center gap-1.5 text-2xs font-medium text-label-tertiary">
-              <BookOpen className="size-3" strokeWidth={2} />
-              <span className="tabular-nums">{citation.label}</span>
-              <span className="ml-auto text-label-quaternary">Click to open</span>
-            </div>
-            {citation.snippet ? (
-              <p className="mt-1.5 line-clamp-5 font-display text-xs leading-relaxed text-label-secondary">“{citation.snippet}”</p>
-            ) : (
-              <p className="mt-1.5 text-xs text-label-tertiary">Jump to this paragraph in the reader.</p>
-            )}
+            <p className="text-xs text-label-secondary">{place}</p>
+            <p className="mt-1 line-clamp-5 font-book text-sm font-normal text-label">
+              {citation.snippet ? `“${citation.snippet}”` : "Go to this paragraph."}
+            </p>
           </TooltipPrimitive.Content>
         </TooltipPrimitive.Portal>
       </TooltipPrimitive.Root>
     </TooltipPrimitive.Provider>
   );
 }
-
-export default CitationChip;

@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * Shared callbacks for everything rendered inside an AssistantPanel (citation chips, entity
- * mentions, proposal cards), so deep children don't need prop drilling.
+ * Shared callbacks for everything inside a conversation (citation chips, entity mentions, proposal
+ * cards), so deep children don't need prop drilling.
  */
 
 import * as React from "react";
@@ -13,10 +13,10 @@ import { hasRpc } from "@/lib/ai/rpc";
 
 export interface AssistantUIContext {
   filePath: string;
-  /** Jump the reader to a cited paragraph (default: `book:reveal`, which focuses the reader window). */
+  /** Go to a cited paragraph (default: open the book there). */
   reveal: (ref: ParaRef) => void;
   /** Open an entity (EntityCard / wiki). Undefined → mentions are not clickable. */
-  openEntity?: (entityId: string) => void;
+  openEntity?: (entityId: string, rect?: DOMRect) => void;
 }
 
 const Ctx = React.createContext<AssistantUIContext | null>(null);

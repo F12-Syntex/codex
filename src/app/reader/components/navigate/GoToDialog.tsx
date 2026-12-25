@@ -3,7 +3,7 @@
 /** Go to (Ctrl+G): a chapter number, a percentage or part of a chapter title. */
 
 import { useId, useMemo, useState } from "react";
-import { BookOpen, Percent } from "lucide-react";
+import { BookOpen, Percent } from "@/components/icons";
 import { goToTargets, type GoToChapter, type GoToTarget } from "@shared/find/navigation";
 import { GlassModal } from "@/components/ui/glass-modal";
 import { SearchField } from "@/components/ui/search-field";
@@ -20,7 +20,7 @@ interface GoToDialogProps {
 
 export function GoToDialog({ open, onClose, where, ...rest }: GoToDialogProps) {
   return (
-    <GlassModal open={open} onClose={onClose} title="Go to" subtitle={where} width={440}>
+    <GlassModal open={open} onClose={onClose} title="Go to" subtitle={where} width={440} height={400}>
       <GoToBody {...rest} />
     </GlassModal>
   );
@@ -34,7 +34,7 @@ function GoToBody({ chapters, onGo }: Pick<GoToDialogProps, "chapters" | "onGo">
   const at = Math.min(sel, targets.length - 1);
 
   return (
-    <GlassModal.Body>
+    <GlassModal.Body className="pt-1">
       <div
         onKeyDown={(e) => {
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {

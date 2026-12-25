@@ -1,44 +1,25 @@
 "use client";
 
 /**
- * EntityCard — the spoiler-safe "Who's this?" card (F2, owner WS-B).
- *
- * A `glass-thick rounded-xl p-3 w-72` popover anchored to the clicked word. Known entities come
- * from `knowledge:entity` at the frontier (instant, no AI call): name, type, the "as of chapter N"
- * description, status, up to three relationships and first/last seen. Names that are not in the
- * wiki (`name` without `entityId`) run the `entity.lookup` task over passages ≤ frontier and offer
- * "Add to wiki". Replaces the leaky `WikiTooltip` popover and `EntityContextMenu` (Phase 2c).
- *
- *   <EntityCard filePath={fp} entityId={id} frontier={frontier} anchorRect={rect}
- *               onAsk={…} onSimulate={…} onClose={close} />
- *
- * AI/wiki text passes through the display lexicon (AI_AUDIT §4.5 contracts).
+ * "Who is this?": a card beside the clicked word. Known entries come from the wiki at the reader's
+ * position, with no AI call. A name the wiki doesn't have is looked up in what was read so far, and
+ * can be added.
  */
 
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { BookOpen, GitBranch, MessageCircle, Milestone, Plus, X } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
+import { ChevronRight, X } from "@/components/icons";
 import type { EntitySnapshot, Frontier, WikiEntryType } from "@shared/knowledge/types";
 import { applyLexiconText } from "@shared/pipeline/lexicon";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { ShimmerText } from "@/components/ui/shimmer-text";
 import { useLexicon } from "@/lib/book/lexicon";
 import { knowledge } from "@/lib/knowledge/bridge";
 import { useEntity, useEntityLookup } from "@/lib/knowledge/useKnowledge";
-import { cn } from "@/lib/utils";
-
-/** Wiki colour names → system colour tokens (same mapping as the reader's entity highlights). */
-export const ENTITY_COLOR_VAR: Record<string, string> = {
-  blue: "var(--system-blue)",
-  amber: "var(--system-orange)",
-  emerald: "var(--system-green)",
-  rose: "var(--system-pink)",
-  violet: "var(--system-purple)",
-};
-
-export const entityColor = (color?: string) => ENTITY_COLOR_VAR[color ?? ""] ?? "var(--system-blue)";
+import { useDismiss } from "@/components/assistant/useDismiss";
+import { navigate } from "@/lib/shell/nav";
+import { isListening } from "@/lib/shell/player";
+import { leaveReader, readerShown } from "@/lib/shell/reader-session";
 
 const TYPE_LABEL: Record<WikiEntryType, string> = {
   character: "Character",
@@ -58,21 +39,20 @@ export interface EntityCardProps {
   frontier?: Frontier | null;
   /** Viewport rect of the clicked word / selection. */
   anchorRect: { top: number; left: number; bottom: number; right: number; width?: number; height?: number } | DOMRect;
-  bookTitle?: string;
-  /** Label for a 0-based chapter index (default "Ch. <n+1>"). */
+  /** Label for a 0-based chapter index (default "Chapter <n+1>"). */
   chapterLabel?: (chapterIndex: number) => string;
   onAsk?: (entity: { id: string | null; name: string }) => void;
   onSimulate?: (entity: { id: string; name: string }) => void;
   /** Characters only: a short timeline up to the reader's position. */
   onStory?: (entity: { id: string; name: string }) => void;
-  /** Default: opens the wiki window at this entry. */
+  /** Default: leaves the book and opens the wiki page at this entry. */
   onOpenWiki?: (entityId: string) => void;
-  /** Open another entity (relationship chips). */
+  /** Open another entity from the list of who they are close to. */
   onOpenEntity?: (entityId: string) => void;
   onClose: () => void;
 }
 
-const CARD_W = 288; // w-72
+const CARD_W = 320; // w-80
 const GAP = 8;
 
 function usePlacement(anchor: EntityCardProps["anchorRect"], ref: React.RefObject<HTMLDivElement | null>) {
@@ -101,14 +81,14 @@ function usePlacement(anchor: EntityCardProps["anchorRect"], ref: React.RefObjec
 }
 
 export function EntityCard({
-  filePath, entityId, name, frontier, anchorRect, bookTitle, chapterLabel, onAsk, onSimulate, onStory, onOpenWiki, onOpenEntity, onClose,
+  filePath, entityId, name, frontier, anchorRect, chapterLabel, onAsk, onSimulate, onStory, onOpenWiki, onOpenEntity, onClose,
 }: EntityCardProps) {
   const reduce = useReducedMotion();
   const ref = React.useRef<HTMLDivElement>(null);
   const pos = usePlacement(anchorRect, ref);
   const lex = useLexicon();
   const t = React.useCallback((s: string) => applyLexiconText(s, lex, "display"), [lex]);
-  const label = chapterLabel ?? ((i: number) => `Ch. ${i + 1}`);
+  const label = chapterLabel ?? ((i: number) => `Chapter ${i + 1}`);
   const [mounted, setMounted] = React.useState(false);
   React.useEffect(() => setMounted(true), []);
 
@@ -120,28 +100,13 @@ export function EntityCard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entityId, lookupName, frontier?.chapterIndex, frontier?.paraId, frontier?.mode]);
 
-  // Esc and outside clicks close (the card is not modal).
-  React.useEffect(() => {
-    // Capture phase + preventDefault: the reader's own Esc chain bails on defaultPrevented.
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      e.preventDefault();
-      onClose();
-    };
-    const onDown = (e: PointerEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
-    };
-    window.addEventListener("keydown", onKey, true);
-    window.addEventListener("pointerdown", onDown, true);
-    return () => {
-      window.removeEventListener("keydown", onKey, true);
-      window.removeEventListener("pointerdown", onDown, true);
-    };
-  }, [onClose]);
+  useDismiss(ref, onClose);
 
   const openWiki = (id: string) => {
-    if (onOpenWiki) onOpenWiki(id);
-    else void window.electronAPI?.openWiki?.({ filePath, title: bookTitle ?? "", entryId: id });
+    if (onOpenWiki) return onOpenWiki(id);
+    // The book steps aside; if it is reading aloud, it goes on behind the wiki.
+    if (readerShown()) leaveReader(isListening());
+    navigate({ view: "wiki", book: filePath, entryId: id });
   };
 
   const [added, setAdded] = React.useState<string | null>(null);
@@ -157,132 +122,83 @@ export function EntityCard({
 
   if (!mounted) return null;
 
+  const who = entity?.name ?? lookupName;
   return createPortal(
-    <AnimatePresence>
-      <motion.div
-        ref={ref}
-        role="dialog"
-        aria-label={entity?.name ?? lookupName ?? "Entity"}
-        className="glass-thick fixed z-[90] w-72 rounded-xl p-3 text-label"
-        style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999 }}
-        initial={reduce ? { opacity: 0 } : { opacity: 0, y: pos?.above ? 4 : -4, scale: 0.97 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, scale: 0.98 }}
-        transition={reduce ? { duration: 0 } : { type: "spring", stiffness: 400, damping: 32 }}
-      >
-        {entityId ? (
-          loading && !entity ? (
-            <CardSkeleton />
-          ) : entity ? (
-            <KnownEntity entity={entity} t={t} label={label} onOpenEntity={onOpenEntity} />
-          ) : (
-            <p className="py-1 text-sm text-label-secondary">Nothing about this has come up yet.</p>
-          )
-        ) : (
-          <UnknownEntity name={lookupName} state={lookup} t={t} label={label} added={added} />
-        )}
+    <motion.div
+      ref={ref}
+      role="dialog"
+      aria-label={who || "Who is this?"}
+      className="glass-menu fixed z-[90] max-h-[min(32rem,80vh)] w-80 overflow-y-auto rounded-xl p-4 text-label"
+      style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999 }}
+      initial={{ opacity: 0, y: reduce ? 0 : pos?.above ? 4 : -4 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: reduce ? 0 : 0.15 }}
+    >
+      {!entityId ? <UnknownEntity name={lookupName} state={lookup} t={t} label={label} added={added} />
+        : entity ? <KnownEntity entity={entity} t={t} label={label} onOpenEntity={onOpenEntity} />
+        : loading ? <CardSkeleton />
+        : <p className="pr-7 text-sm text-label-secondary">Nothing about this has come up yet.</p>}
 
-        {entity && onStory && entity.type === "character" && (
-          <Button size="sm" variant="secondary" className="mt-3 w-full" onClick={() => onStory({ id: entity.id, name: entity.name })}>
-            <Milestone strokeWidth={1.75} />
-            Story so far
-          </Button>
-        )}
-
-        {/* One row of equal ghost actions: Ask · Wiki · Simulate (or Ask · Add to wiki). */}
-        <div className="mt-3 flex items-center gap-1">
-          {onAsk && (entity || lookupName) && (
-            <Button size="sm" variant="ghost" className="flex-1" aria-label={`Ask about ${entity?.name ?? lookupName}`} onClick={() => onAsk({ id: entity?.id ?? null, name: entity?.name ?? lookupName })}>
-              <MessageCircle strokeWidth={1.75} />
-              Ask
-            </Button>
-          )}
-          {entity && (
-            <Button size="sm" variant="ghost" className="flex-1" aria-label="Open in Wiki" onClick={() => openWiki(entity.id)}>
-              <BookOpen strokeWidth={1.75} />
-              Wiki
-            </Button>
-          )}
-          {entity && onSimulate && entity.type === "character" && (
-            <Button size="sm" variant="ghost" className="flex-1" aria-label={`Simulate ${entity.name}`} onClick={() => onSimulate({ id: entity.id, name: entity.name })}>
-              <GitBranch strokeWidth={1.75} />
-              Simulate
-            </Button>
-          )}
-          {!entityId && lookup.result && lookup.result.confidence > 0 && !added && (
-            <Button size="sm" variant="ghost" className="flex-1" onClick={() => void addToWiki()}>
-              <Plus strokeWidth={1.75} />
-              Add to wiki
-            </Button>
-          )}
+      {(entity || (onAsk && lookupName)) && (
+        <div className="mt-3 border-t border-separator pt-1.5">
+          {onAsk && <Action onClick={() => onAsk({ id: entity?.id ?? null, name: who })}>Ask about {t(who)}</Action>}
+          {entity && onStory && entity.type === "character" && <Action onClick={() => onStory({ id: entity.id, name: entity.name })}>Their story so far</Action>}
+          {entity && onSimulate && entity.type === "character" && <Action onClick={() => onSimulate({ id: entity.id, name: entity.name })}>What if they did something else</Action>}
+          {entity && <Action onClick={() => openWiki(entity.id)}>Open in the story wiki</Action>}
+          {!entityId && lookup.result && lookup.result.confidence > 0 && !added && <Action onClick={() => void addToWiki()}>Add to the story wiki</Action>}
         </div>
+      )}
 
-        <button
-          type="button"
-          aria-label="Close"
-          onClick={onClose}
-          className="focus-ring pressable absolute top-2.5 right-2.5 inline-flex size-6 items-center justify-center rounded-full text-label-tertiary hover:bg-fill-tertiary hover:text-label"
-        >
-          <X className="size-3" strokeWidth={2} />
-        </button>
-      </motion.div>
-    </AnimatePresence>,
+      <button
+        type="button"
+        aria-label="Close"
+        onClick={onClose}
+        className="focus-ring absolute top-3 right-3 grid size-7 place-items-center rounded-md text-label-secondary transition-colors duration-150 hover:bg-fill-tertiary hover:text-label"
+      >
+        <X className="size-4" />
+      </button>
+    </motion.div>,
     document.body,
   );
 }
 
-/** Danger only for the dead or destroyed, warning only for the missing or unknown; anything
- *  else ("alive", "exiled"…) is a neutral fact. */
-function statusVariant(status: string): "danger" | "warning" | undefined {
-  const s = status.toLowerCase();
-  if (s === "deceased" || s === "dead" || s === "destroyed") return "danger";
-  if (s === "missing" || s === "unknown") return "warning";
-  return undefined;
+function Action({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button type="button" onClick={onClick} className="focus-ring -mx-2 flex min-h-8.5 w-[calc(100%+1rem)] items-center gap-3 rounded-md px-2 text-left text-sm font-medium text-label transition-colors duration-150 hover:bg-fill-tertiary">
+      <span className="min-w-0 flex-1 truncate">{children}</span>
+      <ChevronRight className="size-3.5 shrink-0 text-label-secondary" />
+    </button>
+  );
 }
 
 function KnownEntity({
   entity, t, label, onOpenEntity,
 }: { entity: EntitySnapshot; t: (s: string) => string; label: (i: number) => string; onOpenEntity?: (id: string) => void }) {
-  const rels = entity.relationships.slice(0, 3);
-  const status = entity.status && entity.status !== "active" ? entity.status : null;
+  const status = entity.status && entity.status !== "active" ? entity.status.toLowerCase() : null;
+  const gone = status === "deceased" || status === "dead" || status === "destroyed";
+  const weight = entity.type !== "character" ? null : entity.significance >= 4 ? "main character" : entity.significance >= 3 ? "major character" : null;
+  const kind = weight ? weight[0].toUpperCase() + weight.slice(1) : TYPE_LABEL[entity.type] ?? entity.type;
   return (
     <>
-      <div className="flex items-center gap-2 pr-6">
-        <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ backgroundColor: entityColor(entity.color) }} />
-        <h3 className="min-w-0 truncate text-headline">{t(entity.name)}</h3>
-        <Badge className="ml-auto shrink-0">{TYPE_LABEL[entity.type] ?? entity.type}</Badge>
-      </div>
-      {entity.aliases.length > 0 && (
-        <p className="mt-0.5 truncate text-xs text-label-tertiary">aka {entity.aliases.slice(0, 3).map(t).join(", ")}</p>
-      )}
-      <p className="mt-2 text-sm leading-relaxed text-label-secondary">
-        {entity.shortDescription ? t(entity.shortDescription) : "No description yet."}
+      <h3 className="text-title pr-7 break-words">{t(entity.name)}</h3>
+      <p className="mt-0.5 text-sm text-label-secondary">
+        {kind}{status && <>, <span className={gone ? "text-danger" : undefined}>{status}</span></>}
       </p>
-      {(status || entity.significance >= 3) && (
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          {status && <Badge variant={statusVariant(status)} className="capitalize">{status}</Badge>}
-          {entity.significance >= 4 ? <Badge variant="accent">Main character</Badge> : entity.significance >= 3 ? <Badge variant="accent">Major</Badge> : null}
-        </div>
-      )}
-      {rels.length > 0 && (
-        <div className="mt-2.5 flex flex-wrap gap-1.5">
-          {rels.map((r) => (
-            <button
-              key={`${r.targetId}:${r.relation}`}
-              type="button"
-              disabled={!onOpenEntity}
-              onClick={() => onOpenEntity?.(r.targetId)}
-              className="focus-ring pressable inline-flex h-6 max-w-full items-center gap-1 rounded-full bg-fill-tertiary px-2.5 text-2xs text-label-secondary enabled:hover:bg-fill-secondary enabled:hover:text-label"
-            >
-              <span className="text-label-tertiary">{r.relation}</span>
-              <span className="truncate font-medium">{t(r.targetName)}</span>
-            </button>
+      {entity.aliases.length > 0 && <p className="mt-0.5 text-xs text-label-secondary">Also called {entity.aliases.slice(0, 3).map(t).join(", ")}</p>}
+      <p className="mt-2.5 text-sm text-label">{entity.shortDescription ? t(entity.shortDescription) : "No description yet."}</p>
+      {entity.relationships.length > 0 && (
+        <ul className="mt-2.5 space-y-0.5 text-sm">
+          {entity.relationships.slice(0, 3).map((r) => (
+            <li key={`${r.targetId}:${r.relation}`} className="flex gap-1.5">
+              <button type="button" disabled={!onOpenEntity} onClick={() => onOpenEntity?.(r.targetId)} className="focus-ring max-w-[60%] truncate rounded-xs font-semibold text-label enabled:hover:text-brand">{t(r.targetName)}</button>
+              <span className="min-w-0 truncate text-label-secondary">{r.relation}</span>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
-      <p className="mt-2.5 text-2xs text-label-tertiary tabular-nums">
-        First seen {label(entity.firstAppearance)}
-        {entity.lastSeen !== entity.firstAppearance && <> · last seen {label(entity.lastSeen)}</>}
+      <p className="mt-2.5 text-xs text-label-secondary">
+        First seen in {label(entity.firstAppearance)}
+        {entity.lastSeen !== entity.firstAppearance && <>, last in {label(entity.lastSeen)}</>}
       </p>
     </>
   );
@@ -297,44 +213,33 @@ function UnknownEntity({
   label: (i: number) => string;
   added: string | null;
 }) {
+  const { result } = state;
+  const found = !!result && result.confidence > 0;
   return (
     <>
-      <div className="flex items-center gap-2 pr-6">
-        <h3 className="min-w-0 truncate text-headline">{t(state.result?.name ?? name)}</h3>
-        {state.result && state.result.confidence > 0 && <Badge className="ml-auto shrink-0">{TYPE_LABEL[state.result.type]}</Badge>}
-      </div>
-      <p className="mt-0.5 text-2xs text-label-tertiary">Not in the wiki yet</p>
-      {state.loading && (
-        <p className="mt-2 text-sm">
-          <ShimmerText>Looking through what you’ve read…</ShimmerText>
-        </p>
-      )}
-      {state.error && <p className="mt-2 text-sm text-danger">{state.error.message}</p>}
-      {state.result && (
+      <h3 className="text-title pr-7 break-words">{t(result?.name ?? name)}</h3>
+      <p className="mt-0.5 text-sm text-label-secondary">{found && `${TYPE_LABEL[result.type]}, `}{found ? "not" : "Not"} in the story wiki yet</p>
+      {state.loading && <p className="mt-2.5 text-sm"><ShimmerText>Looking through what you’ve read</ShimmerText></p>}
+      {state.error && <p role="alert" className="mt-2.5 text-sm text-danger">{state.error.message}</p>}
+      {result && (
         <>
-          <p className={cn("mt-2 text-sm leading-relaxed", state.result.confidence > 0 ? "text-label-secondary" : "text-label-tertiary")}>
-            {t(state.result.description)}
-          </p>
-          {state.result.refChapters.length > 0 && (
-            <p className="mt-2 text-2xs text-label-tertiary tabular-nums">
-              Mentioned in {[...new Set(state.result.refChapters)].sort((a, b) => a - b).map(label).join(", ")}
-            </p>
+          <p className="mt-2.5 text-sm text-label">{t(result.description)}</p>
+          {result.refChapters.length > 0 && (
+            <p className="mt-2 text-xs text-label-secondary">Mentioned in {[...new Set(result.refChapters)].sort((a, b) => a - b).map(label).join(", ")}</p>
           )}
         </>
       )}
-      {added && <p className="mt-2 text-xs text-success">Added “{t(added)}” to the wiki.</p>}
+      {added && <p role="status" className="mt-2 text-sm text-success">{t(added)} is in the story wiki now.</p>}
     </>
   );
 }
 
 function CardSkeleton() {
   return (
-    <div aria-busy className="space-y-2 py-0.5 pr-6">
-      <div className="h-4 w-1/2 rounded-xs bg-fill-tertiary" />
-      <div className="h-3 w-full rounded-xs bg-fill-quaternary" />
-      <div className="h-3 w-4/5 rounded-xs bg-fill-quaternary" />
+    <div aria-busy aria-label="Loading" className="space-y-2.5 pr-7">
+      <div className="h-5 w-1/2 rounded-xs bg-fill-tertiary" />
+      <div className="h-3 w-full rounded-xs bg-fill-tertiary" />
+      <div className="h-3 w-4/5 rounded-xs bg-fill-tertiary" />
     </div>
   );
 }
-
-export default EntityCard;

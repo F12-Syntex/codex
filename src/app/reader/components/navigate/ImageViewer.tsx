@@ -8,9 +8,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Dialog } from "radix-ui";
 import { motion, useReducedMotion } from "motion/react";
-import { ChevronLeft, ChevronRight, Minus, Plus, Scan, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Minus, Plus, Scan, X } from "@/components/icons";
 import { clampView, FIT, fittedSize, MAX_SCALE, zoomAt, type Size, type View } from "@shared/find/zoom";
-import { ChromeButton, PillDivider } from "../chrome";
+import { BarButton } from "../frame/bits";
 
 export interface ViewerImage {
   src: string;
@@ -102,7 +102,7 @@ export function ImageViewer({ images, index, onIndexChange, onClose }: ImageView
       <Dialog.Portal>
         <Dialog.Overlay asChild>
           <motion.div
-            className="app-no-drag fixed inset-0 z-[100] bg-canvas/90 backdrop-blur-md"
+            className="app-no-drag fixed inset-0 z-50 bg-canvas"
             initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: reduce ? 0 : 0.2 }}
           />
         </Dialog.Overlay>
@@ -110,7 +110,7 @@ export function ImageViewer({ images, index, onIndexChange, onClose }: ImageView
           aria-modal="true"
           aria-describedby={undefined}
           data-image-viewer
-          className="app-no-drag fixed inset-0 z-[101] flex flex-col text-label outline-none"
+          className="app-no-drag fixed inset-0 z-50 flex flex-col text-label outline-none"
           onKeyDown={onKeyDown}
           onEscapeKeyDown={(e) => e.stopPropagation()}
           onOpenAutoFocus={(e) => { e.preventDefault(); (e.currentTarget as HTMLElement).focus(); }}
@@ -136,7 +136,6 @@ export function ImageViewer({ images, index, onIndexChange, onClose }: ImageView
             onPointerUp={() => { drag.current = null; setDragging(false); }}
             onPointerCancel={() => { drag.current = null; setDragging(false); }}
           >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               key={index}
               src={image.src}
@@ -155,23 +154,23 @@ export function ImageViewer({ images, index, onIndexChange, onClose }: ImageView
           </div>
 
           <div className="flex shrink-0 flex-col items-center gap-2 px-8 pt-3 pb-4">
-            {image.alt && <p className="max-w-2xl text-center font-display text-sm text-label-secondary select-text">{image.alt}</p>}
-            <div className="glass-thin flex h-10 items-center gap-0.5 rounded-full p-1">
+            {image.alt && <p className="max-w-2xl text-center text-sm text-label-secondary select-text">{image.alt}</p>}
+            <div className="flex items-center gap-0.5">
               {many && (
                 <>
-                  <ChromeButton onClick={() => go(-1)} aria-label="Previous illustration" title="Previous illustration (←)"><ChevronLeft strokeWidth={1.75} /></ChromeButton>
+                  <BarButton label="Previous illustration" keys="←" onClick={() => go(-1)}><ChevronLeft /></BarButton>
                   <span className="min-w-12 text-center text-xs tabular-nums text-label-secondary">{index + 1} of {images.length}</span>
-                  <ChromeButton onClick={() => go(1)} aria-label="Next illustration" title="Next illustration (→)"><ChevronRight strokeWidth={1.75} /></ChromeButton>
-                  <PillDivider />
+                  <BarButton label="Next illustration" keys="→" onClick={() => go(1)}><ChevronRight /></BarButton>
+                  <span className="w-4" />
                 </>
               )}
-              <ChromeButton onClick={() => zoom(1 / STEP)} disabled={view.scale <= 1} aria-label="Zoom out" title="Zoom out (−)"><Minus strokeWidth={1.75} /></ChromeButton>
+              <BarButton label="Zoom out" keys="−" disabled={view.scale <= 1} onClick={() => zoom(1 / STEP)}><Minus /></BarButton>
               <span aria-live="polite" className="min-w-12 text-center text-xs tabular-nums text-label-secondary">{Math.round(view.scale * 100)}%</span>
-              <ChromeButton onClick={() => zoom(STEP)} disabled={view.scale >= MAX_SCALE} aria-label="Zoom in" title="Zoom in (+)"><Plus strokeWidth={1.75} /></ChromeButton>
-              <ChromeButton onClick={() => setView(FIT)} disabled={view.scale === 1} aria-label="Fit to window" title="Fit to window (0)"><Scan strokeWidth={1.75} /></ChromeButton>
-              <PillDivider />
+              <BarButton label="Zoom in" keys="+" disabled={view.scale >= MAX_SCALE} onClick={() => zoom(STEP)}><Plus /></BarButton>
+              <BarButton label="Fit to window" keys="0" disabled={view.scale === 1} onClick={() => setView(FIT)}><Scan /></BarButton>
+              <span className="w-4" />
               <Dialog.Close asChild>
-                <ChromeButton aria-label="Close" title="Close (Esc)"><X strokeWidth={1.75} /></ChromeButton>
+                <BarButton label="Close" keys="Esc"><X /></BarButton>
               </Dialog.Close>
             </div>
           </div>

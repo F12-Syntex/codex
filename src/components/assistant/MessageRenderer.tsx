@@ -19,13 +19,13 @@ export function EntityMention({ id, name: rawName }: { id: string; name: string 
   const { openEntity } = useAssistantUI();
   // AI text shown to the reader passes through the display lexicon (word replacements).
   const name = applyLexiconText(rawName, useLexicon(), "display");
-  const cls = "rounded-xs bg-brand/10 px-1 font-medium text-brand decoration-brand/40 underline-offset-2";
+  const cls = "font-semibold text-label";
   if (!openEntity) return <span className={cls}>{name}</span>;
   return (
     <button
       type="button"
-      onClick={() => openEntity(id)}
-      className={cn(cls, "focus-ring cursor-pointer transition-colors duration-150 hover:bg-brand/18 hover:underline")}
+      onClick={(e) => openEntity(id, e.currentTarget.getBoundingClientRect())}
+      className={cn(cls, "focus-ring cursor-pointer rounded-xs underline decoration-separator-strong decoration-1 underline-offset-4 transition-colors duration-150 hover:decoration-label")}
     >
       {name}
     </button>
@@ -41,7 +41,7 @@ function Inline({ nodes, citations = [] }: { nodes: MdInline[]; citations?: Cita
           case "text":
             return <React.Fragment key={i}>{applyLexiconText(n.v, lex, "display")}</React.Fragment>;
           case "strong":
-            return <strong key={i} className="font-semibold text-label"><Inline nodes={n.c} citations={citations} /></strong>;
+            return <strong key={i} className="font-bold text-label"><Inline nodes={n.c} citations={citations} /></strong>;
           case "em":
             return <em key={i}><Inline nodes={n.c} citations={citations} /></em>;
           case "code":
@@ -51,7 +51,7 @@ function Inline({ nodes, citations = [] }: { nodes: MdInline[]; citations?: Cita
           case "entity":
             return <EntityMention key={i} id={n.id} name={n.name} />;
           case "cite": {
-            // In prose a citation is a small numbered chip; "Ch 1 ¶3" lives in its tooltip.
+            // In prose a citation is a small number; the place is in its tooltip and under the answer.
             const c = citations[n.n - 1];
             return c ? <CitationChip key={i} citation={c} n={n.n} compact /> : null;
           }
@@ -64,17 +64,17 @@ function Inline({ nodes, citations = [] }: { nodes: MdInline[]; citations?: Cita
 function Block({ b, citations }: { b: MdBlock; citations: Citation[] }) {
   switch (b.t) {
     case "p":
-      return <p className="leading-relaxed"><Inline nodes={b.c} citations={citations} /></p>;
+      return <p><Inline nodes={b.c} citations={citations} /></p>;
     case "h":
       return b.level === 3 ? (
-        <h3 className="pt-1 font-display text-base font-semibold text-label"><Inline nodes={b.c} citations={citations} /></h3>
+        <h3 className="pt-1 font-display text-lg font-bold text-label"><Inline nodes={b.c} citations={citations} /></h3>
       ) : (
-        <h4 className="pt-0.5 text-headline text-label"><Inline nodes={b.c} citations={citations} /></h4>
+        <h4 className="pt-0.5 font-sans text-base font-bold text-label"><Inline nodes={b.c} citations={citations} /></h4>
       );
     case "list": {
       const L = b.ordered ? "ol" : "ul";
       return (
-        <L className={cn("space-y-1 pl-5 leading-relaxed marker:text-label-tertiary", b.ordered ? "list-decimal" : "list-disc")}>
+        <L className={cn("space-y-1.5 pl-5 marker:text-label-secondary", b.ordered ? "list-decimal" : "list-disc")}>
           {b.items.map((it, i) => (
             <li key={i} className="pl-0.5"><Inline nodes={it} citations={citations} /></li>
           ))}
@@ -83,12 +83,12 @@ function Block({ b, citations }: { b: MdBlock; citations: Citation[] }) {
     }
     case "quote":
       return (
-        <blockquote className="border-l-2 border-brand/40 pl-3 font-display text-label-secondary italic">
+        <blockquote className="border-l-2 border-separator-strong pl-3 font-book font-normal text-label-secondary">
           <div className="space-y-2">{b.c.map((x, i) => <Block key={i} b={x} citations={citations} />)}</div>
         </blockquote>
       );
     case "code":
-      return <pre className="overflow-x-auto rounded-sm bg-fill-tertiary p-2.5 font-mono text-xs leading-relaxed">{b.v}</pre>;
+      return <pre className="overflow-x-auto rounded-md bg-fill-tertiary p-3 font-mono text-xs">{b.v}</pre>;
   }
 }
 
@@ -111,10 +111,8 @@ export interface MessageRendererProps {
 export const MessageRenderer = React.memo(function MessageRenderer({ text, citations = [], className }: MessageRendererProps) {
   const blocks = React.useMemo(() => parseMarkdown(text), [text]);
   return (
-    <div className={cn("space-y-2.5 text-sm text-label", className)}>
+    <div className={cn("space-y-2.5 text-label", className)}>
       {blocks.map((b, i) => <Block key={i} b={b} citations={citations} />)}
     </div>
   );
 });
-
-export default MessageRenderer;

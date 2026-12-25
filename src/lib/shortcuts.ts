@@ -5,31 +5,35 @@ export interface ShortcutDefinition {
   category: string;
   /** "reader": works in the book window only; listed in the panel, ignored by the library. */
   scope?: "reader";
-  /** Listed for reference; handled by the library grid, not by the window. */
+  /** Listed for reference; handled by the library grid or by `useReaderKeys`, not from this list. */
   grid?: boolean;
 }
 
 export const SHORTCUT_REGISTRY: ShortcutDefinition[] = [
-  { id: "search", label: "Search and Commands", keys: "Ctrl+K", category: "General" },
-  { id: "text-search", label: "Search Inside Books", keys: "Ctrl+Shift+F", category: "General" },
+  { id: "search", label: "Search and commands", keys: "Ctrl+K", category: "General" },
+  { id: "text-search", label: "Search inside books", keys: "Ctrl+Shift+F", category: "General" },
   { id: "import", label: "Import", keys: "Ctrl+I", category: "General" },
-  { id: "toggle-sidebar", label: "Toggle Sidebar", keys: "Ctrl+B", category: "Navigation" },
-  { id: "switch-books", label: "Switch to Books", keys: "Ctrl+1", category: "Navigation" },
-  { id: "switch-comic", label: "Switch to Comics", keys: "Ctrl+2", category: "Navigation" },
-  { id: "grid-view", label: "Grid View", keys: "Ctrl+Shift+G", category: "View" },
-  { id: "list-view", label: "List View", keys: "Ctrl+Shift+L", category: "View" },
+  { id: "toggle-sidebar", label: "Show or hide the sidebar", keys: "Ctrl+B", category: "Navigation" },
+  { id: "switch-books", label: "All books", keys: "Ctrl+1", category: "Navigation" },
+  { id: "grid-view", label: "Covers", keys: "Ctrl+Shift+G", category: "View" },
+  { id: "list-view", label: "List", keys: "Ctrl+Shift+L", category: "View" },
   { id: "reader-find", label: "Find in book", keys: "Ctrl+F", category: "Reading", scope: "reader" },
   { id: "reader-goto", label: "Go to chapter or %", keys: "Ctrl+G", category: "Reading", scope: "reader" },
   { id: "reader-back", label: "Back after a jump", keys: "Alt+Left", category: "Reading", scope: "reader" },
   { id: "reader-forward", label: "Forward", keys: "Alt+Right", category: "Reading", scope: "reader" },
-  { id: "reader-original", label: "Show the Original Text", keys: "O", category: "Reading", scope: "reader" },
-  { id: "reader-ruler", label: "Reading Ruler", keys: "Shift+R", category: "Reading", scope: "reader" },
-  { id: "reader-ruler-move", label: "Move Ruler Line by Line", keys: "↑+↓", category: "Reading", scope: "reader" },
-  { id: "reader-auto-turn", label: "Auto Page Turn", keys: "Shift+T", category: "Reading", scope: "reader" },
-  { id: "reader-auto-turn-pause", label: "Pause Auto Page Turn", keys: "Space", category: "Reading", scope: "reader" },
-  { id: "grid-move", label: "Move Between Books", keys: "←+↑+↓+→", category: "Books", grid: true },
-  { id: "grid-quick-look", label: "Quick Look", keys: "Space", category: "Books", grid: true },
-  { id: "grid-open", label: "Open Book", keys: "Enter", category: "Books", grid: true },
+  { id: "reader-original", label: "Show the original text", keys: "O", category: "Reading", scope: "reader" },
+  { id: "reader-ruler", label: "Reading ruler", keys: "Shift+R", category: "Reading", scope: "reader" },
+  { id: "reader-ruler-move", label: "Move the ruler line by line", keys: "↑+↓", category: "Reading", scope: "reader" },
+  { id: "reader-auto-turn", label: "Auto page turn", keys: "Shift+T", category: "Reading", scope: "reader" },
+  { id: "reader-auto-turn-pause", label: "Pause auto page turn", keys: "Space", category: "Reading", scope: "reader" },
+  { id: "reader-bookmark", label: "Bookmark this page", keys: "Ctrl+B", category: "Reading", scope: "reader", grid: true },
+  { id: "reader-help", label: "Show or hide help", keys: "S", category: "Reading", scope: "reader", grid: true },
+  { id: "reader-focus", label: "Focus on the text", keys: "F", category: "Reading", scope: "reader", grid: true },
+  { id: "reader-fullscreen", label: "Full screen", keys: "F11", category: "Reading", scope: "reader", grid: true },
+  { id: "reader-leave", label: "Back to the library", keys: "Ctrl+W", category: "Reading", scope: "reader", grid: true },
+  { id: "grid-move", label: "Move between books", keys: "←+↑+↓+→", category: "Books", grid: true },
+  { id: "grid-quick-look", label: "Quick look", keys: "Space", category: "Books", grid: true },
+  { id: "grid-open", label: "Open book", keys: "Enter", category: "Books", grid: true },
 ];
 
 export interface ParsedKeys {

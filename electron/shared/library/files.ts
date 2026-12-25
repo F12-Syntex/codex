@@ -6,6 +6,8 @@ export interface ImportResult {
   added: number;
   books: number;
   comics: number;
+  /** Comic files left out while comics are switched off (shared/features.ts). */
+  comicsSkipped: number;
   /** Already in the library. */
   existing: number;
   /** Books recognised at a new location; they kept their notes and place. */
