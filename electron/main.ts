@@ -33,6 +33,7 @@ import { closeAllComics, comicCover, comicPageResponse } from "./book/comic-stor
 import { removeComicTemp, removeStaleComicTemp } from "./book/comic-archive";
 import { COMIC_PAGE_SCHEME } from "./shared/comic/types";
 import { registerDiscover } from "./discover";
+import { forgetEmptyChapters } from "./discover/rewrite";
 import { COVER_WIDTH, COVERS_PREFIX, CoverStore } from "./covers";
 import { isSameApp, isWebUrl, resolveInside } from "./url-guard";
 import { comicPageImages } from "./book/comic-vision";
@@ -605,8 +606,12 @@ function createWindow() {
 
   // ── Discover (dev-only) ───────────────────────────────
 
-  const downloads = registerDiscover(ipcMain, async (file) => {
+  const downloads = registerDiscover(ipcMain, async (file, filled) => {
     await libraryFiles?.importer.importPaths([file], { section: "books", view: "bookshelf" });
+    if (filled.length) {
+      forgetEmptyChapters(getDb(), file, filled);
+      await libraryFiles?.importer.rewritten(file);
+    }
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed()) win.webContents.send("library:items-changed");
     }

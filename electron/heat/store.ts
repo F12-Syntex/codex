@@ -36,7 +36,17 @@ export class HeatStore {
        ON CONFLICT (file_path, chapter_id) DO UPDATE SET reader_score = excluded.reader_score, reader_at = excluded.reader_at`,
       [filePath, ch.id, ch.index, ch.title, score, this.now()],
     );
-    this.db.run("DELETE FROM chapter_heat WHERE file_path = ? AND chapter_id = ? AND ai_score IS NULL AND reader_score IS NULL", [filePath, ch.id]);
+    this.dropEmpty(filePath, ch.id);
+  }
+
+  /** Codex's score for a chapter whose text changed. The reader's own stays. */
+  forgetScore(filePath: string, chapterId: string): void {
+    this.db.run("UPDATE chapter_heat SET ai_score = NULL, reason = '', scored_at = NULL WHERE file_path = ? AND chapter_id = ?", [filePath, chapterId]);
+    this.dropEmpty(filePath, chapterId);
+  }
+
+  private dropEmpty(filePath: string, chapterId: string): void {
+    this.db.run("DELETE FROM chapter_heat WHERE file_path = ? AND chapter_id = ? AND ai_score IS NULL AND reader_score IS NULL", [filePath, chapterId]);
   }
 
   /** The reader's scores, latest first: in this book, or in every other one. */

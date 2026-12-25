@@ -7,9 +7,10 @@
  */
 
 import type { InstallerDownloadRow } from "../database";
-import { freePath, writeEpub } from "./epub";
+import { freePath, NO_TEXT, writeEpub } from "./epub";
 import type { PartStore } from "./parts";
 import { PATIENT_TRIES, type PoliteFetcher } from "./polite-fetch";
+import { readOldBook } from "./rewrite";
 import { siteById, type NovelSite } from "./sites";
 import { SiteError, type ChapterLink, type DownloadProgressEvent, type NovelInfo } from "./types";
 
@@ -28,8 +29,8 @@ export interface DownloadDeps {
   fetcher: Pick<PoliteFetcher, "page" | "file">;
   /** Where finished books go. */
   booksDir: string;
-  /** The book is ready: put it in the library. */
-  onBook: (file: string) => Promise<void>;
+  /** The book is ready: put it in the library. `filled`: chapters, from 1, that were empty in it before. */
+  onBook: (file: string, filled: number[]) => Promise<void>;
   tell: (e: DownloadProgressEvent) => void;
   site?: (id: string) => NovelSite;
   now?: () => number;
@@ -152,23 +153,25 @@ export class DownloadManager {
       if (!have.size) throw new SiteError("empty", `${site.name} has no text for these chapters.`);
 
       const missing = total - done;
-      const cover = await this.cover(site, row.thumbnail, stop.signal);
+      const old = readOldBook(row.epub_path);
+      const cover = old?.cover ?? (await this.cover(site, row.thumbnail, stop.signal));
       const file = row.epub_path ?? freePath(this.d.booksDir, row.novel_title);
       const written = await writeEpub(file, {
         title: row.novel_title,
         author: row.novel_author ?? "",
         url: row.novel_url,
         cover,
+        coverPage: old?.coverPage,
         chapters: chapters.map((c) => ({
           title: c.title,
-          html: have.get(c.url) ?? `<p><em>${site.name} had no text for this chapter when the book was made.</em></p>`,
+          html: have.get(c.url) ?? `<p><em>${site.name} ${NO_TEXT}</em></p>`,
         })),
       }, () => stop.signal.aborted);
       if (!written || stop.signal.aborted) return;
       const note = missing ? `${missing} ${missing === 1 ? "chapter was" : "chapters were"} missing on ${site.name}` : undefined;
       store.status(id, "completed", { epubPath: file, error: note });
       if (!missing) this.d.parts.remove(id);
-      await this.d.onBook(file).catch((err) => console.error("[discover] could not add the book to the library", err));
+      await this.d.onBook(file, (old?.missing ?? []).filter((n) => have.has(chapters[n - 1]?.url))).catch((err) => console.error("[discover] could not add the book to the library", err));
       this.tell(id, "completed", done, total, "", 0);
     } catch (err) {
       // `cancel` has already said so.
