@@ -245,7 +245,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   getReadingStats: () =>
     ipcRenderer.invoke("activity:stats"),
 
-  // Installer (dev-only)
+  // Discover (dev-only)
   installerGetSources: () =>
     ipcRenderer.invoke("installer:sources"),
   installerSearch: (sourceId: string, keyword: string, page: number) =>
@@ -264,8 +264,6 @@ contextBridge.exposeInMainWorld("electronAPI", {
     ipcRenderer.invoke("installer:get-downloads"),
   installerClearCompleted: () =>
     ipcRenderer.invoke("installer:clear-completed"),
-  installerImportCompleted: (id: number) =>
-    ipcRenderer.invoke("installer:import-completed", id),
   installerProxyImage: (url: string) =>
     ipcRenderer.invoke("installer:proxy-image", url),
   onInstallerProgress: (callback: (progress: { id: number; current: number; total: number; chapterTitle: string; eta: number | null; status: string }) => void) =>

@@ -897,20 +897,19 @@ export function updateDownloadProgress(id: number, currentChapter: number): void
   db.prepare("UPDATE installer_downloads SET current_chapter = ? WHERE id = ?").run(currentChapter, id);
 }
 
+/** `error` is why it failed or, once completed, what the book is missing. Any other status clears it. */
 export function updateDownloadStatus(id: number, status: string, extra?: { error?: string; epubPath?: string }): void {
   if (status === "downloading") {
-    db.prepare("UPDATE installer_downloads SET status = ?, started_at = datetime('now') WHERE id = ?").run(status, id);
+    db.prepare("UPDATE installer_downloads SET status = ?, error = NULL, started_at = datetime('now') WHERE id = ?").run(status, id);
   } else if (status === "completed") {
-    db.prepare("UPDATE installer_downloads SET status = ?, epub_path = ?, completed_at = datetime('now') WHERE id = ?").run(status, extra?.epubPath ?? null, id);
-  } else if (status === "failed") {
-    db.prepare("UPDATE installer_downloads SET status = ?, error = ? WHERE id = ?").run(status, extra?.error ?? null, id);
+    db.prepare("UPDATE installer_downloads SET status = ?, epub_path = ?, error = ?, completed_at = datetime('now') WHERE id = ?").run(status, extra?.epubPath ?? null, extra?.error ?? null, id);
   } else {
-    db.prepare("UPDATE installer_downloads SET status = ? WHERE id = ?").run(status, id);
+    db.prepare("UPDATE installer_downloads SET status = ?, error = ? WHERE id = ?").run(status, extra?.error ?? null, id);
   }
 }
 
 export function getDownloads(): InstallerDownloadRow[] {
-  return db.prepare("SELECT * FROM installer_downloads ORDER BY created_at DESC").all() as InstallerDownloadRow[];
+  return db.prepare("SELECT * FROM installer_downloads ORDER BY id DESC").all() as InstallerDownloadRow[];
 }
 
 export function getDownload(id: number): InstallerDownloadRow | null {
@@ -919,8 +918,4 @@ export function getDownload(id: number): InstallerDownloadRow | null {
 
 export function removeDownload(id: number): void {
   db.prepare("DELETE FROM installer_downloads WHERE id = ?").run(id);
-}
-
-export function clearCompletedDownloads(): void {
-  db.prepare("DELETE FROM installer_downloads WHERE status IN ('completed', 'failed', 'cancelled')").run();
 }

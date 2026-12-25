@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * Novels being downloaded. One store for the whole app, listening from the first time Discover is
- * opened: a download that finishes while the reader is on another page is still added to the library.
+ * Novels being downloaded, for the whole app. The main process does the work and adds each finished
+ * book to the library; this only shows how it is going.
  */
 
 import { useEffect, useSyncExternalStore } from "react";
@@ -36,7 +36,6 @@ function start() {
     put({ live: new Map(state.live).set(p.id, p) });
     if (p.status === "completed" || p.status === "failed" || p.status === "cancelled") {
       void reloadDownloads();
-      if (p.status === "completed") void api.installerImportCompleted(p.id);
     } else {
       put({ rows: state.rows.map((d) => (d.id === p.id ? { ...d, status: p.status, current_chapter: p.current } : d)) });
     }

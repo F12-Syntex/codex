@@ -7,6 +7,7 @@ import { ArrowLeft } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { changeDownloads, useDownloads } from "@/lib/installer-downloads";
+import { errorText } from "@/lib/library/files";
 import { plural } from "@/lib/stats/format";
 import { RemoteCover } from "./remote-cover";
 
@@ -15,6 +16,14 @@ function chapterRange(from: string, to: string, total: number): { first: number;
   const first = from ? parseInt(from, 10) : 1;
   const last = to ? Math.min(total, parseInt(to, 10)) : total;
   return first >= 1 && last >= first ? { first, last } : null;
+}
+
+/** What to call part of a novel: by the numbers in its titles, which drift from places in the list. */
+function partName(chapters: readonly { title: string }[], first: number, last: number): string {
+  const number = (title: string) => /^chapter\s+(\d+)/i.exec(title)?.[1];
+  const from = number(chapters[0].title) ?? String(first);
+  const to = number(chapters[chapters.length - 1].title) ?? String(last);
+  return first === last ? `chapter ${from}` : `chapters ${from} to ${to}`;
 }
 
 export function NovelDetails({ sourceId, result, onBack }: { sourceId: string; result: InstallerSearchResult; onBack: () => void }) {
@@ -28,27 +37,30 @@ export function NovelDetails({ sourceId, result, onBack }: { sourceId: string; r
     let live = true;
     window.electronAPI?.installerNovelInfo(sourceId, result.url).then(
       (i) => { if (live) setInfo(i); },
-      () => { if (live) setError("Couldn't load this novel. Go back and try it again."); },
+      (e) => { if (live) setError(errorText(e)); },
     );
     return () => { live = false; };
   }, [sourceId, result.url]);
 
   const title = info?.title ?? result.title;
   const range = info && chapterRange(from, to, info.chapters.length);
-  const queued = rows.some((d) => d.novel_title === title && (d.status === "queued" || d.status === "downloading"));
+  const queued = rows.some((d) => d.novel_url === info?.url && (d.status === "queued" || d.status === "downloading"));
 
   const download = async () => {
     if (!info || !range) return;
     setError(null);
     const chapters = info.chapters.slice(range.first - 1, range.last);
+    // A book of its own: it must not pass for the whole novel.
+    const part = chapters.length < info.chapters.length
+      ? ` (${partName(chapters, range.first, range.last)})` : "";
     try {
-      await changeDownloads((api) => api.installerQueueDownload(sourceId, { ...info, chapters, totalChapters: chapters.length }));
-    } catch {
-      setError("Couldn't start the download. Try again.");
+      await changeDownloads((api) => api.installerQueueDownload(sourceId, { ...info, title: info.title + part, chapters, totalChapters: chapters.length }));
+    } catch (e) {
+      setError(errorText(e));
     }
   };
 
-  const facts = info && [plural(info.chapters.length, "chapter"), info.status, info.rating && `rated ${info.rating}`].filter(Boolean).join(", ");
+  const facts = info && [plural(info.chapters.length, "chapter"), info.status.toLowerCase(), info.rating && `rated ${info.rating}`].filter(Boolean).join(", ");
   return (
     <div className="pt-7">
       <Button variant="ghost" size="sm" onClick={onBack} className="-ml-2"><ArrowLeft /> All results</Button>
