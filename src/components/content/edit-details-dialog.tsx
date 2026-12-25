@@ -142,7 +142,7 @@ function Form({ item, onClose, onSave }: { item: MockItem; onClose: () => void; 
 
 export function EditDetailsDialog({ item, open, onClose, onSave }: { item: MockItem; open: boolean; onClose: () => void; onSave: (id: number, fields: DetailFields) => void }) {
   return (
-    <GlassModal open={open} onClose={onClose} width={640} title="Edit details">
+    <GlassModal open={open} onClose={onClose} width={640} height={600} title="Edit details">
       <Form item={item} onClose={onClose} onSave={onSave} />
     </GlassModal>
   );

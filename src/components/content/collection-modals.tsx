@@ -240,7 +240,12 @@ function CollectionForm({
                 variant="ghost"
                 size="sm"
                 disabled={rules.length >= MAX_RULES}
-                onClick={() => setRules((list) => [...list, { ...ruleFor("rating"), key: nextKey.current++ }])}
+                onClick={(e) => {
+                  const button = e.currentTarget;
+                  setRules((list) => [...list, { ...ruleFor("rating"), key: nextKey.current++ }]);
+                  // The sheet keeps its height, so the list scrolls: keep the new rule and this button in view.
+                  requestAnimationFrame(() => button.scrollIntoView({ block: "end" }));
+                }}
               >
                 <Plus />
                 Add a rule
@@ -289,6 +294,7 @@ export function CollectionModals({
         open={editor !== null}
         onClose={shelves.closeEditor}
         width={600}
+        height={shown?.editor.collection && !smart ? "fit" : 460}
         title={shown?.editor.collection ? (smart ? "Edit rules" : "Rename collection") : "New collection"}
       >
         {shown && <CollectionForm key={shown.turn} target={shown.editor} shelves={shelves} onSaved={onSaved} />}
@@ -299,6 +305,7 @@ export function CollectionModals({
         onClose={() => shelves.askDelete(null)}
         title={`Delete ${lastDeleting?.name ?? "the collection"}?`}
         width={440}
+        height="fit"
         hideClose
       >
         <GlassModal.Body><p className="text-base text-label-secondary">Only the collection goes. Its books stay in your library.</p></GlassModal.Body>

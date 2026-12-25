@@ -107,9 +107,9 @@ export function DrillSession({ due, onGrade, onExit }: {
       <ProgressBar value={(at + (verdict ? 1 : 0)) / items.length} label={`${at + 1} of ${items.length}`} />
       <motion.div
         key={item.id}
-        initial={reduce ? { opacity: 0 } : { opacity: 0, x: 8 }}
-        animate={{ opacity: 1, x: 0 }}
-        transition={reduce ? { duration: 0.12 } : { duration: 0.18 }}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: reduce ? 0 : 0.12 }}
         className="flex min-h-44 flex-col items-center justify-center gap-4 rounded-xl bg-elevated px-6 py-6 text-center"
       >
         <p className="font-book text-lg leading-loose text-label text-balance">

@@ -219,7 +219,7 @@ export function BulkEditModal({ open, ...form }: BulkEditModalProps) {
     <GlassModal
       open={open}
       onClose={form.onClose}
-      width={620}
+      width={620} height={680}
       title={`Edit ${n} ${n === 1 ? "book" : "books"}`}
       subtitle="Fields you leave alone keep each book’s own value."
     >
