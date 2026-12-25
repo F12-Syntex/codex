@@ -172,3 +172,18 @@ test("batches stay small, and a page with a few words is no chapter", () => {
   assert.ok(!isStory(makeSourceChapter(0, ["Volume two"])));
   assert.ok(isStory(chapter(1)));
 });
+
+test("reading again: open lists are told when more or fewer scores may be shown", async () => {
+  const { service, at, changed, store, chapters } = await setup(12);
+  for (const i of [3, 4, 5]) store.setReader(FP, chapters[i], 50);
+  service.moved(FP);
+  assert.deepEqual(changed, [], "nobody has asked for scores yet");
+  at.shownTo = 3;
+  assert.deepEqual(service.get(FP).chapters.map((c) => c.chapterIndex), [3]);
+  service.moved(FP);
+  assert.deepEqual(changed, []);
+  at.shownTo = 4;
+  service.moved(FP);
+  assert.deepEqual(changed, [FP]);
+  assert.deepEqual(service.get(FP).chapters.map((c) => c.chapterIndex), [3, 4]);
+});

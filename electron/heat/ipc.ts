@@ -7,7 +7,7 @@ import { getBookContentReader } from "../book/content-cache";
 import { runMigrations } from "../db/migrate";
 import type { AreaContext } from "../ipc/context";
 import { getFrontier } from "../knowledge/frontier";
-import { getKnowledgeService, setChapterReadListener } from "../knowledge/ipc";
+import { getKnowledgeService, setPositionListener } from "../knowledge/ipc";
 import { heatMigrations } from "./schema";
 import { HeatService } from "./service";
 import { HeatStore } from "./store";
@@ -46,7 +46,9 @@ export function registerHeat(ctx: AreaContext): void {
     changed: (filePath) => ai.events.emit({ type: "heat", filePath }),
   });
 
-  setChapterReadListener((filePath, chapterIndex) => {
+  setPositionListener((filePath, chapterIndex, finished) => {
+    heat.moved(filePath);
+    if (!finished) return;
     heat.finished(filePath, chapterIndex).catch((err) => console.warn("[heat] scoring failed", err));
   });
 
