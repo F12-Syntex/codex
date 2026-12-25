@@ -35,6 +35,13 @@ export function provideKnowledgeBooks(source: BookSource, labelsFor?: (filePath:
   if (labelsFor) labels = labelsFor;
 }
 
+/** Told about every position report, once it is recorded. `finished`: read to the end of the chapter, not jumped there. */
+type PositionListener = (filePath: string, chapterIndex: number, finished: boolean) => void;
+let onPosition: PositionListener | null = null;
+export function setPositionListener(listener: PositionListener | null): void {
+  onPosition = listener;
+}
+
 const lazyBooks: BookSource = {
   getBook(filePath) {
     if (!books) return Promise.reject(new Error("knowledge: no book content source provided"));
@@ -94,12 +101,16 @@ export function registerKnowledge(ctx: AreaContext): void {
 
   ctx.handle("knowledge:position", (_m, filePath, pos: ReadingPosition) => {
     if (!pos || typeof pos !== "object") throw new Error("knowledge: position is required");
-    return svc.recordPosition(str(filePath, "filePath"), {
-      chapterIndex: int(pos.chapterIndex, "chapterIndex"),
+    const fp = str(filePath, "filePath");
+    const chapterIndex = int(pos.chapterIndex, "chapterIndex");
+    const frontier = svc.recordPosition(fp, {
+      chapterIndex,
       paraId: typeof pos.paraId === "string" ? pos.paraId : undefined,
       atChapterEnd: pos.atChapterEnd === true,
       via: pos.via === "tts" || pos.via === "speed" || pos.via === "jump" ? pos.via : "page",
     });
+    onPosition?.(fp, chapterIndex, pos.atChapterEnd === true && pos.via !== "jump");
+    return frontier;
   });
   ctx.handle("knowledge:frontier", (_m, filePath) => svc.getFrontier(str(filePath, "filePath")));
   ctx.handle("knowledge:context", (_m, req) => {

@@ -232,6 +232,7 @@ export function BackupGroup() {
         dismissible={busy !== "restore"}
         hideClose={busy === "restore"}
         width={460}
+        height={360}
         title="Restore this backup?"
         subtitle={preview?.name}
       >

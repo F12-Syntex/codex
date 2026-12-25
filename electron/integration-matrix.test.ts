@@ -1,7 +1,7 @@
 /**
  * QA: AI_AUDIT §5.6 verification matrix, run against the REAL modules wired together exactly as
  * `electron/ipc/registry.ts#registerAll` does (registerAI → registerChapters → registerBook →
- * registerKnowledge → registerAssistant → registerLibrary → registerStats → registerSpeech → registerSearch → configureAssistant), on sql.js, with
+ * registerKnowledge → registerAssistant → registerLibrary → registerStats → registerSpeech → registerSearch → registerHeat → configureAssistant), on sql.js, with
  * the real runtime (scheduler, token-bucket limiter, cache, usage, settings) and the fake provider
  * selected the production way (`CODEX_AI_PROVIDER=fake`).
  *
@@ -34,6 +34,7 @@ import { registerLibrary } from "./library/ipc";
 import { registerStats } from "./stats/ipc";
 import { registerSpeech } from "./speech/ipc";
 import { registerSearch } from "./search/ipc";
+import { registerHeat } from "./heat/ipc";
 import { registerLibraryFiles } from "./library/files/ipc";
 import { setAIRuntimeForTests, type AIRuntime } from "./ai/runtime";
 import { _resetReaderWindowsForTests, trackReaderWindow } from "./book/windows";
@@ -186,6 +187,7 @@ async function boot(opts: { prefs?: Partial<BookAIPrefs>; fakeEnv?: string; item
   registerStats(ctx);
   registerSpeech(ctx);
   registerSearch(ctx, { background: false });
+  registerHeat(ctx);
   // main.ts registers these right after registerAll, with its dialogs and folders.
   registerLibraryFiles(ctx, {
     readMetadata: () => ({ title: "", author: "", cover: "" }),
@@ -199,7 +201,8 @@ async function boot(opts: { prefs?: Partial<BookAIPrefs>; fakeEnv?: string; item
   // ── main.ts startup: settings migration activation ──
   rt.settings.activateMigration();
   // Fast token bucket (the production limiter is still in place, just at its max rate).
-  rt.settings.update({ requestsPerMinute: 600 });
+  // Heat scores finished chapters by itself: off here, so it can't take a reply queued for another task.
+  rt.settings.update({ requestsPerMinute: 600, defaults: { ...rt.settings.get().defaults, heat: false } });
 
   const events: AIEvent[] = [];
   const jobInfo: App["jobInfo"] = new Map();
@@ -1679,4 +1682,22 @@ test("QA-P2-9 legacy comments, bookmarks and read marks saved while Concise was 
   assert.equal(bm?.para_id, ch.paras[3].id, "bookmark");
   const rm = db.get<{ para_id: string }>("SELECT para_id FROM read_marks WHERE file_path = ?", [fp]);
   assert.equal(rm?.para_id, ch.paras[2].id, "read mark: on-screen ¶1 = source ¶2");
+});
+
+test("a chapter finished in the reader gets a heat score, and jumping around gives none", async () => {
+  const app = await boot({ prefs: { heat: true, prefetchNext: false } });
+  const fp = app.addBook(storyChapters(6, "Dunes", 12));
+  const win = app.openWindow(1, fp);
+  app.fake.respondTo("chapter.heat", () => JSON.stringify({ chapters: [{ key: "a", heat: 82, reason: "The caravan is ambushed." }], learned: "Travel is routine; ambushes are big." }));
+  await app.call("knowledge:position", fp, { chapterIndex: 4, atChapterEnd: true, via: "jump" });
+  await app.idle();
+  assert.equal(callsBy(app, (j) => j.task === "chapter.heat").length, 0);
+
+  await app.call("knowledge:position", fp, { chapterIndex: 0, atChapterEnd: true, via: "page" });
+  await waitFor(() => win.log.some((e) => e.type === "heat"), "heat event");
+  const { chapters, readTo } = await app.call("book:heat:get", fp);
+  assert.equal(readTo, 0);
+  assert.deepEqual(chapters.map((c) => [c.chapterIndex, c.ai, c.reason]), [[0, 82, "The caravan is ambushed."]]);
+  await assert.rejects(app.call("book:heat:set", fp, 4, 90));
+  app.dispose();
 });

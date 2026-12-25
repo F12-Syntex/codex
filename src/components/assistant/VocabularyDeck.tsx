@@ -149,7 +149,7 @@ export function VocabularyDeck({ open, onClose, filePath, scopeLabel }: Vocabula
           ) : card && queue ? (
             <div className="space-y-4">
               <ProgressBar value={total ? done / total : 0} label={`${done} of ${total}${turn?.drill ? ", once more" : ""}`} />
-              <motion.div key={`${card.id}:${done}`} initial={{ opacity: 0, x: reduce ? 0 : 8 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.18 }}>
+              <motion.div key={`${card.id}:${done}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: reduce ? 0 : 0.12 }}>
                 <Flashcard item={card} revealed={revealed} onReveal={() => setRevealed(true)} />
               </motion.div>
               <div className="h-12">

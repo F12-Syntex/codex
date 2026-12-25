@@ -7,7 +7,7 @@ import { SHORTCUT_REGISTRY } from "@/lib/shortcuts";
 export function ShortcutsModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const groups = [...new Set(SHORTCUT_REGISTRY.map((s) => s.category))];
   return (
-    <GlassModal open={open} onClose={onClose} title="Keyboard shortcuts" width={680}>
+    <GlassModal open={open} onClose={onClose} title="Keyboard shortcuts" width={680} height={680}>
       <GlassModal.Body>
         <div className="columns-2 gap-10">
           {groups.map((g) => (

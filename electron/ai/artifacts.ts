@@ -164,6 +164,7 @@ export const DEFAULT_BOOK_PREFS: BookAIPrefs = {
   comments: false,
   recapOnReopen: false,
   prefetchNext: true,
+  heat: true,
 };
 
 function sanitizePrefs(p: Partial<BookAIPrefs>, base: BookAIPrefs): BookAIPrefs {
@@ -176,6 +177,7 @@ function sanitizePrefs(p: Partial<BookAIPrefs>, base: BookAIPrefs): BookAIPrefs 
     comments: bool(p.comments, base.comments),
     recapOnReopen: bool(p.recapOnReopen, base.recapOnReopen),
     prefetchNext: bool(p.prefetchNext, base.prefetchNext),
+    heat: bool(p.heat, base.heat),
   };
 }
 

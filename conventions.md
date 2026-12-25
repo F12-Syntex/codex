@@ -97,8 +97,12 @@ Labels, values and icons in a list share their edges.
   text marked `select-text` gets the text cursor, everything else the arrow. Only a clickable element
   that is none of these needs `cursor-pointer`. In plain CSS use `var(--cursor-hand)`, never `pointer`,
   so the "Pointer" setting reaches it.
+- A label above a control keeps at least 6px (`mt-1.5`) clear of it. In a row of facts every value sits
+  on one `min-h-8` line, so text, stars and menus are level.
 - In a list with read and unread rows, read ones are `text-label-secondary` with a tick on the right,
   unread ones are bright and semibold, and the current one has a filled row and a bar at its start.
+- **Heat** (how much a chapter mattered to the reader, 0 to 100) is a flame and a number, `HeatMark`:
+  quiet by default, `text-heat-4` and bold from `HOT` up. Only chapters already read ever show one.
 
 ## 7. Above the page
 
@@ -106,14 +110,26 @@ Labels, values and icons in a list share their edges.
 menus. The palette, dialogs and menus are the only things that cover the page. Deleting asks first and
 says what goes and what stays.
 
+**A dialog keeps one height while it is open.** Switching a tab, loading, an error or a new row never
+resizes it: the body scrolls and the footer stays put. `GlassModal` does this (`height`, 560 by
+default). `height="fit"` is only for short questions whose words don't change. The palette follows the
+same rule. Never animate a height.
+
 **Esc** closes the topmost thing above the page and stops there. It never closes a book or the window.
 Ctrl/Cmd+W leaves the book.
 
 ## 8. Motion
 
-`motion/react`, with `ease-apple`. 120 to 240ms. Colour changes on
-hover, 150ms. Pages change with a short fade; the player's play button and the equaliser may move
-while something plays. Nothing else moves by itself. Respect reduced motion.
+Keep motion short and plain: moving screens make some readers feel sick.
+
+- Anything bigger than a small control (a page, panel, dialog, menu, card, toast) may only **fade, for
+  150ms at most**. No sliding, scaling, springs, blur or height animation.
+- A small control (a switch, a tab's marker, the play button) may move, in 150ms at most.
+- Hover makes text and icons brighter or leaves them alone. It never fades them or sinks them into
+  the background; `text-brand-fg` belongs only on a solid colour.
+- Colour changes on hover take 150ms. The equaliser may move while something plays. Nothing else moves
+  by itself, and nothing waits for motion to finish.
+- Use the timing tokens in `globals.css`, or `motion/react` for a fade out. Respect reduced motion.
 
 ## 9. Icons
 

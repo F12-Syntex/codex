@@ -15,8 +15,8 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default: "bg-brand font-bold text-brand-fg hover:brightness-108",
-        cover: "bg-label font-bold text-canvas hover:opacity-90",
-        destructive: "bg-danger/15 text-danger hover:bg-danger/25",
+        cover: "bg-label font-bold text-canvas hover:shadow-[0_0_0_3px_var(--fill)]",
+        destructive: "bg-danger/15 text-danger hover:bg-danger/20",
         outline: "text-label shadow-[inset_0_0_0_1px_var(--separator-strong)] hover:bg-fill-tertiary data-[state=open]:bg-fill-tertiary",
         secondary: "bg-fill-secondary text-label hover:bg-fill data-[state=open]:bg-fill",
         ghost: "font-medium text-label-secondary hover:bg-fill-secondary hover:text-label data-[state=open]:bg-fill-secondary data-[state=open]:text-label",
