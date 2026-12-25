@@ -107,6 +107,13 @@ export interface BookContentV2 {
   css?: string;
 }
 
+/** Result of `book:outline`: a book's chapters without their text. */
+export interface BookOutline {
+  isImageBook: boolean;
+  toc: TocEntry[];
+  chapters: { id: ChapterId; paraId: ParaId; title: string; words: number }[];
+}
+
 // ── Layer 1: rewrite (polish | concise) ─────────────────────────────────────
 
 /** Keyed by SOURCE ParaId, strictly 1:1. A dropped paragraph is explicit, never a missing key. */

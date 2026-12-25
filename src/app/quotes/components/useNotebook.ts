@@ -52,7 +52,7 @@ export function useNotebook(filePath: string | undefined) {
       // An entry from before paragraph anchors gets its place when its book is read once.
       const ref = n.ref ?? (await book.notes(n.filePath)).find((x) => x.key === n.key)?.ref;
       if (!item || !ref) throw new Error("no place");
-      await book.content(n.filePath); // a moved file fails here, not in an empty reader
+      await book.outline(n.filePath); // a moved file fails here, not in an empty reader
       read(item, { reveal: ref });
     } catch {
       toast({ ...say("This book or passage can't be found any more"), tone: "danger" });

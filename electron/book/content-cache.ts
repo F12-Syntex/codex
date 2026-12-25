@@ -11,15 +11,18 @@
  */
 
 import fs from "fs";
-import type { BookContentV2, SourceChapter } from "../shared/pipeline/types";
+import type { BookContentV2, BookOutline, SourceChapter } from "../shared/pipeline/types";
 import type { BookContentReader } from "../ai/registry";
 import { extensionOf, formatOf } from "../shared/library/formats";
 import { PARSER_VERSION } from "../shared/pipeline/ids";
 import { toSourceChapter } from "../shared/pipeline/source";
+import { buildOutline, readOutline, writeOutline } from "./outline";
 
 export interface ContentCacheDeps {
   /** `key` identifies this version of the file (path, mtime, size, parser version). */
   parse(filePath: string, format: string, key: string): Promise<BookContentV2>;
+  /** Where the outline of this version of the file is kept; null: only in memory. */
+  outlineFile?(key: string): string | null;
   /** Library format for the file (e.g. "EPUB"), or null if unknown. */
   lookupFormat?(filePath: string): string | null;
   /** Null when the file doesn't exist. */
@@ -57,9 +60,12 @@ function sizeOf(book: BookContentV2): number {
   return n;
 }
 
+const MAX_OUTLINES = 40;
+
 export class BookContentCache implements BookContentReader {
   private readonly entries = new Map<string, Entry>(); // filePath → entry, in LRU order
   private readonly pending = new Map<string, Promise<BookContentV2>>(); // cache key → parse
+  private readonly outlines = new Map<string, { key: string; job: Promise<BookOutline> }>();
   private readonly maxEntries: number;
   private readonly maxChars: number;
 
@@ -109,6 +115,25 @@ export class BookContentCache implements BookContentReader {
     );
     this.pending.set(key, p);
     return p;
+  }
+
+  /** The chapters without their text. Reads the book itself only the first time. */
+  async getOutline(filePath: string): Promise<BookOutline> {
+    const key = this.keyOf(filePath);
+    const known = this.outlines.get(filePath);
+    if (known?.key === key) return known.job;
+    const file = this.deps.outlineFile?.(key) ?? null;
+    const job = (async () => {
+      const kept = file ? await readOutline(file) : null;
+      if (kept) return kept;
+      const outline = await buildOutline(await this.getBook(filePath));
+      if (file) void writeOutline(file, outline);
+      return outline;
+    })();
+    this.outlines.set(filePath, { key, job });
+    job.catch(() => { if (this.outlines.get(filePath)?.job === job) this.outlines.delete(filePath); });
+    if (this.outlines.size > MAX_OUTLINES) this.outlines.delete(this.outlines.keys().next().value!);
+    return job;
   }
 
   async getChapter(filePath: string, chapterIndex: number): Promise<SourceChapter> {

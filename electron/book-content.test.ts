@@ -101,8 +101,8 @@ test("registerBook: book:content (real EPUB), read marks and lexicon RPC with br
   assert.deepEqual([...handlers.keys()].sort(), [
     "book:anchors:delete", "book:anchors:list", "book:anchors:set",
     "book:annotations:add", "book:annotations:delete", "book:annotations:list", "book:annotations:update",
-    "book:card:copy", "book:card:save", "book:comic", "book:comic:sizes", "book:comic:view", "book:content", "book:find",
-    "book:notes:export", "book:notes:list", "book:readMarks:get", "book:readMarks:set", "book:reveal", "lexicon:get", "lexicon:set",
+    "book:card:copy", "book:card:save", "book:chapter", "book:comic", "book:comic:sizes", "book:comic:view", "book:content", "book:find",
+    "book:notes:export", "book:notes:list", "book:outline", "book:readMarks:get", "book:readMarks:set", "book:reveal", "lexicon:get", "lexicon:set",
   ]);
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "codex-bc-"));

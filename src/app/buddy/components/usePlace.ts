@@ -39,8 +39,7 @@ export function usePlace(filePath: string): Place {
   React.useEffect(() => {
     if (!chapterId || !hasRpc()) return;
     let alive = true;
-    book.content(filePath).then((content) => {
-      const paras = content.chapters[reading]?.paras ?? [];
+    book.chapter(filePath, reading).then(({ paras }) => {
       // Without a paragraph the chapter was finished: its last page is the page.
       const at = paraId ? paras.findIndex((p) => p.id === paraId) : finished >= reading ? paras.length - 1 : -1;
       if (!alive) return;

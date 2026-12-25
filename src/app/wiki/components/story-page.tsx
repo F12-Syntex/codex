@@ -4,6 +4,7 @@
 
 import * as React from "react";
 import type { WikiArcItem, WikiSnapshot } from "@shared/knowledge/types";
+import { LazyRow } from "@/components/content/lazy-cell";
 import { Plus } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { plural } from "@/lib/stats/format";
@@ -15,6 +16,9 @@ import { useWiki } from "./wiki-context";
 import { WikiHero } from "./wiki-hero";
 
 const MAIN = 3;
+/** Rows mounted together. A long web novel has hundreds of story lines and chapters. */
+const BLOCK = 10;
+const blocksOf = <T,>(list: readonly T[]) => Array.from({ length: Math.ceil(list.length / BLOCK) }, (_, i) => list.slice(i * BLOCK, (i + 1) * BLOCK));
 const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 function People({ snap }: { snap: WikiSnapshot }) {
@@ -93,21 +97,29 @@ function Chapters({ snap }: { snap: WikiSnapshot }) {
   return (
     <section>
       <h2 className="mb-1.5 text-title text-label">Chapter by chapter</h2>
-      <ol>
-        {rows.map((s) => (
-          <li key={s.chapter} className="grid grid-cols-[32px_minmax(0,1fr)] gap-4 py-3">
-            <span className="text-right text-xl font-bold text-label-secondary tabular-nums">{chapterNo(s.chapter)}</span>
-            <div>
-              <h3 className="text-headline text-label">
-                {chapter(s.chapter)?.title ?? `Chapter ${chapterNo(s.chapter)}`}
-                {s.mood && <span className="ml-2 font-normal text-label-secondary">{upper(s.mood)}</span>}
-              </h3>
-              <p className="mt-0.5 max-w-[68ch] text-base text-pretty text-label select-text"><LinkedText text={s.summary} /></p>
-              {s.keyEvents.length > 0 && <p className="mt-1 max-w-[68ch] text-xs text-label-secondary">{s.keyEvents.map((k) => upper(k.replace(/-/g, " "))).join(", ")}</p>}
-            </div>
-          </li>
+      <div role="list">
+        {blocksOf(rows).map((block) => (
+          <LazyRow key={block[0].chapter} height={block.length * 118}>
+            {() => (
+              <ol role="presentation">
+                {block.map((s) => (
+                  <li key={s.chapter} className="grid grid-cols-[32px_minmax(0,1fr)] gap-4 py-3">
+                    <span className="text-right text-xl font-bold text-label-secondary tabular-nums">{chapterNo(s.chapter)}</span>
+                    <div>
+                      <h3 className="text-headline text-label">
+                        {chapter(s.chapter)?.title ?? `Chapter ${chapterNo(s.chapter)}`}
+                        {s.mood && <span className="ml-2 font-normal text-label-secondary">{upper(s.mood)}</span>}
+                      </h3>
+                      <p className="mt-0.5 max-w-[68ch] text-base text-pretty text-label select-text"><LinkedText text={s.summary} /></p>
+                      {s.keyEvents.length > 0 && <p className="mt-1 max-w-[68ch] text-xs text-label-secondary">{s.keyEvents.map((k) => upper(k.replace(/-/g, " "))).join(", ")}</p>}
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </LazyRow>
         ))}
-      </ol>
+      </div>
     </section>
   );
 }
@@ -162,7 +174,11 @@ export function StoryPage({ onAsk }: { onAsk: () => void }) {
         {arcs.length > 0 && (
           <section>
             <h2 className="mb-2.5 text-title text-label">Story lines</h2>
-            <ul>{arcs.map((a) => <Arc key={a.id} arc={a} />)}</ul>
+            <div role="list">
+              {blocksOf(arcs).map((block) => (
+                <LazyRow key={block[0].id} height={block.length * 115}>{() => <ul role="presentation">{block.map((a) => <Arc key={a.id} arc={a} />)}</ul>}</LazyRow>
+              ))}
+            </div>
           </section>
         )}
         <Chapters snap={snap} />
