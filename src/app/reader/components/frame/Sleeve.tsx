@@ -5,7 +5,7 @@
  * the chapters and the bookmarks. It is a column of the page, so putting it away widens the text.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, PanelLeft } from "@/components/icons";
 import { Cover } from "@/components/shell/cover";
 import { Button } from "@/components/ui/button";
@@ -48,6 +48,10 @@ export function Sleeve({
   const plane = bookPlane(color);
   const [tab, setTab] = useState<"chapters" | "bookmarks">("chapters");
   const field = useRef<HTMLInputElement>(null);
+  // The list of a long book has over a thousand rows: it must not render again with the reader.
+  const choose = useRef(onSelectChapter);
+  useEffect(() => { choose.current = onSelectChapter; });
+  const selectChapter = useCallback((i: number) => choose.current(i), []);
   const { find, findOpen, findFocus, closeFind, openFind } = nav;
 
   // Ctrl+F, also when the sleeve opened for it.
@@ -70,7 +74,7 @@ export function Sleeve({
   };
 
   return (
-    <aside aria-label="This book" onKeyDown={stopNavKeys} data-book={plane["data-book"]} style={plane.style} className="book-plane flex h-full w-68 shrink-0 flex-col text-label transition-colors duration-200">
+    <aside aria-label="This book" onKeyDown={stopNavKeys} data-book={plane["data-book"]} style={plane.style} className="book-plane flex h-full animate-fade-in w-68 shrink-0 flex-col text-label transition-colors duration-200">
       <div className="flex shrink-0 items-center justify-between pt-3.5 pr-3 pl-3">
         <Button variant="ghost" onClick={onBack} className="gap-1 rounded-md pr-3 pl-1.5 text-label">
           <ChevronLeft />
@@ -114,9 +118,9 @@ export function Sleeve({
             ))}
             <Button variant="secondary" size="xs" onClick={nav.openGoTo} title="Go to a chapter or percentage (Ctrl+G)" className="ml-auto">Go to</Button>
           </div>
-          <div data-sleeve-scroll className="min-h-0 flex-1 overflow-y-auto pt-2">
+          <div data-sleeve-scroll className="min-h-0 flex-1 overflow-y-auto bg-inherit pt-2">
             {tab === "chapters" ? (
-              <ChapterList count={chapterCount} titleOf={nav.titleOf} labels={chapterLabels} minutes={chapterMinutes} current={currentChapter} readUpTo={readUpTo} onSelect={onSelectChapter} />
+              <ChapterList count={chapterCount} titleOf={nav.titleOf} labels={chapterLabels} minutes={chapterMinutes} current={currentChapter} readUpTo={readUpTo} onSelect={selectChapter} />
             ) : (
               <BookmarkList bookmarks={bookmarks} labels={chapterLabels} onOpen={onOpenBookmark} onRemove={onRemoveBookmark} />
             )}

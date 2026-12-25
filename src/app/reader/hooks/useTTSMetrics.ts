@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, useState } from "react";
 
 /**
  * Per-rate learned metrics, persisted to localStorage.
@@ -77,7 +77,8 @@ export interface ParagraphTiming {
 }
 
 export function useTTSMetrics() {
-  const storeRef = useRef<MetricsStore>(load());
+  const [stored] = useState(load);
+  const storeRef = useRef<MetricsStore>(stored);
 
   /**
    * Record a completed paragraph and update the adaptive model.

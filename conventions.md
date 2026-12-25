@@ -142,6 +142,13 @@ fills it. An error says what happened and what to do. No exclamation marks.
 7. **Comics are out of the base version**: `COMICS_ENABLED` in `electron/shared/features.ts` is false. The
    code, the files and the records stay. Nothing in the interface mentions comics while it is false.
 
+8. **Anything that scrolls has a solid background of its own** (`bg-canvas`, `bg-surface`, or
+   `bg-inherit` from a solid parent). Without one, Windows at 100% scale redraws the text on every step
+   of the scroll. `Page` and `ScrollArea` do this already.
+9. **Scrolling and read-aloud never set React state per frame or per word.** They write to the DOM or go
+   through `Playhead`; the reader hears of a new place once the text rests (`useScrollFlow`).
+10. Lists of chapters use `book.outline`, never `book.content`: that copies the whole novel into the window.
+
 ## 12. Game elements in the text
 
 System messages, stat screens, level-ups, skills, quests and items in LitRPG novels are laid out by

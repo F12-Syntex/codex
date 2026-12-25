@@ -7,6 +7,7 @@ import { RotateCcw, SkipBack, SkipForward, Square, X } from "@/components/icons"
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { RenderedChapter } from "@shared/pipeline/types";
+import type { Playhead } from "../../lib/playhead";
 import type { EdgeVoice, TTSHighlightMode } from "../../lib/types";
 import type { TTSActions, TTSItem, TTSPlaybackState } from "../../hooks/useTTS";
 import type { VoiceCast } from "../../hooks/useVoiceCast";
@@ -24,8 +25,8 @@ export interface ListenViewProps {
   items: TTSItem[];
   state: TTSPlaybackState;
   actions: TTSActions;
-  /** `tts.activeWordIndex` (the word of the paragraph being read, -1 = none). */
-  activeWordIndex: number;
+  /** Where the voice is, word by word (`tts.playhead`). */
+  playhead: Playhead;
   /** Everything `useVoiceCast` returns. */
   cast: VoiceCast;
   fullCast: boolean;
@@ -53,7 +54,7 @@ export interface ListenViewProps {
 }
 
 export function ListenView({
-  chapterTitle, chapter, items, state, actions, activeWordIndex, cast, fullCast, narrator, rate, highlightMode,
+  chapterTitle, chapter, items, state, actions, playhead, cast, fullCast, narrator, rate, highlightMode,
   showTrack, onHideTrack, showReadMark, readMarkIndex, fromParagraph, estimatedSeconds, fontFamily, fontSize, lineHeight, onPrevChapter, onNextChapter,
 }: ListenViewProps) {
   const active = state.status !== "idle";
@@ -67,10 +68,6 @@ export function ListenView({
   const start = items.find((it) => it.index >= fromParagraph)?.index ?? items[0]?.index ?? 0;
   const current = active ? state.currentParagraph : start;
   const at = items.findIndex((it) => it.index === current);
-  const item = items[at];
-  const span = timeline.items.get(current);
-  const token = item && activeWordIndex >= 0 ? item.tokens.findIndex((t) => t.domWord === activeWordIndex) : -1;
-  const position = (span?.start ?? 0) + (item && token > 0 && item.text.length ? (item.tokens[token].start / item.text.length) * span!.length : 0);
 
   const reached = Math.max(current, readMarkIndex);
   const { heard, ahead } = useMemo(() => lanesOf(timeline.turns, reached), [timeline, reached]);
@@ -96,7 +93,7 @@ export function ListenView({
         key={chapter.chapterId}
         paras={chapter.paras}
         current={items.length ? current : -1}
-        word={state.status !== "idle" && (highlightMode === "word" || highlightMode === "both") ? activeWordIndex : -1}
+        playhead={active && (highlightMode === "word" || highlightMode === "both") ? playhead : null}
         light={items.length > 0 && (highlightMode === "paragraph" || highlightMode === "both")}
         readUpTo={showReadMark ? (active ? current : readMarkIndex) : -1}
         style={{ fontFamily, fontSize, lineHeight }}
@@ -115,7 +112,8 @@ export function ListenView({
           timeline={timeline}
           lanes={lanes}
           ahead={ahead}
-          position={position}
+          current={current}
+          playhead={playhead}
           onJump={onPlayFrom}
           onStep={step}
           corner={

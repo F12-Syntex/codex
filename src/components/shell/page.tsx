@@ -18,10 +18,10 @@ export function Page({ bar, panel, children, className, scrollRef }: {
   scrollRef?: React.Ref<HTMLDivElement>;
 }) {
   return (
-    <div className="flex h-full min-w-0">
+    <div className="flex h-full min-w-0 animate-fade-in">
       <section className="flex min-w-0 flex-1 flex-col">
         {bar}
-        <ScrollArea ref={scrollRef} className="min-h-0 flex-1">
+        <ScrollArea ref={scrollRef} className="min-h-0 flex-1 bg-canvas">
           <div className={cn("px-8 pb-10", className)}>{children}</div>
         </ScrollArea>
       </section>

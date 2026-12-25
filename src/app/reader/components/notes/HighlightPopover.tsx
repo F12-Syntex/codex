@@ -91,9 +91,9 @@ export function HighlightPopover({ item, rect, onColor, onNote, onShare, onRemov
       ref={panel}
       role="dialog"
       aria-label={item.kind === "quote" ? "Saved quote" : "Highlight"}
-      initial={{ opacity: 0, y: reduce ? 0 : placeAbove ? 4 : -4 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.16, ease: [0.32, 0.72, 0, 1] }}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: reduce ? 0 : 0.12 }}
       style={{
         position: "fixed", left, width: WIDTH,
         ...(placeAbove ? { bottom: window.innerHeight - rect.top + GAP } : { top: Math.min(below, window.innerHeight - height - 12) }),

@@ -34,16 +34,19 @@ const ATTR = "data-lit";
 export function useLitPara({ enabled, covered, scrolling, scrollerRef, sliderRef, spoken, range, layoutKey, content, onLit }: Options): void {
   const chosen = useRef(-1);
 
-  const light = useCallback((el: HTMLElement | null) => {
+  /** Moves the mark; returns the paragraph's index. */
+  const mark = useCallback((el: HTMLElement | null): number => {
     const slider = sliderRef.current;
-    if (!slider) return;
+    if (!slider) return -1;
     const old = slider.querySelector(`[${ATTR}]`);
     if (old !== el) {
       old?.removeAttribute(ATTR);
       el?.setAttribute(ATTR, "");
     }
-    onLit(el ? Number(el.dataset.paraIdx) : -1);
-  }, [sliderRef, onLit]);
+    return el ? Number(el.dataset.paraIdx) : -1;
+  }, [sliderRef]);
+
+  const light = useCallback((el: HTMLElement | null) => onLit(mark(el)), [mark, onLit]);
 
   const at = useCallback((index: number) => sliderRef.current?.querySelector<HTMLElement>(`[data-para-idx="${index}"]`) ?? null, [sliderRef]);
 
@@ -57,13 +60,18 @@ export function useLitPara({ enabled, covered, scrolling, scrollerRef, sliderRef
     const top = view.scrollTop;
     const left = view.scrollHeight - h - top;
     const y = top + Math.min(h * 0.32, top + 40) + Math.max(0, 1 - left / (h * 0.5)) * h * 0.4;
-    let best: HTMLElement | null = null;
-    for (const el of slider.querySelectorAll<HTMLElement>("[data-para-idx]")) {
-      if (!el.textContent?.trim()) continue;
-      if (best && el.offsetTop > y) break;
-      best = el;
+    // Runs on every frame of a scroll, so it looks at a handful of paragraphs, never the chapter.
+    const list = slider.querySelectorAll<HTMLElement>("[data-para-idx]");
+    let lo = 0;
+    let hi = list.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (list[mid].offsetTop > y) hi = mid;
+      else lo = mid + 1;
     }
-    return best;
+    for (let i = lo - 1; i >= 0; i--) if (list[i].textContent?.trim()) return list[i];
+    for (let i = lo; i < list.length; i++) if (list[i].textContent?.trim()) return list[i];
+    return null;
   }, [scrollerRef, sliderRef]);
 
   const [first] = range;
@@ -86,10 +94,15 @@ export function useLitPara({ enabled, covered, scrolling, scrollerRef, sliderRef
     const slider = sliderRef.current;
     if (!enabled || !view || !slider) return;
     let frame = 0;
+    let rest: ReturnType<typeof setTimeout> | undefined;
+    // The light follows every frame; the reader hears of it once the text rests, as that renders it.
     const onScroll = () => {
       chosen.current = -1;
+      if (spoken >= 0) return;
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(refresh);
+      frame = requestAnimationFrame(() => { mark(onLine()); });
+      clearTimeout(rest);
+      rest = setTimeout(refresh, 140);
     };
     const onClick = (e: MouseEvent) => {
       const el = (e.target as Element).closest<HTMLElement>("[data-para-idx]");
@@ -115,11 +128,12 @@ export function useLitPara({ enabled, covered, scrolling, scrollerRef, sliderRef
     window.addEventListener("keydown", onKey);
     return () => {
       cancelAnimationFrame(frame);
+      clearTimeout(rest);
       view.removeEventListener("scroll", onScroll);
       slider.removeEventListener("click", onClick);
       window.removeEventListener("keydown", onKey);
     };
-  }, [enabled, covered, scrolling, spoken, range, refresh, light, scrollerRef, sliderRef]);
+  }, [enabled, covered, scrolling, spoken, range, refresh, light, mark, onLine, scrollerRef, sliderRef]);
 }
 
 function firstWithText(slider: HTMLElement | null, first: number): HTMLElement | null {
