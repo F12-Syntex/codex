@@ -12,6 +12,7 @@ import { COMICS_ENABLED } from "../../shared/features";
 import { DIALOG_EXTENSIONS } from "../../shared/library/formats";
 import type { ImportPlace } from "../../shared/library/files";
 import { libraryMigrations } from "../schema";
+import { heatMigrations } from "../../heat/schema";
 import { speechMigrations } from "../../speech/schema";
 import { statsMigrations } from "../../stats/schema";
 import { BACKUP_EXT, BackupService, defaultBackupName } from "./backup";
@@ -46,6 +47,7 @@ export const OTHER_AREAS = [
   { area: "library", migrations: libraryMigrations },
   { area: "stats", migrations: statsMigrations },
   { area: "speech", migrations: speechMigrations },
+  { area: "heat", migrations: heatMigrations },
 ];
 const BACKUP_FILTERS: FileFilter[] = [{ name: "Codex backup", extensions: [BACKUP_EXT, "db"] }];
 
