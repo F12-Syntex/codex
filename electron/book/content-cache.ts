@@ -33,6 +33,12 @@ export interface ContentCacheDeps {
   maxChars?: number;
 }
 
+/** `key`: the version of the file the parse started from. */
+interface Opened {
+  key: string;
+  job: Promise<ParsedBook>;
+}
+
 interface Entry {
   key: string;
   book: BookContentV2;
@@ -65,7 +71,7 @@ const MAX_OPENED = 40;
 export class BookContentCache implements BookContentReader {
   private readonly entries = new Map<string, Entry>(); // filePath → entry, in LRU order
   private readonly pending = new Map<string, Promise<BookContentV2>>(); // cache key → parse
-  private readonly opened = new Map<string, { key: string; job: Promise<ParsedBook> }>();
+  private readonly opened = new Map<string, Opened>();
   private readonly outlines = new WeakMap<BookContentV2, Promise<BookOutline>>();
   private readonly maxEntries: number;
   private readonly maxChars: number;
@@ -92,16 +98,17 @@ export class BookContentCache implements BookContentReader {
   }
 
   /** Parse the file, or find it parsed on disk. Concurrent requests share it. */
-  private open(filePath: string): Promise<ParsedBook> {
+  private open(filePath: string): Opened {
     const key = this.keyOf(filePath);
     const known = this.opened.get(filePath);
-    if (known?.key === key) return known.job;
+    if (known?.key === key) return known;
     const job = this.deps.parse(filePath, this.resolveFormat(filePath), key);
-    this.opened.set(filePath, { key, job });
+    const opened = { key, job };
+    this.opened.set(filePath, opened);
     // Only a book on disk is worth holding on to here: its text isn't in it. `entries` has the rest.
     job.then((p) => { if (!("stored" in p)) this.forget(filePath, job); }, () => this.forget(filePath, job));
     if (this.opened.size > MAX_OPENED) this.opened.delete(this.opened.keys().next().value!);
-    return job;
+    return opened;
   }
 
   private forget(filePath: string, job: Promise<ParsedBook>): void {
@@ -110,15 +117,16 @@ export class BookContentCache implements BookContentReader {
 
   /** Something from the parsed book. If its cache file went away meanwhile, the book is parsed again. */
   private async read<T>(filePath: string, stored: (b: StoredBook) => Promise<T> | T, whole: (b: BookContentV2) => Promise<T> | T): Promise<T> {
-    const job = this.open(filePath);
+    const { key, job } = this.open(filePath);
     const parsed = await job;
-    if (!("stored" in parsed)) return whole(this.keep(filePath, parsed));
+    if (!("stored" in parsed)) return whole(this.keep(filePath, parsed, key));
     try {
       return await stored(parsed.stored);
     } catch {
       this.forget(filePath, job);
-      const again = await this.open(filePath);
-      return "stored" in again ? stored(again.stored) : whole(this.keep(filePath, again));
+      const retry = this.open(filePath);
+      const again = await retry.job;
+      return "stored" in again ? stored(again.stored) : whole(this.keep(filePath, again, retry.key));
     }
   }
 
@@ -130,8 +138,9 @@ export class BookContentCache implements BookContentReader {
     return hit.book;
   }
 
-  private keep(filePath: string, book: BookContentV2, key = this.safeKey(filePath)): BookContentV2 {
-    if (key && this.entries.get(filePath)?.book !== book) this.store(filePath, { key, book, chars: sizeOf(book) });
+  /** Keeps a book parsed from version `key`, unless the file changed meanwhile. */
+  private keep(filePath: string, book: BookContentV2, key: string): BookContentV2 {
+    if (this.safeKey(filePath) === key && this.entries.get(filePath)?.book !== book) this.store(filePath, { key, book, chars: sizeOf(book) });
     return book;
   }
 
@@ -141,11 +150,9 @@ export class BookContentCache implements BookContentReader {
     if (hit) return hit;
     const inflight = this.pending.get(key);
     if (inflight) return inflight;
-    const p = this.read(filePath, (b) => b.book(), (b) => b).then((book) => {
-      // Only store if the file didn't change while parsing.
-      if (this.safeKey(filePath) === key) this.keep(filePath, book, key);
-      return book;
-    }).finally(() => this.pending.delete(key));
+    const p = this.read(filePath, (b) => b.book(), (b) => b)
+      .then((book) => this.keep(filePath, book, key))
+      .finally(() => this.pending.delete(key));
     this.pending.set(key, p);
     return p;
   }
