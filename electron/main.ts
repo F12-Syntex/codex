@@ -686,8 +686,9 @@ function createWindow() {
   }
 }
 
-// Set app user model ID so Windows taskbar shows the correct icon
-app.setAppUserModelId("com.codex.app");
+// Windows groups taskbar buttons by this id and takes the icon from the installed shortcut that has it.
+// Run from source, use another id, or an older installed Codex would lend the window its icon.
+app.setAppUserModelId(app.isPackaged ? "com.codex.app" : "com.codex.app.source");
 
 app.on("before-quit", () => { isQuitting = true; });
 
