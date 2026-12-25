@@ -246,7 +246,7 @@ function Form({ item, onClose, onSave }: { item: MockItem; onClose: () => void; 
 export function AIFindDialog({ item, open, onClose, onSave }: { item: MockItem; open: boolean; onClose: () => void; onSave: (id: number, fields: DetailFields) => void }) {
   return (
     // One height for every step, so the window never jumps.
-    <GlassModal open={open} onClose={onClose} width={640} className="h-160" title="AI find" icon={<Sparkles className="mt-1 size-5 text-label-secondary" />}>
+    <GlassModal open={open} onClose={onClose} width={640} height={640} title="AI find" icon={<Sparkles className="mt-1 size-5 text-label-secondary" />}>
       <Form item={item} onClose={onClose} onSave={onSave} />
     </GlassModal>
   );

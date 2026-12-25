@@ -35,7 +35,7 @@ export function Welcome({ onImport }: { onImport: () => void }) {
   };
 
   return (
-    <GlassModal open={seen === false} onClose={close} title="Welcome to Codex" width={560}>
+    <GlassModal open={seen === false} onClose={close} title="Welcome to Codex" width={560} height={680}>
       <GlassModal.Body className="space-y-6">
         <ul className="space-y-4">
           {POINTS.map(({ Icon, title, body }) => (

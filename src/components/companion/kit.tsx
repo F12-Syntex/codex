@@ -116,7 +116,7 @@ export function NoKey({ invalid = false, onReady, className }: { invalid?: boole
           if (hasKey) onReady();
         }}
         title="AI settings"
-        width={560}
+        width={560} height={680}
       >
         <GlassModal.Body className="space-y-6">
           <IntelligencePane />

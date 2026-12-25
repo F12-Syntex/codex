@@ -25,9 +25,9 @@ export function MergeDialog({ open, entry, onClose }: { open: boolean; entry: En
   };
   return (
     <GlassModal open={open} onClose={onClose} title={`Merge ${entry.name}`} subtitle="Two entries for the same one? Pick the entry to keep. It takes over everything known about this one." width={460}>
-      <GlassModal.Body>
+      <GlassModal.Body className="flex flex-col">
         <SearchField autoFocus value={query} onChange={setQuery} placeholder={`Find in ${KINDS[entry.type].many.toLowerCase()}`} />
-        <ul className="mt-2 max-h-72 overflow-y-auto">
+        <ul className="mt-2 min-h-0 overflow-y-auto">
           {targets.map((t) => (
             <li key={t.id}>
               <button type="button" onClick={() => void merge(t.id, t.name)} className="focus-ring block w-full rounded-md px-2 py-1.5 text-left transition-colors duration-150 hover:bg-fill-secondary">
@@ -50,7 +50,7 @@ export function DeleteDialog({ open, entry, onClose }: { open: boolean; entry: E
     if (await apply([{ op: "delete", id: entry.id }], `Deleted ${entry.name}`)) openSection("story");
   };
   return (
-    <GlassModal open={open} onClose={onClose} title={`Delete ${entry.name}?`} width={420}>
+    <GlassModal open={open} onClose={onClose} title={`Delete ${entry.name}?`} width={420} height="fit">
       <GlassModal.Body>
         <p className="text-base text-label-secondary">Its facts and connections go with it. The book and every other entry stay as they are.</p>
       </GlassModal.Body>

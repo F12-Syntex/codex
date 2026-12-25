@@ -28,7 +28,7 @@ export function ExternalLinkDialog({ url, onClose }: { url: string | null; onClo
   };
 
   return (
-    <GlassModal open={url !== null} onClose={onClose} title="Open this link?" subtitle={`It opens ${host} in your browser.`} width={440}>
+    <GlassModal open={url !== null} onClose={onClose} title="Open this link?" subtitle={`It opens ${host} in your browser.`} width={440} height={260}>
       <GlassModal.Body>
         <p className="rounded-md bg-fill-tertiary px-3 py-2 text-xs break-all text-label-secondary select-text">{shown}</p>
         {failed && <p role="alert" className="mt-2 text-xs text-danger">The link couldn’t be opened.</p>}

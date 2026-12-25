@@ -87,7 +87,7 @@ export function ClearGroup() {
           <Button size="sm" variant="secondary" disabled={busy} aria-label={JOBS[id].label} onClick={() => setAsking(id)} className="text-danger hover:text-danger">Clear</Button>
         </ListRow>
       ))}
-      <GlassModal open={!!job} onClose={() => setAsking(null)} title={job?.title} width={420}>
+      <GlassModal open={!!job} onClose={() => setAsking(null)} title={job?.title} width={420} height="fit">
         <GlassModal.Body><p className="text-base text-label-secondary">{job?.body}</p></GlassModal.Body>
         <GlassModal.Footer>
           <Button variant="secondary" autoFocus onClick={() => setAsking(null)}>Cancel</Button>

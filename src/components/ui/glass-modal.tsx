@@ -2,8 +2,11 @@
 
 /**
  * GlassModal — the one centered modal for Codex.
- * Scrim and a solid panel that rises into place (motion).
- * Inspired by 21st.dev "Animated Dialog" (rmahammad) choreography.
+ * Scrim and a solid panel. Both fade in place: nothing slides, scales or springs.
+ *
+ * The panel keeps one height while it is open. Its body scrolls and its footer stays put, so
+ * switching a tab, loading or adding a row never moves the panel. `height="fit"` is only for
+ * short questions whose words don't change.
  *
  * Built on Radix Dialog: focus is trapped inside the panel, the panel itself
  * takes focus on open (no focus ring on ✕; Tab reaches the first control),
@@ -33,8 +36,8 @@ interface GlassModalProps {
   /** Extra controls placed left of the close button. */
   headerActions?: React.ReactNode;
   width?: number | string;
-  /** Max height of the panel; body scrolls. Default 82vh. */
-  maxHeight?: number | string;
+  /** Height in px, kept for as long as the modal is open and capped by the window. "fit" only when nothing inside can change. */
+  height?: number | "fit";
   hideClose?: boolean;
   /** Prevent closing via scrim click / Escape (e.g. while busy). */
   dismissible?: boolean;
@@ -50,13 +53,14 @@ function GlassModalRoot({
   icon,
   headerActions,
   width = 520,
-  maxHeight = "82vh",
+  height = 560,
   hideClose = false,
   dismissible = true,
   className,
   children,
 }: GlassModalProps) {
   const reduce = useReducedMotion();
+  const fade = { duration: reduce ? 0 : 0.12, ease: "linear" } as const;
   const panelRef = React.useRef<HTMLDivElement>(null);
 
   return (
@@ -76,7 +80,7 @@ function GlassModalRoot({
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
-                  transition={{ duration: reduce ? 0 : 0.22, ease: [0.32, 0.72, 0, 1] }}
+                  transition={fade}
                 />
               </DialogPrimitive.Overlay>
               <DialogPrimitive.Content
@@ -113,15 +117,11 @@ function GlassModalRoot({
                     "glass-thick relative flex flex-col overflow-hidden rounded-2xl text-label outline-none",
                     className,
                   )}
-                  style={{ width, maxWidth: "100%", maxHeight }}
-                  initial={reduce ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.98 }}
-                  animate={
-                    reduce
-                      ? { opacity: 1 }
-                      : { opacity: 1, y: 0, scale: 1 }
-                  }
-                  exit={reduce ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.99 }}
-                  transition={reduce ? { duration: 0 } : { type: "spring", stiffness: 420, damping: 34, mass: 0.9 }}
+                  style={{ width, maxWidth: "100%", maxHeight: "100%", height: height === "fit" ? undefined : height }}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={fade}
                   onClick={(e) => e.stopPropagation()}
                 >
                   {/* Radix needs a title for assistive tech even when none is shown. */}

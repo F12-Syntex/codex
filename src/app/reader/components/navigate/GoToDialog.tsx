@@ -20,7 +20,7 @@ interface GoToDialogProps {
 
 export function GoToDialog({ open, onClose, where, ...rest }: GoToDialogProps) {
   return (
-    <GlassModal open={open} onClose={onClose} title="Go to" subtitle={where} width={440}>
+    <GlassModal open={open} onClose={onClose} title="Go to" subtitle={where} width={440} height={400}>
       <GoToBody {...rest} />
     </GlassModal>
   );

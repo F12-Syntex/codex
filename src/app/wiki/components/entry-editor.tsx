@@ -116,7 +116,7 @@ function Form({ entry, onClose }: { entry: EntitySnapshot | null; onClose: () =>
 
 export function EntryEditor({ open, entry, onClose }: { open: boolean; entry: EntitySnapshot | null; onClose: () => void }) {
   return (
-    <GlassModal open={open} onClose={onClose} title={entry ? `Edit ${entry.name}` : "Add an entry"} width={520}>
+    <GlassModal open={open} onClose={onClose} title={entry ? `Edit ${entry.name}` : "Add an entry"} width={520} height={680}>
       {open && <Form key={entry?.id ?? "new"} entry={entry} onClose={onClose} />}
     </GlassModal>
   );
