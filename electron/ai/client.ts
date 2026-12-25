@@ -35,6 +35,12 @@ export interface CompletionRequest {
   stream?: (delta: string) => void;
   signal: AbortSignal;
   timeoutMs?: number;
+  /**
+   * "low" for short answers a reader waits for. Claude 5 thinks by default on OpenRouter, and thinking
+   * counts against `maxTokens`. Only sent to Claude: on models that don't think unless asked, it would
+   * switch thinking on.
+   */
+  thinking?: "low";
   /** Return a `finishReason: "length"` completion instead of throwing `truncated`. */
   allowTruncated?: boolean;
   /** Diagnostics/fake-provider routing only; never sent to the provider. */
@@ -167,6 +173,7 @@ export function buildRequestBody(req: CompletionRequest, caps: ModelCapabilities
     if (req.toolChoice) body.tool_choice = req.toolChoice;
   }
 
+  if (req.thinking && caps?.reasoning && /^~?anthropic\//.test(req.model)) body.reasoning = { effort: req.thinking };
   if (req.model.startsWith("google/")) body.safety_settings = GOOGLE_SAFETY_SETTINGS;
   return body;
 }

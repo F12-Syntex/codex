@@ -252,14 +252,14 @@ export function buildIngestUserPrompt(input: {
 
 // ── "Previously on…" recap (F1) ─────────────────────────────────────────────
 
-export const RECAP_PROMPT_VERSION = 1;
+export const RECAP_PROMPT_VERSION = 2;
 
 export function buildRecapSystemPrompt(bookTitle: string, lastLabel: string): string {
   return [
     `You write a "Previously on…" recap for a returning reader of "${bookTitle}".`,
-    `Use ONLY the provided chapter summaries, excerpts and entities. Never mention, hint at or speculate about anything after Chapter ${lastLabel}.`,
+    `Use ONLY the provided chapter summaries, chapter text and entities. Never mention, hint at or speculate about anything after Chapter ${lastLabel}.`,
     "Present tense. 4–6 bullets of at most 25 words each, in story order, most recent last.",
-    `Then "leftOff": 1–2 sentences on the exact situation at the end of the final excerpt ("Where we left off").`,
+    `Then "leftOff": 1–2 sentences on the exact situation at the end of the last paragraphs the reader read ("Where we left off").`,
     `"entityIds": ids (from the provided entities only) of the characters that matter most for picking the story back up, at most 6.`,
     'Return ONLY JSON: {"bullets": string[], "leftOff": string, "entityIds": string[]}',
   ].join("\n");
@@ -267,7 +267,7 @@ export function buildRecapSystemPrompt(bookTitle: string, lastLabel: string): st
 
 export function buildRecapUserPrompt(input: { context: string; excerpts: { label: string; text: string }[]; lastParagraphs: string[] }): string {
   let p = input.context ? `${input.context}\n\n` : "";
-  for (const ex of input.excerpts) p += `## Excerpt from Chapter ${ex.label}\n${ex.text}\n\n`;
+  for (const ex of input.excerpts) p += `## Text of Chapter ${ex.label}\n${ex.text}\n\n`;
   if (input.lastParagraphs.length) p += `## The last paragraphs the reader read\n${input.lastParagraphs.join("\n\n")}\n\n`;
   p += "Write the recap now.";
   return p;

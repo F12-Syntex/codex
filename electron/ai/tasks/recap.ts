@@ -2,10 +2,11 @@
  * `book.recap` (owner: WS-B) — F1 "Previously on…". AI_AUDIT §6 F1.
  *
  * Builds a recap of the chapters before the frontier from chapter summaries (`getContext`
- * purpose "recap", 6000 chars), ingesting up to 5 missing chapters inline through the knowledge
- * lane and falling back to raw excerpts (3k chars per chapter) for any still missing. Never
- * reads past the frontier. Cached (key includes frontier, window and the summaries), and stored
- * as artifact `recap` / variant `upTo:<frontier>` when an artifact store is available.
+ * purpose "recap", 6000 chars) and, for chapters without one, their own text (shared budget
+ * `RECAP_TEXT_CHARS`). ONE model call: a reader is waiting, so it never builds the wiki first (that
+ * took up to 5 slow calls in a row, queued behind the book's other wiki work). Never reads past the
+ * frontier. Cached (key includes frontier, window and the summaries), and stored as artifact
+ * `recap` / variant `upTo:<frontier>` when an artifact store is available.
  */
 
 import { hashOf } from "../../shared/ai/hash";
@@ -21,7 +22,8 @@ import { AIError } from "../errors";
 import { KNOWLEDGE_MAX_TOKENS } from "./knowledge";
 
 export const RECAP_BUDGET_CHARS = 6000;
-export const RECAP_MAX_INGEST = 5;
+/** Chapter text sent for all chapters without a summary, shared equally between them. */
+export const RECAP_TEXT_CHARS = 80_000;
 export const RECAP_EXCERPT_CHARS = 3000;
 export const RECAP_LAST_PARAS = 6;
 
@@ -53,10 +55,10 @@ export function summarisedChapters(svc: KnowledgeService, filePath: string, from
   );
 }
 
-export function excerpt(ch: SourceChapter): string {
+export function excerpt(ch: SourceChapter, maxChars = RECAP_EXCERPT_CHARS): string {
   const text = ch.paras.filter((p) => p.kind !== "image" && p.text.trim()).map((p) => p.text.trim()).join("\n");
-  if (text.length <= RECAP_EXCERPT_CHARS) return text;
-  const half = Math.floor(RECAP_EXCERPT_CHARS / 2);
+  if (text.length <= maxChars) return text;
+  const half = Math.floor(maxChars / 2);
   return `${text.slice(0, half)}\n[…]\n${text.slice(-half)}`;
 }
 
@@ -115,13 +117,14 @@ async function lastParagraphs(ctx: TaskContext, filePath: string, f: Frontier): 
   }
 }
 
-export function createRecapTask(svc: KnowledgeService, opts: { lane?: KnowledgeLane } = {}): TaskDefinition<RecapInput, RecapOutput> {
+export function createRecapTask(svc: KnowledgeService): TaskDefinition<RecapInput, RecapOutput> {
   return {
     id: "book.recap",
     version: RECAP_PROMPT_VERSION,
     role: "fast",
     temperature: 0.4,
-    maxTokens: 900,
+    // The answer is about 400 tokens; the rest is room for models that think first.
+    maxTokens: 4000,
     cacheable: true,
     key(input) {
       const p = plan(svc, input);
@@ -138,31 +141,20 @@ export function createRecapTask(svc: KnowledgeService, opts: { lane?: KnowledgeL
       const empty: RecapOutput = { bullets: [], leftOff: "", entityIds: [], fromChapter: from, toChapter: to, fromLabel: labelOf(from), toLabel: labelOf(Math.max(0, to)), source: "summaries" };
       if (frontier.chapterIndex < 0 || to < from) return empty;
 
-      // 1. Fill missing summaries (most recent first, at most 5) through the knowledge lane.
+      // 1. The text of chapters without a summary.
       const have = summarisedChapters(svc, filePath, from, to);
       const missing: number[] = [];
-      for (let i = to; i >= from && missing.length < RECAP_MAX_INGEST; i--) if (!have.has(i)) missing.push(i);
-      for (const ch of missing) {
-        if (ctx.signal.aborted) throw new AIError("cancelled", "Cancelled");
-        try {
-          await summariseChapter(svc, ctx, { filePath, chapterIndex: ch, bookTitle: input.bookTitle }, opts.lane);
-        } catch (err) {
-          if (ctx.signal.aborted) throw err;
-          ctx.log("warn", `recap: could not ingest chapter ${ch}`, err instanceof Error ? err.message : err);
-        }
-      }
-
-      // 2. Raw excerpts for chapters still without a summary.
-      const nowHave = summarisedChapters(svc, filePath, from, to);
+      for (let i = from; i <= to; i++) if (!have.has(i)) missing.push(i);
+      const each = Math.floor(RECAP_TEXT_CHARS / Math.max(1, missing.length));
       const excerpts: { label: string; text: string }[] = [];
-      for (let i = from; i <= to; i++) {
-        if (nowHave.has(i)) continue;
+      for (const i of missing) {
         try {
-          excerpts.push({ label: labelOf(i), text: excerpt(await ctx.books.getChapter(filePath, i)) });
+          const text = excerpt(await ctx.books.getChapter(filePath, i), each);
+          if (text) excerpts.push({ label: labelOf(i), text });
         } catch { /* chapter unavailable: skip */ }
       }
 
-      // 3. Context (summaries in the window, arcs and the key entities) + the last paragraphs read.
+      // 2. Context (summaries in the window, arcs and the key entities) + the last paragraphs read.
       const lastParas = await lastParagraphs(ctx, filePath, frontier);
       const context = svc.getContext({
         filePath, frontier, purpose: "recap", budgetChars: RECAP_BUDGET_CHARS, summaryFrom: from,
@@ -177,6 +169,7 @@ export function createRecapTask(svc: KnowledgeService, opts: { lane?: KnowledgeL
           { role: "user", content: buildRecapUserPrompt({ context: context.text, excerpts, lastParagraphs: lastParas }) },
         ],
         schema: RecapSchema,
+        thinking: "low",
         check: (v) => (v.bullets.length === 0 ? ["bullets must not be empty"] : undefined),
       });
 
@@ -188,11 +181,11 @@ export function createRecapTask(svc: KnowledgeService, opts: { lane?: KnowledgeL
         toChapter: to,
         fromLabel: labelOf(from),
         toLabel: labelOf(to),
-        source: excerpts.length === 0 ? "summaries" : nowHave.size === 0 ? "excerpts" : "mixed",
+        source: excerpts.length === 0 ? "summaries" : have.size === 0 ? "excerpts" : "mixed",
       };
       if (lastParas.length) out.leftOffQuote = lastParas[lastParas.length - 1];
 
-      // 4. Keep it as an artifact (best effort; the AI cache already has it).
+      // 3. Keep it as an artifact (best effort; the AI cache already has it).
       try {
         const ch = await ctx.books.getChapter(filePath, frontier.chapterIndex);
         ctx.artifacts.put({
