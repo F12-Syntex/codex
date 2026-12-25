@@ -10,7 +10,6 @@ import type { SelectionActions } from "@/lib/assistant/selection";
 import { AI_FORMATTING_STYLES } from "@/lib/ai-formatting-css";
 import { GAME_ELEMENT_STYLES } from "@/lib/game-elements-css";
 import { GAME_CARD_PLANES } from "../lib/game-cards";
-import { wordRange } from "./listen/word-range";
 import { CommentInput } from "./CommentInput";
 import { CommentAvatar, ImageParagraph, Paragraph } from "./Paragraph";
 import type { PageFlow, ReadingTheme, TTSStatus, TTSHighlightMode } from "../lib/types";
@@ -24,6 +23,9 @@ import { useScrollFlow } from "../hooks/useScrollFlow";
 import { useLitPara } from "../hooks/useLitPara";
 import { scrollPages } from "@shared/reader-comfort";
 import { ReadingRuler, type RulerSettings } from "./ReadingRuler";
+import { SpokenWord } from "./SpokenWord";
+import type { Playhead } from "../lib/playhead";
+import { useRects } from "../hooks/useRects";
 
 /** Fine typography (Text settings); lengths in em. */
 export interface Typography {
@@ -99,8 +101,8 @@ interface TextContentProps {
   ttsStatus?: TTSStatus;
   /** Paragraph index being read aloud (-1 = none). */
   ttsParagraphIndex?: number;
-  /** DOM word index (speech token → `domWord`) in that paragraph. */
-  ttsActiveWordIndex?: number;
+  /** The word being read in it; null when what is read has other words than the page. */
+  ttsPlayhead?: Playhead | null;
   /** Paragraphs up to this index are marked read (-1 = none). */
   ttsHighWaterMark?: number;
   ttsHighlightMode?: TTSHighlightMode;
@@ -188,7 +190,7 @@ export function TextContent({
   onRevealed,
   ttsStatus,
   ttsParagraphIndex = -1,
-  ttsActiveWordIndex = -1,
+  ttsPlayhead = null,
   ttsHighWaterMark = -1,
   ttsHighlightMode = "both",
   ttsShowReadMark = true,
@@ -285,23 +287,23 @@ export function TextContent({
     viewHeight: laidOut ? contentHeight : 0, stride: scrollStride, layoutKey, content: shown, animated,
     onScrolled, onVisibleRange: onVisibleRangeChange, onPastEdge, covered, arrowKeys: !ruler,
   });
-  const { scrollToY } = scroll;
+  const { scrollToY, handsOff } = scroll;
   const relocate = scrolling ? scroll.relocate : pages.relocate;
   /** Scrolling: bring a paragraph into view, unless enough of it already is. */
   const followPara = useCallback((el: HTMLElement) => {
     const view = outerRef.current;
-    if (!view) return;
+    if (!view || !handsOff()) return;
     const top = el.offsetTop - view.scrollTop;
     if (top < 0 || top > contentHeight * 0.7) scrollToY(el.offsetTop - contentHeight * 0.2);
-  }, [contentHeight, scrollToY]);
+  }, [contentHeight, scrollToY, handsOff]);
   /** Same for a line further down a long paragraph (`y` in slider space). */
   const followLine = useCallback((y: number) => {
     const view = outerRef.current;
-    if (!view) return;
+    if (!view || !handsOff()) return;
     const top = y - view.scrollTop;
     const line = fontSize * lineHeight;
     if (top > contentHeight - line * 2 && top < contentHeight + line * 3) scrollToY(y - contentHeight * 0.2);
-  }, [contentHeight, fontSize, lineHeight, scrollToY]);
+  }, [contentHeight, fontSize, lineHeight, scrollToY, handsOff]);
   useLitPara({
     enabled: lyrics && !ruler && !speedReaderActive, covered, scrolling, scrollerRef: outerRef, sliderRef,
     spoken: ttsStatus && ttsStatus !== "idle" ? ttsParagraphIndex : -1,
@@ -735,46 +737,13 @@ export function TextContent({
   const showParaHighlight = !lyrics && (ttsHighlightMode === "paragraph" || ttsHighlightMode === "both");
   const showWordBold = ttsHighlightMode === "both";
 
-  const [wordRects, setWordRects] = useRects();
   const [paraRects, setParaRects] = useRects();
-
-  // Rects of the spoken word: a filled highlight in "word" mode, an underline in "both" mode.
-  useEffect(() => {
-    if (!showWordHighlight && !showWordBold) { setWordRects([]); return; }
-
-    const ttsPlaying = ttsStatus === "playing" || ttsStatus === "synthesizing";
-    if (!ttsPlaying || ttsActiveWordIndex < 0 || ttsParagraphIndex < 0) {
-      setWordRects([]);
-      return;
-    }
-
-    const slider = sliderRef.current;
-    const clipper = slider?.parentElement;
-    if (!slider || !clipper) { setWordRects([]); return; }
-
-    const paraEl = slider.querySelector(`[data-para-idx="${ttsParagraphIndex}"]`);
-    if (!paraEl) { setWordRects([]); return; }
-
-    try {
-      const range = wordRange(paraEl.querySelector("[data-para-content]") ?? paraEl, ttsActiveWordIndex);
-      if (!range) { setWordRects([]); return; }
-      const clipperRect = clipper.getBoundingClientRect();
-      // Use computed line-height for consistent rect height
-      const computedLH = parseFloat(getComputedStyle(paraEl).lineHeight) || (fontSize * lineHeight);
-      const rects = Array.from(range.getClientRects()).map(r => {
-        const heightDiff = computedLH - r.height;
-        return new DOMRect(
-          r.x - clipperRect.x,
-          r.y - clipperRect.y - heightDiff / 2,
-          r.width,
-          computedLH,
-        );
-      });
-      setWordRects(rects);
-    } catch {
-      setWordRects([]);
-    }
-  }, [showWordHighlight, showWordBold, ttsStatus, ttsParagraphIndex, ttsActiveWordIndex, fontSize, lineHeight, shown, setWordRects]);
+  /** Where the overlays' corner lies on the screen once a page turn has come to rest. The text slides
+   *  under them, so what is measured on the way is measured against the slider, not the page. */
+  const overlayOrigin = useCallback((slider: HTMLElement) => {
+    const r = slider.getBoundingClientRect();
+    return { x: r.x + (scrolling ? 0 : currentPage * stride), y: r.y };
+  }, [scrolling, currentPage, stride]);
 
   // Paragraph highlight rects (for "paragraph" and "both" modes)
   // Uses Range over all text nodes to get accurate column-aware rects
@@ -798,7 +767,7 @@ export function TextContent({
       // Create a range spanning all content in the paragraph
       const range = new Range();
       range.selectNodeContents(paraEl);
-      const clipperRect = clipper.getBoundingClientRect();
+      const origin = overlayOrigin(slider);
       // getClientRects returns one rect per line/column fragment
       const clientRects = Array.from(range.getClientRects());
       if (clientRects.length === 0) { setParaRects([]); return; }
@@ -809,7 +778,7 @@ export function TextContent({
       // the opposite edge from another.
       const translated = clientRects
         .filter(r => r.width > 0 && r.height > 0)
-        .map(r => new DOMRect(r.x - clipperRect.x, r.y - clipperRect.y, r.width, r.height));
+        .map(r => new DOMRect(r.x - origin.x, r.y - origin.y, r.width, r.height));
       const byColumn = new Map<number, DOMRect[]>();
       for (const rect of translated) {
         const col = Math.floor((rect.x + rect.width / 2 + columnGap / 2) / columnPitch);
@@ -837,7 +806,7 @@ export function TextContent({
     } catch {
       setParaRects([]);
     }
-  }, [showParaHighlight, ttsStatus, ttsParagraphIndex, ttsActiveWordIndex, columnPitch, pageWidth, contentHeight, scrolling, setParaRects]);
+  }, [showParaHighlight, ttsStatus, ttsParagraphIndex, columnPitch, pageWidth, contentHeight, scrolling, overlayOrigin, layoutKey, shown, setParaRects]);
 
   // ── Speed Reader: auto-navigate + highlight ──
 
@@ -940,8 +909,8 @@ export function TextContent({
     }
   }, [speedReaderActive, speedReaderParaIndex, speedReaderChunkText, speedReaderChunkOffset, currentPage, fontSize, lineHeight, setSrChunkRects]);
 
-  // Scrolling: keep up with the voice and the pacer down a paragraph taller than the screen.
-  const lineY = scrolling ? (speedReaderActive ? srChunkRects : wordRects)[0]?.y : undefined;
+  // Scrolling: keep up with the pacer (`SpokenWord` does with the voice) down a paragraph taller than the screen.
+  const lineY = scrolling && speedReaderActive ? srChunkRects[0]?.y : undefined;
   useEffect(() => {
     if (lineY !== undefined) followLine(lineY);
   // Only a new line is followed, never a new layout.
@@ -955,7 +924,7 @@ export function TextContent({
   return (
     <div
       ref={outerRef}
-      className="reader-content h-full select-text"
+      className="reader-content h-full bg-canvas select-text"
       style={{
         padding: `${padY}px ${padding}px`,
         ...(scrolling ? { overflowX: "hidden", overflowY: "auto", overscrollBehavior: "contain" } : { overflow: "hidden" }),
@@ -995,7 +964,7 @@ export function TextContent({
               columnFill: "auto" as const,
               transform: `translateX(-${translateX}px)`,
               transition: animated
-                ? "transform 0.3s cubic-bezier(0.22, 1, 0.36, 1)"
+                ? "transform 0.15s cubic-bezier(0.22, 1, 0.36, 1)"
                 : "none",
             }),
             fontFamily,
@@ -1158,43 +1127,18 @@ export function TextContent({
           />
         ))}
 
-        {/* TTS active word highlight overlay ("word" mode only) */}
-        {showWordHighlight && wordRects.map((r, i) => (
-          <div
-            key={`word-${i}`}
-            style={{
-              position: "absolute",
-              left: `${r.x - 2}px`,
-              top: `${r.y}px`,
-              width: `${r.width + 4}px`,
-              height: `${r.height}px`,
-              borderRadius: "4px",
-              backgroundColor: "color-mix(in srgb, var(--accent-brand) 32%, transparent)",
-              pointerEvents: "none",
-              transition: "left 0.05s ease, top 0.05s ease, width 0.05s ease",
-              zIndex: 1,
-            }}
+        {ttsPlayhead && !covered && (showWordHighlight || showWordBold) && (ttsStatus === "playing" || ttsStatus === "synthesizing") && ttsParagraphIndex >= 0 && (
+          <SpokenWord
+            playhead={ttsPlayhead}
+            sliderRef={sliderRef}
+            paragraph={ttsParagraphIndex}
+            underline={showWordBold}
+            origin={overlayOrigin}
+            layoutKey={layoutKey}
+            content={shown}
+            onLine={scrolling ? followLine : undefined}
           />
-        ))}
-
-        {/* TTS current word underline ("both" mode only) */}
-        {showWordBold && wordRects.map((r, i) => (
-          <div
-            key={`both-${i}`}
-            style={{
-              position: "absolute",
-              left: `${r.x - 2}px`,
-              top: `${r.y + r.height - 2}px`,
-              width: `${r.width + 4}px`,
-              height: "2px",
-              borderRadius: "1px",
-              backgroundColor: "var(--accent-brand)",
-              pointerEvents: "none",
-              transition: "left 0.05s ease, top 0.05s ease, width 0.05s ease",
-              zIndex: 1,
-            }}
-          />
-        ))}
+        )}
 
         {/* Speed reader pacer — a soft highlighter band that glides phrase to phrase. One band
             per line box; keyed by line so a phrase that moves within a line slides, and one that
@@ -1213,7 +1157,7 @@ export function TextContent({
               backgroundColor: "color-mix(in srgb, var(--accent-brand) 20%, transparent)",
               boxShadow: "inset 0 -2px 0 0 color-mix(in srgb, var(--accent-brand) 65%, transparent)",
               pointerEvents: "none",
-              transition: "left 0.18s cubic-bezier(0.32, 0.72, 0, 1), top 0.18s cubic-bezier(0.32, 0.72, 0, 1), width 0.18s cubic-bezier(0.32, 0.72, 0, 1)",
+              transition: "left 0.12s cubic-bezier(0.32, 0.72, 0, 1), top 0.12s cubic-bezier(0.32, 0.72, 0, 1), width 0.12s cubic-bezier(0.32, 0.72, 0, 1)",
               zIndex: 0,
             }}
           />
@@ -1447,23 +1391,6 @@ function isTitleParagraph(html: string, title: string): boolean {
 
 function stripTags(s: string): string {
   return s.replace(/<[^>]+>/g, "").replace(/&[^;]+;/g, " ").trim();
-}
-
-/**
- * Overlay rects that keep their identity while the geometry is unchanged. The highlight effects run
- * on every spoken word, and a fresh array each time would re-render the page for nothing.
- */
-function useRects(): [DOMRect[], (next: DOMRect[]) => void] {
-  const [rects, setRects] = useState<DOMRect[]>([]);
-  const set = useCallback((next: DOMRect[]) => {
-    setRects((prev) => (sameRects(prev, next) ? prev : next));
-  }, []);
-  return [rects, set];
-}
-
-function sameRects(a: DOMRect[], b: DOMRect[]): boolean {
-  return a.length === b.length
-    && a.every((r, i) => r.x === b[i].x && r.y === b[i].y && r.width === b[i].width && r.height === b[i].height);
 }
 
 /** Width of the "0" glyph (CSS `ch`) for a font, in px. Falls back to 0.5em. */

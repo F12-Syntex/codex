@@ -18,6 +18,11 @@ import { shouldIgnoreShortcut } from "@/lib/shortcuts";
 import { firstPointBelow, paraLength, parasBetween, topOf } from "../lib/page-geometry";
 import type { PositionControl } from "./usePageAnchor";
 
+/** A scroll that stands still this long has come to rest (less than `OverscrollGate`'s pause). */
+const REST_MS = 140;
+/** Following the voice waits this long after the reader scrolled. */
+const HANDS_OFF_MS = 3000;
+
 interface UseScrollFlowOptions {
   enabled: boolean;
   control: PositionControl;
@@ -46,7 +51,7 @@ interface UseScrollFlowOptions {
 export function useScrollFlow({
   enabled, control, scrollerRef, sliderRef, chapterId, currentPage, viewHeight, stride, layoutKey, content, animated,
   onScrolled, onVisibleRange, onPastEdge, covered, arrowKeys,
-}: UseScrollFlowOptions): { relocate: () => void; scrollToY: (y: number, smooth?: boolean) => void } {
+}: UseScrollFlowOptions): { relocate: () => void; scrollToY: (y: number, smooth?: boolean) => void; handsOff: () => boolean } {
   const { anchorRef, restored, resolve, onReflow, onPageInfo } = control;
   const reduce = useReducedMotion();
   const on = enabled && stride > 0 && viewHeight > 0 && !!chapterId;
@@ -61,6 +66,8 @@ export function useScrollFlow({
   const landed = useRef(-1);
   const cb = useRef({ onScrolled, onVisibleRange, onPastEdge });
   const askedPage = useRef(currentPage);
+  /** When the reader last scrolled by hand: the voice doesn't pull the text back right after. */
+  const byHandAt = useRef(-Infinity);
   useLayoutEffect(() => {
     cb.current = { onScrolled, onVisibleRange, onPastEdge };
     askedPage.current = currentPage;
@@ -109,7 +116,9 @@ export function useScrollFlow({
     if (!el) return;
     const target = Math.max(0, Math.min(Math.round(y), metrics().max));
     const keep = !!opts.keep;
-    if (opts.smooth && !reduce && Math.abs(el.scrollTop - target) >= 1) {
+    const far = Math.abs(el.scrollTop - target);
+    // Further than about a screen it cuts: a long slide past the text makes people queasy.
+    if (opts.smooth && !reduce && far >= 1 && far <= viewHeight * 1.5) {
       heading.current = { y: target, keep };
       el.scrollTo({ top: target, behavior: "smooth" });
       return;
@@ -119,7 +128,7 @@ export function useScrollFlow({
     landed.current = el.scrollTop;
     if (!keep) report(false);
     settle(keep);
-  }, [scrollerRef, metrics, report, settle, reduce]);
+  }, [scrollerRef, metrics, report, settle, reduce, viewHeight]);
 
   const relocate = useCallback(() => {
     const slider = sliderRef.current;
@@ -206,13 +215,14 @@ export function useScrollFlow({
         }
         if (el.scrollTop === landed.current) return;
         landed.current = -1;
-        report(true, rest === undefined);
-        reportRange();
+        byHandAt.current = performance.now();
+        // Pages and paragraphs are counted once the text rests: saying so on the way would render
+        // the whole reader on every frame, and the scroll would stutter.
         clearTimeout(rest);
         rest = setTimeout(() => {
-          rest = undefined;
+          report(true, true);
           settle(false);
-        }, 140);
+        }, REST_MS);
       });
     };
     const gate = new OverscrollGate();
@@ -253,5 +263,6 @@ export function useScrollFlow({
   }, [on, scrollerRef, metrics, report, settle, reportRange, go, animated, covered, arrowKeys]);
 
   const scrollToY = useCallback((y: number, smooth = true) => go(y, { smooth: smooth && animated }), [go, animated]);
-  return { relocate, scrollToY };
+  const handsOff = useCallback(() => performance.now() - byHandAt.current > HANDS_OFF_MS, []);
+  return { relocate, scrollToY, handsOff };
 }

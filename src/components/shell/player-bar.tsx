@@ -13,7 +13,7 @@ import { Cover } from "@/components/shell/cover";
 import { useLibrary } from "@/components/shell/library-context";
 import { placeLabel } from "@/lib/reading-progress";
 import { isLibraryView, useRoute } from "@/lib/shell/nav";
-import { setSleep, usePlayer, type Sleep } from "@/lib/shell/player";
+import { setSleep, usePlayer, usePlayerElapsed, type Sleep } from "@/lib/shell/player";
 import { useReaderSession } from "@/lib/shell/reader-session";
 import { toggleShellFlag, useShellFlag } from "@/lib/shell/ui-state";
 import { cn } from "@/lib/utils";
@@ -50,7 +50,8 @@ function useMinutesLeft(until: number | null | undefined): number | null {
   return until && now ? Math.max(1, Math.ceil((until - now) / 60_000)) : null;
 }
 
-function Scrubber({ elapsed, total, onSeek }: { elapsed: number; total: number; onSeek?: (fraction: number) => void }) {
+function Scrubber({ total, onSeek }: { total: number; onSeek?: (fraction: number) => void }) {
+  const elapsed = usePlayerElapsed();
   const [drag, setDrag] = React.useState<number | null>(null);
   const at = drag ?? (total > 0 ? Math.min(1, elapsed / total) : 0);
   return (
@@ -140,7 +141,7 @@ export function PlayerBar() {
             <SkipForward className="size-5" />
           </button>
         </div>
-        <Scrubber elapsed={live?.elapsed ?? 0} total={live?.total ?? 0} onSeek={controls?.seek} />
+        <Scrubber total={live?.total ?? 0} onSeek={controls?.seek} />
       </div>
 
       <div className="flex items-center justify-end gap-1">

@@ -7,8 +7,9 @@
  */
 
 import { useEffect, useMemo, useRef } from "react";
-import { clearPlayer, publishPlayer, type PlayerControls } from "@/lib/shell/player";
+import { clearPlayer, publishElapsed, publishPlayer, type PlayerControls } from "@/lib/shell/player";
 import type { OpenBook, ReaderMode } from "@/lib/shell/reader-session";
+import type { Playhead } from "../lib/playhead";
 import { isSpeakable, type TTSItem, type TTSPlaybackState } from "./useTTS";
 
 interface PlayerLinkOptions {
@@ -17,8 +18,7 @@ interface PlayerLinkOptions {
   chapterTitle: string;
   items: TTSItem[];
   state: TTSPlaybackState;
-  /** Word being spoken in the current paragraph (-1 = none). */
-  wordIndex: number;
+  playhead: Playhead;
   /** About to read, waiting for the chapter or the voices. */
   pending: boolean;
   /** Paragraph reading would start from. */
@@ -42,7 +42,7 @@ interface PlayerLinkOptions {
 }
 
 export function usePlayerLink(o: PlayerLinkOptions): void {
-  const { book, chapterIndex, chapterTitle, items, state, wordIndex, pending, from, rate, estimate, mode, helpOpen, silent } = o;
+  const { book, chapterIndex, chapterTitle, items, state, playhead, pending, from, rate, estimate, mode, helpOpen, silent } = o;
 
   /** Words before each paragraph read aloud, and in all of them. */
   const words = useMemo(() => {
@@ -60,9 +60,16 @@ export function usePlayerLink(o: PlayerLinkOptions): void {
   const at = speaking
     ? words.said.findIndex((it) => it.id === state.currentParaId)
     : words.said.findIndex((it) => it.index >= from);
-  const done = at < 0 ? 0 : words.before[at] + (speaking ? Math.min(Math.max(0, wordIndex), words.said[at].tokens.length) : 0);
   const total = silent || words.total === 0 ? 0 : Math.round(estimate(rate, words.total, words.said.length));
-  const elapsed = words.total === 0 ? 0 : Math.round((done / words.total) * total);
+  useEffect(() => {
+    const it = at < 0 ? undefined : words.said[at];
+    const tell = () => {
+      const done = it ? words.before[at] + (speaking && playhead.index === it.index ? playhead.frac * it.tokens.length : 0) : 0;
+      publishElapsed(words.total === 0 ? 0 : (done / words.total) * total);
+    };
+    tell();
+    return speaking ? playhead.onFrame(tell) : undefined;
+  }, [at, words, speaking, playhead, total]);
 
   const status = pending || state.status === "synthesizing" ? "loading" : state.status;
   const hasPrev = o.onPrev !== null;
@@ -90,8 +97,8 @@ export function usePlayerLink(o: PlayerLinkOptions): void {
 
   const { filePath, title, author, cover } = book;
   useEffect(() => {
-    publishPlayer({ filePath, title, author, cover, chapterTitle, chapterIndex, status, elapsed, total, rate, mode, helpOpen, silent }, controls);
-  }, [filePath, title, author, cover, chapterTitle, chapterIndex, status, elapsed, total, rate, mode, helpOpen, silent, controls]);
+    publishPlayer({ filePath, title, author, cover, chapterTitle, chapterIndex, status, total, rate, mode, helpOpen, silent }, controls);
+  }, [filePath, title, author, cover, chapterTitle, chapterIndex, status, total, rate, mode, helpOpen, silent, controls]);
 
   useEffect(() => clearPlayer, []);
 }

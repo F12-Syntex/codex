@@ -3,6 +3,7 @@
 /** One book's wiki as its pages see it: what may be shown, how chapters are named, and every change. */
 
 import * as React from "react";
+import { indexNames, type NameIndex } from "@shared/knowledge/name-links";
 import type { Frontier, WikiEdit, WikiEntryListItem, WikiSnapshot } from "@shared/knowledge/types";
 import { useLibrary } from "@/components/shell/library-context";
 import { knowledge } from "@/lib/knowledge/bridge";
@@ -29,6 +30,8 @@ export interface Wiki {
   showAll: boolean;
   setShowAll: (v: boolean) => void;
   entries: ReadonlyMap<string, WikiEntryListItem>;
+  /** Their names, for finding them in a text. */
+  names: NameIndex;
   /** The protagonist, when the wiki knows one. */
   heroId: string | null;
   chapter: (index: number) => OutlineChapter | undefined;
@@ -63,6 +66,7 @@ export function WikiProvider({ item, children }: { item: MockItem; children: Rea
   const { chapters } = useBookOutline(filePath);
 
   const entries = React.useMemo(() => new Map((snap?.entries ?? []).map((e) => [e.id, e])), [snap]);
+  const names = React.useMemo(() => indexNames(entries.values()), [entries]);
   const heroId = snap?.mc?.entityId ?? null;
 
   const value = React.useMemo<Wiki>(() => {
@@ -75,7 +79,7 @@ export function WikiProvider({ item, children }: { item: MockItem; children: Rea
       refresh();
     };
     return {
-      item, snap, error, frontier, requested, showAll, setShowAll, entries, heroId, chapter, chapterNo, undo,
+      item, snap, error, frontier, requested, showAll, setShowAll, entries, names, heroId, chapter, chapterNo, undo,
       gated: !showAll && frontier?.mode !== "off",
       chapterSpan: (from, to) => {
         const [a, b] = [chapterNo(from) ?? from + 1, chapterNo(to) ?? to + 1];
@@ -101,7 +105,7 @@ export function WikiProvider({ item, children }: { item: MockItem; children: Rea
         return true;
       },
     };
-  }, [item, filePath, snap, error, frontier, requested, showAll, entries, heroId, chapters, toast, read, refresh]);
+  }, [item, filePath, snap, error, frontier, requested, showAll, entries, names, heroId, chapters, toast, read, refresh]);
 
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

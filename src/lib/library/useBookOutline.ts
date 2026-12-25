@@ -3,8 +3,8 @@
 /** The chapters of a book with their names, numbers and reading time, for lists outside the reader. */
 
 import * as React from "react";
-import type { BookContentV2 } from "@shared/pipeline/types";
-import { countWords, DEFAULT_WPM, estimatePace, parsePace } from "@shared/reading-pace";
+import type { BookOutline } from "@shared/pipeline/types";
+import { DEFAULT_WPM, estimatePace, parsePace } from "@shared/reading-pace";
 import { useChapterTitles } from "@/lib/ai/chapters";
 import { hasRpc } from "@/lib/ai/rpc";
 import { book } from "@/lib/book/bridge";
@@ -27,19 +27,19 @@ export interface OutlineChapter {
 const KEEP = 6;
 const loaded = new Map<string, Promise<Omit<OutlineChapter, "minutes">[]>>();
 
-function build(content: BookContentV2): Omit<OutlineChapter, "minutes">[] {
-  if (content.isImageBook) return [];
-  const labels = buildChapterLabels(content.toc ?? []);
-  return content.chapters.map((c, index) => ({
-    index, id: c.id, paraId: c.paras[0]?.id ?? "", title: c.title || `Chapter ${index + 1}`, number: fmtCh(index, labels),
-    words: c.paras.reduce((n, p) => n + countWords(p.text), 0),
+function build(outline: BookOutline): Omit<OutlineChapter, "minutes">[] {
+  if (outline.isImageBook) return [];
+  const labels = buildChapterLabels(outline.toc);
+  return outline.chapters.map((c, index) => ({
+    index, id: c.id, paraId: c.paraId, title: c.title || `Chapter ${index + 1}`, number: fmtCh(index, labels),
+    words: c.words,
   }));
 }
 
 function load(filePath: string) {
   let job = loaded.get(filePath);
   if (!job) {
-    job = book.content(filePath).then(build);
+    job = book.outline(filePath).then(build);
     job.then((list) => rememberWords(filePath, list.map((c) => c.words)), () => loaded.delete(filePath));
     loaded.set(filePath, job);
     if (loaded.size > KEEP) loaded.delete(loaded.keys().next().value!);

@@ -374,7 +374,7 @@ function OpenReader({ session }: ReaderProps) {
     return chapter ? resolveAnchor(chapter, id) : -1;
   }, [tts.state.currentParaId, tts.state.status, tts.state.currentParagraph, chapter]);
   // Word highlights index the DISPLAYED variant's words; reading the original → paragraph only.
-  const ttsWordIndex = ttsChapter === chapter ? tts.activeWordIndex : -1;
+  const pagePlayhead = ttsChapter === chapter ? tts.playhead : null;
 
   const readMarkIndex = useMemo(() => {
     if (!chapter || !chapterId) return -1;
@@ -918,7 +918,7 @@ function OpenReader({ session }: ReaderProps) {
   }, [chapter, markReadAt, reportPosition, currentChapter]);
 
   usePlayerLink({
-    book: session.book, chapterIndex: currentChapter, chapterTitle, items: ttsItems, state: tts.state, wordIndex: tts.activeWordIndex,
+    book: session.book, chapterIndex: currentChapter, chapterTitle, items: ttsItems, state: tts.state, playhead: tts.playhead,
     pending: pendingPlay !== null, from: here, rate: settings.ttsRate, estimate: ttsMetrics.estimate,
     mode: tab, helpOpen, // From a contents page it goes on to the first chapter with words.
     silent: isImageBook || (!!chapter && ttsItems.length === 0 && !onNextChapter),
@@ -1297,7 +1297,7 @@ function OpenReader({ session }: ReaderProps) {
                 onRevealed={clearReveal}
                 ttsStatus={tts.state.status}
                 ttsParagraphIndex={ttsParagraphIndex}
-                ttsActiveWordIndex={ttsWordIndex}
+                ttsPlayhead={pagePlayhead}
                 ttsHighWaterMark={readMarkIndex}
                 ttsHighlightMode={settings.ttsHighlightMode}
                 ttsShowReadMark={settings.ttsShowReadMark}
@@ -1327,14 +1327,14 @@ function OpenReader({ session }: ReaderProps) {
           {settings.sceneAmbience && !isImageBook && !branchHere && !speed.active && <SceneAmbience mood={scene?.mood ?? null} />}
           {/* The text keeps its place underneath and follows the voice. */}
           {listenShown && (
-            <div className="absolute inset-0 z-20 flex bg-canvas">
+            <div className="absolute inset-0 z-20 flex animate-fade-in bg-canvas">
               <ListenView
                 chapterTitle={chapterTitle}
                 chapter={ttsChapter}
                 items={ttsItems}
                 state={tts.state}
                 actions={tts.actions}
-                activeWordIndex={tts.activeWordIndex}
+                playhead={tts.playhead}
                 cast={voiceCast}
                 fullCast={settings.ttsFullCast}
                 voices={tts.voices}

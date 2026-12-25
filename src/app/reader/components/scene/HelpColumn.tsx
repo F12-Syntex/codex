@@ -104,7 +104,7 @@ export function HelpColumn({
 
   return (
     <AssistantUIProvider value={ui}>
-      <aside aria-label="Help with this page" className="flex h-full w-86 shrink-0 flex-col bg-surface text-label">
+      <aside aria-label="Help with this page" className="flex h-full w-86 shrink-0 animate-fade-in flex-col bg-surface text-label">
         <header className="mx-5 flex h-14 shrink-0 items-center gap-1 border-b border-separator">
           {view !== "page" && <span className="-ml-2.5">{back}</span>}
           <h2 className="text-title min-w-0 flex-1 truncate">

@@ -130,9 +130,9 @@ export function EntityCard({
       aria-label={who || "Who is this?"}
       className="glass-menu fixed z-[90] max-h-[min(32rem,80vh)] w-80 overflow-y-auto rounded-xl p-4 text-label"
       style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999 }}
-      initial={{ opacity: 0, y: reduce ? 0 : pos?.above ? 4 : -4 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: reduce ? 0 : 0.15 }}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: reduce ? 0 : 0.12 }}
     >
       {!entityId ? <UnknownEntity name={lookupName} state={lookup} t={t} label={label} added={added} />
         : entity ? <KnownEntity entity={entity} t={t} label={label} onOpenEntity={onOpenEntity} />

@@ -124,8 +124,8 @@ export function EntityContextMenu({
       onKeyDown={handleMenuKeyDown}
       className="glass-menu fixed z-60 w-60 rounded-xl p-1 text-label outline-none"
       style={{ left: x, top: y }}
-      initial={{ opacity: 0, y: reduce ? 0 : -4 }}
-      animate={{ opacity: 1, y: 0 }}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
       transition={{ duration: reduce ? 0 : 0.12 }}
     >
       <div className="mb-1 border-b border-separator px-2.5 pt-1.5 pb-2">

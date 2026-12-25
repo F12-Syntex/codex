@@ -15,8 +15,7 @@ export interface PlayerState {
   chapterTitle: string;
   chapterIndex: number;
   status: "idle" | "loading" | "playing" | "paused";
-  /** Seconds into the chapter, and its length at the current speed (estimates). */
-  elapsed: number;
+  /** Seconds the chapter takes at the current speed (an estimate). How far in: `usePlayerElapsed`. */
   total: number;
   rate: number;
   mode: "text" | "listen" | "formatting";
@@ -96,4 +95,20 @@ const subscribe = (l: () => void) => {
   listeners.add(l);
   return () => void listeners.delete(l);
 };
+/** Seconds into the chapter. Apart from the rest, as it moves on all the time while a voice reads. */
+let elapsed = 0;
+const watchers = new Set<() => void>();
+export function publishElapsed(seconds: number): void {
+  // A quarter of a second is less than a pixel on the scrubber.
+  const next = Math.round(seconds * 4) / 4;
+  if (next === elapsed) return;
+  elapsed = next;
+  watchers.forEach((l) => l());
+}
+const watch = (l: () => void) => {
+  watchers.add(l);
+  return () => void watchers.delete(l);
+};
+export const usePlayerElapsed = (): number => useSyncExternalStore(watch, () => elapsed, () => 0);
+
 export const usePlayer = (): Snapshot => useSyncExternalStore(subscribe, () => snap, () => EMPTY);

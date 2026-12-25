@@ -10,6 +10,8 @@
  *   continues after `resolveIndex(currentParaId)` in the NEW items.
  * - Edge word boundaries are aligned to speech tokens (`alignBoundaries`); each token knows the
  *   DOM word it came from (`domWord`), which the page highlights with `wordRangesInNodes`.
+ * - The word and the place in the paragraph go to `playhead`, not to state: a word is read several
+ *   times a second, and the reader must not render for each.
  * - Premium voices (`@shared/tts/voices`) come without word timings, so their highlight is estimated,
  *   and are always made at normal speed: changing the speed never pays for a passage again.
  * - A paragraph is read as one or more clips (`planRef`): with a full cast, each speaker's lines
@@ -20,8 +22,10 @@ import { useState, useCallback, useRef, useEffect, useMemo, type RefObject } fro
 import type { ParaId, SpeechToken } from "@shared/pipeline/types";
 import { alignBoundaries } from "@shared/pipeline/speech";
 import type { SpeechClip } from "@shared/speech/types";
+import { placeAt, placeMarks, type PlaceMark } from "@shared/speech/progress";
 import { FREE_VOICE, isPaidVoice, splitForSpeech } from "@shared/tts/voices";
 import type { EdgeVoice, TTSState, WordBoundary } from "../lib/types";
+import { Playhead } from "../lib/playhead";
 import type { ParagraphTiming } from "./useTTSMetrics";
 
 /** One speakable paragraph, in page order. */
@@ -69,6 +73,8 @@ class VoiceError extends Error {
 }
 
 type Span = { start: number; end: number; token: number };
+/** Word times of the clip being heard, and the places between them. */
+interface Track { spans: Span[]; marks: PlaceMark[] }
 
 /** Word times by position in the text, for audio that comes without them. */
 function estimateSpans(tokens: readonly SpeechToken[], textLength: number, durationMs: number): Span[] {
@@ -148,14 +154,15 @@ export function useTTS({
 }: UseTTSOptions) {
   const [state, setState] = useState<TTSPlaybackState>({ status: "idle", currentParagraph: 0, currentParaId: null, speaker: null });
   const [voices, setVoices] = useState<EdgeVoice[]>([]);
+  const [playhead] = useState(() => new Playhead());
   /** The item being spoken (as synthesized) and the token under the playhead. */
-  const [playing, setPlaying] = useState<{ item: TTSItem; token: number } | null>(null);
+  const playingRef = useRef<{ item: TTSItem; token: number } | null>(null);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const sessionRef = useRef(0);
   const rafRef = useRef<number | null>(null);
   const currentIdRef = useRef<ParaId | null>(null);
-  const boundaryTokensRef = useRef<Span[] | null>(null);
+  const trackRef = useRef<Track | null>(null);
   const prefetchCache = useRef<Map<string, Promise<SynthResult | null>>>(new Map());
   const lastAudioEndRef = useRef<number | null>(null);
   /** Paused by the reader; also holds back the next clip of a paragraph. */
@@ -212,9 +219,31 @@ export function useTTS({
     }
   }, []);
 
+  /**
+   * DOM word to highlight. The token index is mapped through the CURRENT items, so after a
+   * variant swap (e.g. a speaker badge added) the highlight follows the new markup; when the
+   * paragraph's speech text itself changed, there is no reliable word → no word highlight.
+   */
+  const domWordOf = useCallback((item: TTSItem, token: number): number => {
+    if (token < 0) return -1;
+    const now = itemsRef.current.find((it) => it.id === item.id);
+    return now && now.text === item.text ? now.tokens[token]?.domWord ?? -1 : -1;
+  }, []);
+
+  const setPlaying = useCallback((item: TTSItem | null) => {
+    playingRef.current = item && { item, token: -1 };
+    playhead.move(item?.index ?? -1, 0, -1);
+  }, [playhead]);
+
+  useEffect(() => {
+    const p = playingRef.current;
+    if (p) playhead.move(playhead.index, playhead.frac, domWordOf(p.item, p.token));
+  }, [items, playhead, domWordOf]);
+
   const startWordTracking = useCallback((item: TTSItem) => {
-    const spans = boundaryTokensRef.current;
-    if (!spans) return;
+    const track = trackRef.current;
+    if (!track) return;
+    const { spans, marks } = track;
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
     let last = -2;
     const tick = () => {
@@ -232,15 +261,18 @@ export function useTTS({
             if (ms >= spans[i].start) { tok = spans[i].token; break; }
           }
         }
-        if (tok !== last) {
+        const fresh = tok !== last;
+        if (fresh) {
           last = tok;
-          setPlaying({ item, token: tok });
+          playingRef.current = { item, token: tok };
         }
+        const word = fresh ? domWordOf(item, tok) : playhead.word;
+        playhead.move(item.index, item.text.length ? placeAt(marks, ms) / item.text.length : 0, word);
       }
       rafRef.current = requestAnimationFrame(tick);
     };
     rafRef.current = requestAnimationFrame(tick);
-  }, []);
+  }, [playhead, domWordOf]);
 
   const callTTSAPI = useCallback(async (text: string, voiceName: string, clipPitch: number): Promise<SynthResult | null> => {
     const ttsRate = Math.min(rateRef.current, 2);
@@ -350,7 +382,8 @@ export function useTTS({
     const audio = new Audio(`data:audio/mp3;base64,${result.audio}`);
     const spans = timed.length ? timed : estimateSpans(own, clip.end - clip.start, await durationOf(audio));
     if (session !== sessionRef.current) return { startedAt: 0, words: 0 };
-    boundaryTokensRef.current = spans.map((s) => ({ ...s, token: s.token < 0 ? -1 : s.token + first }));
+    const placed = spans.map((s) => ({ ...s, token: s.token < 0 ? -1 : s.token + first }));
+    trackRef.current = { spans: placed, marks: placeMarks(placed, it.tokens, clip.start, clip.end) };
     audioRef.current = audio;
     audio.volume = volumeRef.current / 100;
     audio.playbackRate = rateRef.current / result.madeAt;
@@ -398,7 +431,7 @@ export function useTTS({
     currentIdRef.current = it.id;
     const clips = clipsOf(it);
     setState({ status: pausedRef.current ? "paused" : "synthesizing", currentParagraph: it.index, currentParaId: it.id, speaker: clips[0]?.speaker ?? null });
-    setPlaying({ item: it, token: -1 });
+    setPlaying(it);
 
     try {
       const gapStart = lastAudioEndRef.current ?? Date.now();
@@ -445,7 +478,7 @@ export function useTTS({
         setPlaying(null);
       }
     }
-  }, [clipsOf, load, playClip, nextAfter, prefetch, stopWordTracking]);
+  }, [clipsOf, load, playClip, nextAfter, prefetch, stopWordTracking, setPlaying]);
 
   /** Start at the first speakable item at or after page paragraph `index` (default: current). */
   const playFrom = useCallback((index?: number) => {
@@ -485,8 +518,8 @@ export function useTTS({
     const audio = audioRef.current;
     audio?.play().catch(() => {});
     setState((s) => ({ ...s, status: audio ? "playing" : "synthesizing" }));
-    if (playing) startWordTracking(playing.item);
-  }, [state.status, playing, startWordTracking]);
+    if (playingRef.current) startWordTracking(playingRef.current.item);
+  }, [state.status, startWordTracking]);
 
   const stop = useCallback(() => {
     sessionRef.current++;
@@ -497,12 +530,12 @@ export function useTTS({
     }
     stopWordTracking();
     prefetchCache.current.clear();
-    boundaryTokensRef.current = null;
+    trackRef.current = null;
     currentIdRef.current = null;
     lastAudioEndRef.current = null;
     setPlaying(null);
     setState({ status: "idle", currentParagraph: 0, currentParaId: null, speaker: null });
-  }, [stopWordTracking]);
+  }, [stopWordTracking, setPlaying]);
 
   const skipNext = useCallback(() => {
     const cur = currentIdRef.current;
@@ -529,31 +562,12 @@ export function useTTS({
     else playFrom();
   }, [state.status, resume, playFrom]);
 
-  /**
-   * DOM word to highlight. The token index is mapped through the CURRENT items, so after a
-   * variant swap (e.g. a speaker badge added) the highlight follows the new markup; when the
-   * paragraph's speech text itself changed, there is no reliable word → no word highlight.
-   */
-  const activeWordIndex = useMemo(() => {
-    if (!playing || playing.token < 0) return -1;
-    const now = items.find((it) => it.id === playing.item.id);
-    const src = now && now.text === playing.item.text ? now : null;
-    return src?.tokens[playing.token]?.domWord ?? -1;
-  }, [playing, items]);
+  const actions = useMemo(
+    () => ({ play: togglePlay, playFrom, pause, stop, skipNext, skipPrev }),
+    [togglePlay, playFrom, pause, stop, skipNext, skipPrev],
+  );
 
-  return {
-    state,
-    voices,
-    activeWordIndex,
-    actions: {
-      play: togglePlay,
-      playFrom,
-      pause,
-      stop,
-      skipNext,
-      skipPrev,
-    },
-  };
+  return { state, voices, playhead, actions };
 }
 
 export type TTSActions = ReturnType<typeof useTTS>["actions"];

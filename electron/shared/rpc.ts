@@ -24,7 +24,7 @@ import type {
   ReadingPosition, RecapStatus, SceneRequest, SceneSnapshot, SearchHit, WikiEdit, WikiSnapshot,
 } from "./knowledge/types";
 import type {
-  AnchorKind, AnnotationPatch, BookAnchor, BookAnnotation, BookContentV2, ChapterId, Lexicon, LexiconEntry, NewBookAnnotation, ParaId, ParaRef,
+  AnchorKind, AnnotationPatch, BookAnchor, BookAnnotation, BookContentV2, BookOutline, SourceChapter, ChapterId, Lexicon, LexiconEntry, NewBookAnnotation, ParaId, ParaRef,
 } from "./pipeline/types";
 import type {
   AssistantMessage, AssistantMode, AssistantSeed, AssistantThread, CreateBranchRequest, NewVocabItem, SimBranch, SimSegment,
@@ -97,6 +97,10 @@ export interface RpcMap extends LibraryRpcMap, LibraryFilesRpcMap, StatsRpcMap, 
   // ── WS-C: book content, anchors, lexicon ──────────────────────────────────
   /** Parsed + sanitized + id-assigned content; the format is resolved in main. */
   "book:content": (filePath: string) => BookContentV2;
+  /** The chapters without their text, for lists outside the reader. */
+  "book:outline": (filePath: string) => BookOutline;
+  /** One chapter with its text. */
+  "book:chapter": (filePath: string, chapterIndex: number) => SourceChapter;
   /** Comics: pages, sections and the series' saved view. Rejects with a readable message. */
   "book:comic": (filePath: string) => ComicOpenResult;
   /** Page sizes once a RAR is unpacked (see `ComicManifest.sizesPending`). */
