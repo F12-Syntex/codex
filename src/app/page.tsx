@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { DropOverlay, useImport } from "@/components/content/import-drop";
 import { CollectionModals } from "@/components/content/collection-modals";
+import { AIFindDialog } from "@/components/content/ai-find-dialog";
 import { EditDetailsDialog, type DetailFields } from "@/components/content/edit-details-dialog";
 import { RemoveBooksDialog } from "@/components/content/remove-books-dialog";
 import type { ViewMode } from "@/components/content/content-toolbar";
@@ -130,6 +131,7 @@ export default function Home() {
 
   // The form keeps its book while it closes, so its exit shows.
   const [editing, setEditing] = useState<{ item: MockItem; open: boolean } | null>(null);
+  const [finding, setFinding] = useState<{ item: MockItem; open: boolean } | null>(null);
   const saveDetails = useCallback((id: number, fields: DetailFields) => {
     void window.electronAPI?.updateItemMeta(id, fields);
     patchItems([{ id, ...fields }]);
@@ -164,9 +166,10 @@ export default function Home() {
   const openPalette = useCallback(() => setPaletteOpen(true), []);
   const openShortcuts = useCallback(() => setShortcutsOpen(true), []);
   const editDetails = useCallback((item: MockItem) => setEditing({ item, open: true }), []);
+  const aiFind = useCallback((item: MockItem) => setFinding({ item, open: true }), []);
   const library = useMemo<LibraryModel>(() => ({
-    items, byPath, overview, progress, ctx, current, read, showBook, editDetails, move, askRemove, applyBulk, importFiles, importPaths, refresh, toast, openPalette, openShortcuts,
-  }), [items, byPath, overview, progress, ctx, current, read, showBook, editDetails, move, askRemove, applyBulk, importFiles, importPaths, refresh, toast, openPalette, openShortcuts]);
+    items, byPath, overview, progress, ctx, current, read, showBook, editDetails, aiFind, move, askRemove, applyBulk, importFiles, importPaths, refresh, toast, openPalette, openShortcuts,
+  }), [items, byPath, overview, progress, ctx, current, read, showBook, editDetails, aiFind, move, askRemove, applyBulk, importFiles, importPaths, refresh, toast, openPalette, openShortcuts]);
 
   const openTextSearch = useCallback((query?: string) => {
     if (query !== undefined) setTextQuery(query);
@@ -217,6 +220,7 @@ export default function Home() {
     openItem: read,
     viewDetails: showBook,
     editDetails,
+    aiFind,
     moveItem: (item, view, label) => void applyBulk({ ids: [item.id], view }, `“${item.title}” moved to ${label}`),
     toast,
   });
@@ -243,6 +247,9 @@ export default function Home() {
           <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
           {editing && (
             <EditDetailsDialog key={editing.item.id} item={editing.item} open={editing.open} onClose={() => setEditing((e) => e && { ...e, open: false })} onSave={saveDetails} />
+          )}
+          {finding && (
+            <AIFindDialog key={`find:${finding.item.id}`} item={finding.item} open={finding.open} onClose={() => setFinding((f) => f && { ...f, open: false })} onSave={saveDetails} />
           )}
           {removing.items.length > 0 && (
             <RemoveBooksDialog

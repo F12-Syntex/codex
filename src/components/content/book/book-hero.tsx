@@ -3,7 +3,7 @@
 /** The top of a book's page, on the colour of its cover. */
 
 import * as React from "react";
-import { ChevronLeft, FolderOpen, MoreHorizontal, Pencil, Play, Trash2 } from "@/components/icons";
+import { ChevronLeft, FolderOpen, MoreHorizontal, Pencil, Play, Sparkles, Trash2 } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Cover } from "@/components/shell/cover";
@@ -46,6 +46,7 @@ export function BookHero({ item, blurb, started, finished }: { item: MockItem; b
             <Button variant="ghost" size="lg" className={cn(quiet, "font-semibold")} onClick={() => (queued ? removeFromQueue : addToQueue)(item.filePath)}>
               {queued ? "Take out of up next" : "Add to up next"}
             </Button>
+            <Button variant="ghost" size="lg" className={cn(quiet, "font-semibold")} title="Search the web for tags, rating and other details" onClick={() => lib.aiFind(item)}><Sparkles className="size-4" />AI find</Button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" size="lg" className={cn(quiet, "w-11 px-0")} aria-label="More for this book" title="More"><MoreHorizontal className="size-5" /></Button>

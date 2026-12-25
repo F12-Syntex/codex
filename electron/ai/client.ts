@@ -42,6 +42,11 @@ export interface CompletionRequest {
    * switch thinking on.
    */
   thinking?: "low";
+  /**
+   * Let the model search the web before it answers. OpenRouter runs the searches, with the provider's
+   * own search where there is one. Models that always search (Perplexity, `:online`) are sent as they are.
+   */
+  webSearch?: { maxSearches: number };
   /** Return a `finishReason: "length"` completion instead of throwing `truncated`. */
   allowTruncated?: boolean;
   /** Diagnostics/fake-provider routing only; never sent to the provider. */
@@ -56,6 +61,8 @@ export interface Completion {
   finishReason: FinishReason;
   usage: Usage;
   model: string;
+  /** What a web search left behind. `searches` is missing when the provider doesn't count them. */
+  web?: { searches?: number; sources: { url: string; title?: string }[] };
 }
 
 /** Throws `AIError` (never anything else). */
@@ -174,9 +181,25 @@ export function buildRequestBody(req: CompletionRequest, caps: ModelCapabilities
     if (req.toolChoice) body.tool_choice = req.toolChoice;
   }
 
+  if (req.webSearch && !searchesByItself(req.model)) {
+    if (caps && !caps.tools) {
+      body.plugins = [{ id: "web", max_results: RESULTS_PER_SEARCH }];
+    } else {
+      const { maxSearches } = req.webSearch;
+      const search = { type: "openrouter:web_search", parameters: { max_results: RESULTS_PER_SEARCH, max_total_results: RESULTS_PER_SEARCH * maxSearches, max_uses: maxSearches } };
+      body.tools = [...((body.tools as unknown[]) ?? []), search];
+    }
+  }
+
   if (req.thinking && caps?.reasoning && /^~?anthropic\//.test(req.model)) body.reasoning = { effort: req.thinking };
   if (req.model.startsWith("google/")) body.safety_settings = GOOGLE_SAFETY_SETTINGS;
   return body;
+}
+
+const RESULTS_PER_SEARCH = 5;
+
+function searchesByItself(model: string): boolean {
+  return /^perplexity\//.test(model) || model.endsWith(":online");
 }
 
 function toWireMessage(m: ChatMessage): Record<string, unknown> {
@@ -209,6 +232,20 @@ interface WireUsage {
   cost?: number;
   is_byok?: boolean;
   cost_details?: { upstream_inference_cost?: number | null } | null;
+  server_tool_use_details?: { web_search_requests?: number } | null;
+  server_tool_use?: { web_search_requests?: number } | null;
+}
+
+/** The searches a reply was based on: how many, and the pages it cites. */
+function webOf(annotations: unknown, u: WireUsage | undefined): Completion["web"] {
+  const searches = u?.server_tool_use_details?.web_search_requests ?? u?.server_tool_use?.web_search_requests;
+  const sources = new Map<string, { url: string; title?: string }>();
+  for (const a of Array.isArray(annotations) ? annotations : []) {
+    const c = a?.type === "url_citation" ? a.url_citation : undefined;
+    if (typeof c?.url === "string") sources.set(c.url, { url: c.url, ...(typeof c.title === "string" && c.title ? { title: c.title } : {}) });
+  }
+  if (typeof searches !== "number" && !sources.size) return undefined;
+  return { ...(typeof searches === "number" ? { searches } : {}), sources: [...sources.values()] };
 }
 
 function toUsage(model: string, u: WireUsage | undefined): Usage {
@@ -246,12 +283,14 @@ export function parseCompletionJson(json: unknown, requestedModel: string, now: 
         arguments: typeof c?.function?.arguments === "string" ? c.function.arguments : JSON.stringify(c?.function?.arguments ?? {}),
       }))
     : [];
+  const web = webOf(msg.annotations, j.usage);
   return {
     text: typeof msg.content === "string" ? msg.content : "",
     toolCalls,
     finishReason: mapFinishReason(choice.finish_reason ?? choice.native_finish_reason),
     usage: toUsage(model, j.usage),
     model,
+    ...(web ? { web } : {}),
   };
 }
 
