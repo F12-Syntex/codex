@@ -25,7 +25,7 @@ ${HIGHLIGHT_COLORS.map((c) => `.codex-hl-${c} { --hl-c: ${highlightVar(c)}; }`).
   border-radius: 0.2em;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
-  cursor: pointer;
+  cursor: var(--cursor-hand);
   transition: background-color 0.15s cubic-bezier(0.32, 0.72, 0, 1);
 }
 .codex-hl-own:hover { background: color-mix(in srgb, var(--hl-c) calc(var(--hl-mix) + 10%), transparent); }
@@ -42,7 +42,7 @@ ${HIGHLIGHT_COLORS.map((c) => `.codex-hl-${c} { --hl-c: ${highlightVar(c)}; }`).
   text-decoration-thickness: 1.5px;
   text-underline-offset: 0.25em;
 }
-.codex-hl-quote { cursor: pointer; }
+.codex-hl-quote { cursor: var(--cursor-hand); }
 `;
 
 export function HighlightStyles() {

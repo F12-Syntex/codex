@@ -151,7 +151,7 @@ function MenuItem({ icon, children, onSelect }: { icon: React.ReactNode; childre
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelect(); }
       }}
-      className="flex h-8.5 w-full cursor-default items-center gap-2 rounded-md px-2.5 text-sm outline-none select-none focus:bg-fill-secondary [&_svg]:size-4 [&_svg]:text-label-secondary"
+      className="flex h-8.5 w-full cursor-pointer items-center gap-2 rounded-md px-2.5 text-sm outline-none select-none focus:bg-fill-secondary [&_svg]:size-4 [&_svg]:text-label-secondary"
     >
       {icon}
       {children}

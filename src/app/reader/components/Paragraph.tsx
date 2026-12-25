@@ -67,7 +67,7 @@ export const Paragraph = memo(function Paragraph({
           style={{
             position: "absolute", left: "calc(100% + 10px)", right: "auto", top: "2px",
             display: "inline-flex", alignItems: "center", gap: "2px",
-            cursor: "pointer", opacity: 0.7, transition: "opacity 0.15s ease",
+            cursor: "var(--cursor-hand)", opacity: 0.7, transition: "opacity 0.15s ease",
             zIndex: 5,
           }}
         >
@@ -86,7 +86,7 @@ export const Paragraph = memo(function Paragraph({
           style={{
             position: "absolute", left: "calc(100% + 10px)", right: "auto", top: "2px",
             display: "inline-flex", alignItems: "center",
-            cursor: "pointer", opacity: 0, transition: "opacity 0.15s ease",
+            cursor: "var(--cursor-hand)", opacity: 0, transition: "opacity 0.15s ease",
             zIndex: 5,
           }}
         >

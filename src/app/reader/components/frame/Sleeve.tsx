@@ -100,21 +100,21 @@ export function Sleeve({
         </>
       ) : (
         <>
-          <div className="flex shrink-0 items-center gap-4 pr-3 pb-1 pl-5">
+          <div className="flex shrink-0 items-center gap-1 border-b border-separator pr-5 pl-3">
             {(["chapters", "bookmarks"] as const).map((t) => (
               <button
                 key={t}
                 type="button"
                 aria-pressed={tab === t}
                 onClick={() => setTab(t)}
-                className={cn("h-8 rounded-sm text-sm font-semibold outline-label transition-colors duration-150 focus-visible:outline-2", tab === t ? "text-label" : "font-medium text-label-secondary hover:text-label")}
+                className={cn("relative h-9.5 rounded-sm px-2 text-sm -outline-offset-2 outline-label transition-colors duration-150 focus-visible:outline-2", tab === t ? "font-semibold text-label after:absolute after:inset-x-2 after:-bottom-px after:h-0.5 after:bg-label" : "font-medium text-label-secondary hover:text-label")}
               >
                 {t === "chapters" ? "Chapters" : `Bookmarks${bookmarks.length ? ` ${bookmarks.length}` : ""}`}
               </button>
             ))}
-            <Button variant="ghost" size="xs" onClick={nav.openGoTo} title="Go to a chapter or percentage (Ctrl+G)" className="ml-auto text-label">Go to</Button>
+            <Button variant="secondary" size="xs" onClick={nav.openGoTo} title="Go to a chapter or percentage (Ctrl+G)" className="ml-auto">Go to</Button>
           </div>
-          <div data-sleeve-scroll className="min-h-0 flex-1 overflow-y-auto">
+          <div data-sleeve-scroll className="min-h-0 flex-1 overflow-y-auto pt-2">
             {tab === "chapters" ? (
               <ChapterList count={chapterCount} titleOf={nav.titleOf} labels={chapterLabels} minutes={chapterMinutes} current={currentChapter} readUpTo={readUpTo} onSelect={onSelectChapter} />
             ) : (

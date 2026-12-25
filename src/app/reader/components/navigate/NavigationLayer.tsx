@@ -41,7 +41,7 @@ export function NavigationLayer({ nav, where, fontFamily }: { nav: BookNavigatio
 }
 
 const STYLES = `
-  .book-link { cursor: pointer; border-radius: 0.2em; transition: background-color 0.15s ease; }
+  .book-link { cursor: var(--cursor-hand); border-radius: 0.2em; transition: background-color 0.15s ease; }
   .book-link:hover { background: color-mix(in srgb, var(--accent-brand) 14%, transparent); }
   .book-link[data-link-kind="ref"], .book-link[data-link-kind="external"], .book-link[data-link-kind="back"] {
     color: color-mix(in srgb, var(--accent-brand) 72%, currentColor);
