@@ -190,18 +190,51 @@ export interface LibraryTagOutput {
 export interface BookLookupInput {
   title: string;
   author?: string;
+  /** File name without directories: often names the book better than its metadata does. */
+  filename?: string;
+}
+
+export type PublicationStatus = "Ongoing" | "Completed" | "Hiatus" | "Cancelled";
+
+/** What readers elsewhere give the book. Never the reader's own rating. */
+export interface WebRating {
+  value: number;
+  outOf: 5 | 10 | 100;
+  votes?: number;
+  /** Name of the site. */
+  source?: string;
+  url?: string;
+}
+
+export interface WebSource {
+  name: string;
+  url: string;
 }
 
 export interface BookLookupResult {
   title?: string;
   author?: string;
   description?: string;
-  genres?: string[];
-  coverUrl?: string;
-  source?: string;
-  status?: string;
+  genres?: Genre[];
+  themes?: string[];
+  warnings?: string[];
+  series?: { name: string; number: number | null };
+  rating?: WebRating;
+  status?: PublicationStatus;
+  /** First published. */
+  year?: number;
+  /** Written in, as an English word. */
+  language?: string;
   alternativeNames?: string[];
+  coverUrl?: string;
+  sources?: WebSource[];
 }
+
+/** The part of a lookup kept for show, apart from anything the reader enters. */
+export type BookWebInfo = Pick<BookLookupResult, "rating" | "status" | "year" | "language" | "alternativeNames" | "sources"> & {
+  /** Epoch ms. */
+  foundAt: number;
+};
 
 // ── RPC (merged into `RpcMap` by `electron/shared/rpc.ts`) ──────────────────
 

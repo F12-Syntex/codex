@@ -10,9 +10,11 @@ import { useLibrary } from "@/components/shell/library-context";
 import { libraryAI } from "@/lib/library/bridge";
 import { errorText } from "@/lib/library/files";
 import { useLibraryItem, useLibraryTagRun } from "@/lib/library/useLibraryAI";
+import { useBookMeta } from "@/lib/library/useBookMeta";
 import { useShelvesContext } from "@/lib/library/useShelves";
 import type { MockItem } from "@/lib/mock-data";
 import { navigate } from "@/lib/shell/nav";
+import { ratingLabel } from "@shared/library/found";
 import { GENRE_TAXONOMY, type LibraryTag } from "@shared/library/types";
 import { AddToCollectionMenu } from "../collection-menus";
 
@@ -57,6 +59,7 @@ export function BookTags({ item }: { item: MockItem }) {
   const { toast } = useLibrary();
   const shelves = useShelvesContext();
   const { info } = useLibraryItem(filePath);
+  const web = useBookMeta(filePath)?.web;
   const run = useLibraryTagRun();
   const [asking, setAsking] = React.useState(false);
 
@@ -141,6 +144,18 @@ export function BookTags({ item }: { item: MockItem }) {
             </Suggested>
           ))}
           {waiting.length > 1 && <Button variant="ghost" size="sm" className="h-8 px-2.5 text-brand hover:text-brand" onClick={() => decide(waiting, "accept")}>Add all</Button>}
+        </Line>
+      )}
+      {web && (
+        <Line label="On the web">
+          <p className="py-1.5 text-sm text-label">
+            {[
+              web.rating && (web.rating.url ? (
+                <button key="rating" type="button" title={web.rating.url} onClick={() => void window.electronAPI?.openExternal(web.rating!.url!)} className="focus-ring rounded-sm text-left underline-offset-4 hover:underline">{ratingLabel(web.rating)}</button>
+              ) : ratingLabel(web.rating)),
+              web.status, web.year && `First published ${web.year}`, web.language,
+            ].filter(Boolean).map((part, i) => <React.Fragment key={i}>{i > 0 && <span aria-hidden className="px-2 text-label-tertiary">·</span>}{part}</React.Fragment>)}
+          </p>
         </Line>
       )}
     </section>

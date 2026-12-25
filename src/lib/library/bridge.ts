@@ -49,8 +49,8 @@ export const libraryAI = {
   applySeries: (assignments: SeriesAssignment[]) => changed(rpc("library:series:apply", assignments)),
 } as const;
 
-/** "Fetch details": web lookup through the scheduler (Interactive, cached per title + author). */
-export async function lookupBook(input: BookLookupInput, filePath?: string): Promise<JobResult<BookLookupResult>> {
-  const ticket = await rpc("ai:submit", { task: "book.lookup", input, priority: Priority.Interactive, ...(filePath ? { scope: { filePath } } : {}) });
+/** Web lookup through the scheduler (Interactive, cached per title, author and file name). `refresh` searches again. */
+export async function lookupBook(input: BookLookupInput, filePath?: string, opts: { refresh?: boolean } = {}): Promise<JobResult<BookLookupResult>> {
+  const ticket = await rpc("ai:submit", { task: "book.lookup", input, priority: Priority.Interactive, ...(opts.refresh ? { cache: "refresh" as const } : {}), ...(filePath ? { scope: { filePath } } : {}) });
   return (await rpc("ai:result", ticket.jobId)) as JobResult<BookLookupResult>;
 }
