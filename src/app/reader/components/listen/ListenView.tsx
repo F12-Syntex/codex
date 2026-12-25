@@ -1,9 +1,9 @@
 "use client";
 
-/** The Listen tab: the lines as they are read, and under them who speaks when. */
+/** The Listen tab: the lines as they are read and, when asked for, who speaks when under them. */
 
 import { useCallback, useMemo } from "react";
-import { Pause, Play, RotateCcw, SkipBack, SkipForward, Square } from "@/components/icons";
+import { RotateCcw, SkipBack, SkipForward, Square, X } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { RenderedChapter } from "@shared/pipeline/types";
@@ -33,6 +33,9 @@ export interface ListenViewProps {
   narrator: string;
   rate: number;
   highlightMode: TTSHighlightMode;
+  /** The voices along time, under the text. */
+  showTrack: boolean;
+  onHideTrack: () => void;
   /** Dim what was read. */
   showReadMark: boolean;
   /** Paragraph index of the read mark (-1 = none). */
@@ -51,7 +54,7 @@ export interface ListenViewProps {
 
 export function ListenView({
   chapterTitle, chapter, items, state, actions, activeWordIndex, cast, fullCast, narrator, rate, highlightMode,
-  showReadMark, readMarkIndex, fromParagraph, estimatedSeconds, fontFamily, fontSize, lineHeight, onPrevChapter, onNextChapter,
+  showTrack, onHideTrack, showReadMark, readMarkIndex, fromParagraph, estimatedSeconds, fontFamily, fontSize, lineHeight, onPrevChapter, onNextChapter,
 }: ListenViewProps) {
   const active = state.status !== "idle";
   const { estimate } = useTTSMetrics();
@@ -76,9 +79,8 @@ export function ListenView({
     return { ...l, name: l.speaker === null ? "Narrator" : m?.name ?? "Someone", voice: voiceName(m?.voice ?? narrator), speaking: active && state.speaker === l.speaker };
   });
 
-  const { playFrom, play, pause, skipNext, skipPrev, stop } = actions;
+  const { playFrom, skipNext, skipPrev, stop } = actions;
   const onPlayFrom = useCallback((index: number) => playFrom(index), [playFrom]);
-  const toggle = () => (state.status === "idle" ? playFrom(start) : state.status === "paused" ? play() : pause());
   const step = (dir: -1 | 1) => {
     if (active) return dir > 0 ? skipNext() : skipPrev();
     const next = items[at + dir];
@@ -86,7 +88,6 @@ export function ListenView({
   };
   // Most chapters open with their own heading.
   const headed = chapter?.paras.find((p) => !p.hidden && p.text.trim())?.text.trim().toLowerCase() === chapterTitle.trim().toLowerCase();
-  const going = state.status === "playing" || state.status === "synthesizing";
 
   if (!chapter) return <section aria-label="Listen" aria-busy className="h-full min-w-0 flex-1 bg-canvas" />;
   return (
@@ -109,7 +110,7 @@ export function ListenView({
         }
         after={onNextChapter && <Button variant="secondary" className="my-8 font-sans" onClick={onNextChapter}>Next chapter</Button>}
       />
-      {items.length > 0 && (
+      {showTrack && items.length > 0 && (
         <VoiceLanes
           timeline={timeline}
           lanes={lanes}
@@ -120,10 +121,10 @@ export function ListenView({
           corner={
             <>
               <Tool label="Back one paragraph" disabled={at <= 0} onClick={() => step(-1)}><SkipBack /></Tool>
-              <Tool label={going ? "Pause" : active ? "Go on" : "Read from here"} onClick={toggle}>{going ? <Pause /> : <Play />}</Tool>
               <Tool label="On one paragraph" disabled={at >= items.length - 1} onClick={() => step(1)}><SkipForward /></Tool>
               {active ? <Tool label="Stop" onClick={stop}><Square /></Tool> : <Tool label="Read from the start" onClick={() => playFrom(0)}><RotateCcw /></Tool>}
               <span className="ml-auto text-xs text-label-secondary tabular-nums">{active ? `${clock(estimatedSeconds)} left` : clock(total)}</span>
+              <Tool label="Hide the timeline" onClick={onHideTrack}><X /></Tool>
             </>
           }
         />

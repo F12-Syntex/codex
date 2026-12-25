@@ -49,6 +49,10 @@ export interface ReaderSettings {
   lyrics: boolean;
   /** The contents column beside the text. */
   sleeve: boolean;
+  /** What stays open around the text while listening. All off: only the text and the player. */
+  listenSleeve: boolean;
+  listenVoices: boolean;
+  listenTrack: boolean;
   animatedPageTurn: boolean;
   immersiveMode: boolean;
   /** em added between letters / words. */

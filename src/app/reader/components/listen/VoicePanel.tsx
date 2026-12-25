@@ -15,6 +15,7 @@ import { VoiceRow } from "../VoiceRow";
 import type { EdgeVoice, TTSHighlightMode } from "../../lib/types";
 import type { TTSPlaybackState } from "../../hooks/useTTS";
 import type { CastStatus, HeardMember } from "../../hooks/useVoiceCast";
+import { RightColumn } from "../frame/bits";
 
 export interface VoicePanelProps {
   state: TTSPlaybackState;
@@ -45,6 +46,7 @@ export interface VoicePanelProps {
   onCastVoiceReset: (key: string) => void;
   /** Omit when nothing was read yet. */
   onListenToRecap?: () => void;
+  onClose: () => void;
 }
 
 const NARRATOR = "\u0000narrator";
@@ -67,7 +69,7 @@ const SLEEP: { value: string; label: string }[] = [
 export function VoicePanel({
   state, voices, selectedVoice, onVoiceChange, rate, onRateChange, volume, onVolumeChange, highlightMode, onHighlightModeChange,
   autoAdvance, onAutoAdvanceChange, showReadMark, onShowReadMarkChange, chapterChars, sample, fullCast, onFullCastChange, castStatus, cast,
-  onCastVoiceChange, onCastVoiceReset, onListenToRecap,
+  onCastVoiceChange, onCastVoiceReset, onListenToRecap, onClose,
 }: VoicePanelProps) {
   const [picker, setPicker] = useState<string | null>(null);
   const { sleep } = usePlayer();
@@ -83,7 +85,7 @@ export function VoicePanel({
   const when = { idle: "Read by", synthesizing: "Getting the voice ready", playing: "Speaking now", paused: "Paused on" }[state.status];
 
   return (
-    <aside aria-label="Voices" className="flex h-full w-74 shrink-0 flex-col bg-surface text-label">
+    <RightColumn title="Listening" onClose={onClose} closeLabel="Close voices and playback">
       <ScrollArea className="min-h-0 flex-1">
         <div role="status" className="px-5 pt-5">
           <p className="text-sm text-label-secondary">{when}</p>
@@ -154,6 +156,6 @@ export function VoicePanel({
         </PanelSection>
         <div className="h-6" />
       </ScrollArea>
-    </aside>
+    </RightColumn>
   );
 }

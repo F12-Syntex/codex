@@ -1,6 +1,6 @@
 {
   "name": "codex",
-  "version": "2.6.6",
+  "version": "2.7.0",
   "private": true,
   "main": "dist-electron/main.js",
   "scripts": {
