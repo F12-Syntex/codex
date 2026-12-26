@@ -28,7 +28,7 @@ import { useReadingProgress } from "@/lib/library/useReadingProgress";
 import { useBrowseContext } from "@/lib/library/useShelfBrowse";
 import { ShelvesProvider, useShelves } from "@/lib/library/useShelves";
 import { groupByView, type LibraryData, type MockItem } from "@/lib/mock-data";
-import { BOOK_SHELVES, currentRoute, goBack, navigate, useRoute, type NavView } from "@/lib/shell/nav";
+import { BOOK_SHELVES, shelfLabel, currentRoute, goBack, navigate, useRoute, type NavView } from "@/lib/shell/nav";
 import { closeBook, currentSession, openBook, readerShown, useReaderSession } from "@/lib/shell/reader-session";
 import { toggleShellFlag, useShellFlag } from "@/lib/shell/ui-state";
 import { SHORTCUT_REGISTRY, matchesShortcut, modalOpen, parseKeys, shouldIgnoreShortcut } from "@/lib/shortcuts";
@@ -37,7 +37,7 @@ import type { ImportResult } from "@shared/library/files";
 import type { BulkEditRequest, LibraryEvent } from "@shared/library/types";
 
 const noopSubscribe = () => () => {};
-const shelfLabel = (view: string) => BOOK_SHELVES.find((s) => s.id === view)?.label ?? "Bookshelf";
+const shelfName = (view: string) => shelfLabel(view) ?? "Bookshelf";
 
 export default function Home() {
   useLayoutEffect(startTheme, []);
@@ -132,7 +132,7 @@ export default function Home() {
   /** The Finished shelf is what "read" means everywhere. Taken off it, a started book goes back to Reading. */
   const markFinished = useCallback((item: MockItem, finished: boolean) => {
     const view = finished ? "finished" : progress[item.filePath] ? "reading" : "bookshelf";
-    void applyBulk({ ids: [item.id], view }, finished ? `“${item.title}” marked as finished` : `“${item.title}” moved to ${shelfLabel(view)}`);
+    void applyBulk({ ids: [item.id], view }, finished ? `“${item.title}” marked as finished` : `“${item.title}” moved to ${shelfName(view)}`);
   }, [applyBulk, progress]);
 
   // The form keeps its book while it closes, so its exit shows.
@@ -249,7 +249,7 @@ export default function Home() {
             </div>
             <PlayerBar />
           </div>
-          <DropOverlay onDrop={importPaths} target={list?.name ?? shelfLabel(shelf)} />
+          <DropOverlay onDrop={importPaths} target={list?.name ?? shelfName(shelf)} />
           <SearchOverlay open={paletteOpen} onClose={() => setPaletteOpen(false)} books={items} onOpenItem={read} actions={actions} bookActions={bookActions} lastRead={ctx.lastRead} />
           <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
           {editing && (

@@ -101,7 +101,7 @@ export function PlayerBar() {
   };
 
   return (
-    <footer aria-label="Player" className="grid h-22 shrink-0 grid-cols-[minmax(0,1fr)_minmax(20rem,30rem)_minmax(0,1fr)] items-center gap-6 border-t border-separator bg-bar pr-5 pl-4">
+    <footer data-player-bar aria-label="Player" className="grid h-22 shrink-0 grid-cols-[minmax(0,1fr)_minmax(20rem,30rem)_minmax(0,1fr)] items-center gap-6 border-t border-separator bg-bar pr-5 pl-4">
       {current ? (
         <button
           type="button"

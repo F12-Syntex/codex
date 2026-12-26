@@ -6,6 +6,7 @@
  */
 
 import * as React from "react";
+import { relationText } from "@shared/knowledge/relation-text";
 import { GitBranch, History, MapPin, Sun, Users } from "@/components/icons";
 import type { WikiEntryType } from "@shared/knowledge/types";
 import type { SceneModel, SceneMood } from "@shared/scene/types";
@@ -135,7 +136,7 @@ export function SceneSections({ scene: s, actions }: { scene: SceneModel; action
               {s.time && <li className={rowClass}><Fact icon={<History />}>{upper(`${TIME_WORD[s.time.kind]}${s.time.text}`)}</Fact></li>}
               {s.ties.map((t) => (
                 <li key={`${t.sourceId}:${t.targetId}:${t.relation}`} className={rowClass}>
-                  <Fact icon={<Users />}><span className="font-semibold text-label">{t.sourceName}</span> and <span className="font-semibold text-label">{t.targetName}</span>: {t.relation}</Fact>
+                  <Fact icon={<Users />}><span className="font-semibold text-label">{t.sourceName}</span> and <span className="font-semibold text-label">{t.targetName}</span>: {relationText(t.relation)}</Fact>
                 </li>
               ))}
               {s.mood && <li className={rowClass}><Fact icon={<Sun />}>{MOOD_TEXT[s.mood]}</Fact></li>}

@@ -24,8 +24,8 @@ import { cn } from "@/lib/utils";
 const manualOf = (shelves: Shelves) => shelves.collections.filter((c) => c.kind === "manual");
 const fail = (e: unknown) => console.error("[collections] could not change the collection", e);
 
-/** Submenu row for `ItemMenu`: checked collections contain the book; choosing one toggles it. */
-export function CollectionContextSubmenu({ filePath }: { filePath: string }) {
+/** Submenu row for `ItemMenu`: checked collections contain all the books; choosing one toggles it. */
+export function CollectionContextSubmenu({ filePaths, onDone }: { filePaths: string[]; onDone?: () => void }) {
   const shelves = useShelvesContext();
   if (!shelves) return null;
   const manual = manualOf(shelves);
@@ -38,16 +38,16 @@ export function CollectionContextSubmenu({ filePath }: { filePath: string }) {
       <ContextMenuPortal>
       <ContextMenuSubContent className="max-h-80">
         {manual.map((c) => {
-          const on = c.filePaths.includes(filePath);
+          const on = filePaths.every((fp) => c.filePaths.includes(fp));
           return (
-            <ContextMenuItem key={c.id} role="menuitemcheckbox" aria-checked={on} onClick={() => void shelves.setMembers(c.id, [filePath], !on).catch(fail)}>
+            <ContextMenuItem key={c.id} role="menuitemcheckbox" aria-checked={on} onClick={() => void shelves.setMembers(c.id, filePaths, !on).then(onDone).catch(fail)}>
               <Check className={cn("size-4", on ? "opacity-100" : "opacity-0")} />
               <span className="max-w-52 truncate">{c.name}</span>
             </ContextMenuItem>
           );
         })}
         {manual.length > 0 && <ContextMenuSeparator />}
-        <ContextMenuItem onClick={() => shelves.openEditor({ kind: "manual", addPaths: [filePath] })}>
+        <ContextMenuItem onClick={() => shelves.openEditor({ kind: "manual", addPaths: filePaths })}>
           <Plus className="size-4" />
           New collection…
         </ContextMenuItem>

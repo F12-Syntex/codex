@@ -26,14 +26,13 @@ import { useShelfBrowse } from "@/lib/library/useShelfBrowse";
 import { useShelvesContext } from "@/lib/library/useShelves";
 import type { LibraryData, MockItem } from "@/lib/mock-data";
 import { placeLabel } from "@/lib/reading-progress";
-import { BOOK_SHELVES, navigate, type NavView, type Route } from "@/lib/shell/nav";
+import { navigate, shelfLabel, type NavView, type Route } from "@/lib/shell/nav";
 import { useReaderSession } from "@/lib/shell/reader-session";
 import { plural } from "@/lib/stats/format";
 import { useTheme } from "@/lib/use-app-theme";
 import { readState } from "@shared/library/browse";
 
 const noopSubscribe = () => () => {};
-const shelfLabel = (view: NavView) => BOOK_SHELVES.find((s) => s.id === view)?.label;
 
 const EMPTY: Partial<Record<NavView, { title: string; text: string }>> = {
   reading: { title: "Nothing on the go", text: "Open a book and it waits for you here until you finish it." },
@@ -74,7 +73,7 @@ export function ShelfPage({ route, data, viewMode, onViewModeChange }: ShelfPage
   const { rawItems, items, facets, prefs, filtered, onSortChange, onFiltersChange, clearFilters } =
     useShelfBrowse({ section: "books", view: route.view, data, ctx, collection: list });
   const selection = useSelection(items);
-  const picked = React.useMemo(() => items.filter((i) => selection.ids.has(i.id)), [items, selection.ids]);
+  const picked = selection.picked;
 
   // The bar takes its height from the page: scroll by the same amount, so the covers stay under the pointer.
   const scrollRef = React.useRef<HTMLDivElement>(null);
@@ -162,8 +161,8 @@ export function ShelfPage({ route, data, viewMode, onViewModeChange }: ShelfPage
             void lib.applyBulk({ ids: picked.map((i) => i.id), view }, `Moved ${plural(picked.length, "book")} to ${shelfLabel(view) ?? view}`);
             selection.clear();
           }}
-          onEdit={() => setBulk({ items: picked, open: true })}
-          onRemove={() => lib.askRemove(picked, selection.clear)}
+          onEdit={() => setBulk({ items: [...picked], open: true })}
+          onRemove={() => lib.askRemove([...picked], selection.clear)}
           onClear={selection.clear}
         />
       )}

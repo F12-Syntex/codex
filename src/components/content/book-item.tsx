@@ -27,7 +27,7 @@ export function BookItem({ item, index, selection, className, children }: BookIt
     else showBook(item);
   };
   return (
-    <ItemMenu item={item}>
+    <ItemMenu item={item} selection={selection}>
       <div
         {...gridItemProps(item, index)}
         data-selected={selected || undefined}

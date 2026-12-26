@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { indexNames, linkNames } from "./shared/knowledge/name-links";
+import { relationText } from "./shared/knowledge/relation-text";
 
 const index = indexNames([
   { id: "kim", name: "Kim" }, { id: "dokja", name: "Kim Dokja" }, { id: "fool", name: "The Fool" }, { id: "x", name: "X" },
@@ -21,4 +22,10 @@ test("one letter is no name, the first of two equal names is linked, and an entr
 
 test("the pieces put together are the text", () => {
   for (const t of ["", "K", "Kim", "a Kim b", "“Kim Dokja”—The Fool"]) assert.equal(linkNames(t, index).map((s) => s.text).join(""), t);
+});
+
+test("a connection reads as words", () => {
+  assert.equal(relationText("is-associated-with"), "is associated with");
+  assert.equal(relationText("member_of"), "member of");
+  assert.equal(relationText("half-brother of"), "half-brother of");
 });
