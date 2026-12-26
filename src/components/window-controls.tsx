@@ -73,7 +73,7 @@ export function WindowControls({ className }: { className?: string }) {
         type="button"
         aria-label="Close"
         onClick={() => window.electronAPI?.close()}
-        className={cn(base, "hover:bg-danger hover:text-white active:bg-danger/80")}
+        className={cn(base, "hover:bg-danger/80 hover:text-white active:bg-danger/65")}
       >
         <CloseGlyph />
       </button>

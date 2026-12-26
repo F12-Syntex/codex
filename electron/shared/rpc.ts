@@ -24,7 +24,7 @@ import type {
   ReadingPosition, RecapStatus, SceneRequest, SceneSnapshot, SearchHit, WikiEdit, WikiSnapshot,
 } from "./knowledge/types";
 import type {
-  AnchorKind, AnnotationPatch, BookAnchor, BookAnnotation, BookContentV2, ChapterId, Lexicon, LexiconEntry, NewBookAnnotation, ParaId, ParaRef,
+  AnchorKind, AnnotationPatch, BookAnchor, BookAnnotation, BookContentV2, BookOutline, SourceChapter, ChapterId, Lexicon, LexiconEntry, NewBookAnnotation, ParaId, ParaRef,
 } from "./pipeline/types";
 import type {
   AssistantMessage, AssistantMode, AssistantSeed, AssistantThread, CreateBranchRequest, NewVocabItem, SimBranch, SimSegment,
@@ -41,12 +41,16 @@ import type { NoteItem, NotesExportRequest, SaveResult } from "./notes/types";
 import type { LibraryFilesEvent, LibraryFilesRpcMap } from "./library/files";
 import type { StatsRpcMap } from "./stats/types";
 import type { SpeechRpcMap } from "./speech/types";
+import type { PaidVoiceRpcMap } from "./tts/voices";
 import type { SearchRpcMap } from "./search/types";
+import type { HeatRpcMap } from "./heat/types";
 
 /** `library:*` (smart tagging + series, WS-E Phase 2d) is declared in `./library/types.ts`,
  *  files, watched folders and backups in `./library/files.ts`, `stats:*` in `./stats/types.ts`, `book:cast:*` (read-aloud voices) in `./speech/types.ts`,
- *  `library:text:*` (search inside books) in `./search/types.ts`. */
-export interface RpcMap extends LibraryRpcMap, LibraryFilesRpcMap, StatsRpcMap, SpeechRpcMap, SearchRpcMap {
+ *  `ai:voices:*` (premium voices) in `./tts/voices.ts`,
+ *  `library:text:*` (search inside books) in `./search/types.ts`,
+ *  `book:heat:*` (how much each chapter matters) in `./heat/types.ts`. */
+export interface RpcMap extends LibraryRpcMap, LibraryFilesRpcMap, StatsRpcMap, SpeechRpcMap, PaidVoiceRpcMap, SearchRpcMap, HeatRpcMap {
   // ── WS-A: AI core ─────────────────────────────────────────────────────────
   /** Queue a job. Dedupes onto an identical in-flight job (raising its priority if needed). */
   "ai:submit": (spec: JobSpec) => JobTicket;
@@ -60,6 +64,9 @@ export interface RpcMap extends LibraryRpcMap, LibraryFilesRpcMap, StatsRpcMap, 
   "ai:key:set": (key: string) => { ok: boolean };
   /** Tests the stored key with the configured `fast` model. */
   "ai:key:test": () => { ok: boolean; error?: string };
+  /** The reader's own Gemini API key, for Google's voices. Write-only, like `ai:key:set`. */
+  "ai:google-key:set": (key: string) => { ok: boolean };
+  "ai:google-key:test": () => { ok: boolean; error?: string };
   /** Additive (Phase 2a): current health (no key / key rejected / rate limited / offline / ok).
    *  Changes are pushed as `health` events on `ai:event`. */
   "ai:health": () => AIHealthStatus;
@@ -90,6 +97,10 @@ export interface RpcMap extends LibraryRpcMap, LibraryFilesRpcMap, StatsRpcMap, 
   // ── WS-C: book content, anchors, lexicon ──────────────────────────────────
   /** Parsed + sanitized + id-assigned content; the format is resolved in main. */
   "book:content": (filePath: string) => BookContentV2;
+  /** The chapters without their text, for lists outside the reader. */
+  "book:outline": (filePath: string) => BookOutline;
+  /** One chapter with its text. */
+  "book:chapter": (filePath: string, chapterIndex: number) => SourceChapter;
   /** Comics: pages, sections and the series' saved view. Rejects with a readable message. */
   "book:comic": (filePath: string) => ComicOpenResult;
   /** Page sizes once a RAR is unpacked (see `ComicManifest.sizesPending`). */

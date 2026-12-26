@@ -33,6 +33,10 @@ export type TaskId =
   // Reading companions (user-started only; every one is clamped to the frontier in main).
   | "chapter.quiz" | "selection.simplify" | "entity.timeline" | "book.digest" | "series.catchup" | "vocab.drill"
   | "comic.translate"
+  /** How much finished chapters matter to the reader (`shared/heat/types.ts`). */
+  | "chapter.heat"
+  /** Premium read-aloud voices; usage rows only, never scheduled. */
+  | "tts.speak"
   /** Phase 2 compatibility: raw chat completions from the legacy renderer modules
    *  (`src/lib/ai-client.ts`), routed through the one queue, cache and key. Removed in Phase 3. */
   | "legacy.complete";
@@ -225,6 +229,8 @@ export interface BookAIPrefs {
   comments: boolean;
   recapOnReopen: boolean;
   prefetchNext: boolean;
+  /** Score each chapter as the reader finishes it. */
+  heat: boolean;
 }
 
 /** Stored under settings key `ai:settings:v1`; written only by `electron/ai/settings.ts`. */
@@ -248,6 +254,8 @@ export interface AISettings {
 /** What renderers see. The API key never leaves main. */
 export type PublicAISettings = AISettings & {
   hasKey: boolean;
+  /** A Gemini API key is saved (Google's voices). */
+  hasGoogleKey: boolean;
   keyHealth: "unknown" | "ok" | "invalid";
 };
 
@@ -394,6 +402,8 @@ export type AIEvent =
   | { type: "bulk"; status: BulkStatus }
   | { type: "knowledge"; filePath: string; chapters: number[]; reason: "ingest" | "edit" | "clear" | "merge" }
   | { type: "frontier"; filePath: string; frontier: Frontier }
+  /** Chapter heat scores changed, or scoring earlier chapters moved on. */
+  | { type: "heat"; filePath: string }
   | { type: "settings"; settings: PublicAISettings }
   | { type: "lexicon"; version: string }
   | { type: "health"; state: AIHealthState; retryAt?: number }

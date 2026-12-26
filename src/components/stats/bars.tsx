@@ -3,7 +3,6 @@
 /** Bars of reading time, each with its value above and its name below; one can be picked out in the
  *  accent, and a dashed line can mark the goal. */
 
-import { motion, useReducedMotion } from "motion/react";
 import { formatDuration } from "@/lib/stats/format";
 import { cn } from "@/lib/utils";
 
@@ -18,14 +17,13 @@ export function Bars({ bars, label, goalSeconds, height = 176, compact = false }
   /** Many bars: only the tallest shows its value, the others tell on hover. */
   compact?: boolean;
 }) {
-  const reduce = useReducedMotion();
   const longest = Math.max(0, ...bars.map((b) => b.seconds));
   // The goal line stays inside the chart on slow weeks.
   const max = Math.max(longest, goalSeconds ?? 0, 1);
   return (
     <div className="relative">
       <ol aria-label={label} className={cn("flex", compact ? "gap-1.5" : "gap-3.5")}>
-        {bars.map((b, i) => {
+        {bars.map((b) => {
           const strong = b.current ?? (compact && b.seconds === longest && longest > 0);
           return (
             <li key={b.label} title={`${b.label}: ${formatDuration(b.seconds)}`} className="group flex min-w-0 flex-1 flex-col">
@@ -38,12 +36,9 @@ export function Bars({ bars, label, goalSeconds, height = 176, compact = false }
                   {compact ? formatDuration(b.seconds) : Math.floor(b.seconds / 60)}
                   {!compact && <span className="sr-only"> minutes</span>}
                 </span>
-                <motion.span
-                  className={cn("block w-full origin-bottom rounded-t-xs", strong ? "bg-brand" : "bg-fill")}
+                <span
+                  className={cn("block w-full rounded-t-xs", strong ? "bg-brand" : "bg-fill")}
                   style={{ height: b.seconds > 0 ? Math.max(3, (b.seconds / max) * height) : 0 }}
-                  initial={reduce ? false : { scaleY: 0 }}
-                  animate={{ scaleY: 1 }}
-                  transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1], delay: i * 0.015 }}
                 />
               </span>
               <span className="mt-2 text-center text-sm text-label-secondary">{b.label}</span>

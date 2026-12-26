@@ -30,7 +30,11 @@ export interface LibraryModel {
   showBook: (item: MockItem) => void;
   /** The form for title, author, cover, description and tags. */
   editDetails: (item: MockItem) => void;
+  /** Searches the web for the book and offers what it finds. */
+  aiFind: (item: MockItem) => void;
   move: (id: number, view: NavView) => void;
+  /** Put a book on the Finished shelf, or take it off again, with Undo. */
+  markFinished: (item: MockItem, finished: boolean) => void;
   /** Asks first, then takes the books out of the library. `done` runs when it happened. */
   askRemove: (items: MockItem[], done?: () => void) => void;
   applyBulk: (req: BulkEditRequest, message: string) => Promise<void>;

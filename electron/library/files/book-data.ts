@@ -252,8 +252,8 @@ export function summarize(db: SqlDb, filePath: string, tables = dataTables(db)):
 // ── Copying between databases (restore) ─────────────────────────────────────
 
 /** Settings that belong to one computer or are secret: never restored, and secrets never backed up. */
-export const SECRET_SETTINGS = ["ai:key:v1", "openrouterApiKey"];
-export const MACHINE_SETTINGS = [...SECRET_SETTINGS, "lastReader", "libraryPath", "autoScan", "watchFolders"];
+export const SECRET_SETTINGS = ["ai:key:v1", "ai:key:google:v1", "openrouterApiKey"];
+export const MACHINE_SETTINGS = [...SECRET_SETTINGS, "lastReader", "libraryPath", "autoScan", "watchFolders", "speech:audio:limitMb"];
 
 export interface MergeReport {
   items: number;

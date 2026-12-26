@@ -51,6 +51,8 @@ export interface RegistryDeps {
   db: SqlDb;
   /** Folder for parsed books (see `book/parse-disk-cache.ts`); omitted → not cached on disk. */
   bookCacheDir?: string;
+  /** Folder for paid read-aloud audio (see `tts/audio-store.ts`); omitted → only kept in memory. */
+  speechAudioDir?: string;
   getWindows: () => WindowLike[];
   ipcMain: IpcMainLike;
 }

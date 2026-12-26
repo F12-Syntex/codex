@@ -1728,6 +1728,11 @@
   dependencies:
     tslib "^2.8.0"
 
+"@swc/helpers@^0.5.10":
+  version "0.5.24"
+  resolved "https://registry.yarnpkg.com/@swc/helpers/-/helpers-0.5.24.tgz#b1a41a35fcfb1413564981be1bab04b46168961b"
+  integrity sha512-6tcXo4kA8HgGO7AVmawB57RYi/piBPYVHVcO6dXjX+SZw8GoHmi262sp4v2Ha2kNP9Cx84qei27yT+fjS1lxgg==
+
 "@szmarczak/http-timer@^4.0.5":
   version "4.0.6"
   resolved "https://registry.yarnpkg.com/@szmarczak/http-timer/-/http-timer-4.0.6.tgz#b4a914bb62e7c272d4e5989fe4440f812ab1d807"
@@ -7669,6 +7674,13 @@ wait-on@^9.0.4:
     lodash "^4.17.23"
     minimist "^1.2.8"
     rxjs "^7.8.2"
+
+wasm-media-encoders@^0.7.0:
+  version "0.7.0"
+  resolved "https://registry.yarnpkg.com/wasm-media-encoders/-/wasm-media-encoders-0.7.0.tgz#107502a817ba1c42c64d94d4220b0c53792427ed"
+  integrity sha512-Sp4wUasgxOK/IFfNhpon6LQQgYGwtpxyV4isjGIe1rvhnJL3w2KYr4f+CdqDNtGPDcgCDRY+uBanVfSx6Si0WQ==
+  dependencies:
+    "@swc/helpers" "^0.5.10"
 
 wcwidth@^1.0.1:
   version "1.0.1"

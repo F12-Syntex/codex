@@ -8,15 +8,15 @@ import { cn } from "@/lib/utils"
 
 /**
  * Dropdown menu — solid panel, concentric radii (rounded-xl
- * panel, p-1, rounded-lg rows), an accent lozenge that lights the
- * highlighted row instantly (fill and text change together), springy pop-in from the trigger.
+ * panel, p-1, rounded-lg rows), a quiet fill on the
+ * highlighted row, whose icon brightens with it, springy pop-in from the trigger.
  */
 
 const menuPanel =
-  "glass-menu z-50 min-w-48 overflow-x-hidden overflow-y-auto rounded-xl p-1 text-sm text-label outline-none data-[state=open]:animate-pop-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=closed]:duration-150"
+  "glass-menu z-50 min-w-48 overflow-x-hidden overflow-y-auto rounded-xl p-1 text-sm text-label outline-none data-[state=open]:animate-pop-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:duration-120"
 
 const menuRow =
-  "group/menu-item relative isolate flex h-8.5 cursor-pointer items-center gap-2 rounded-md px-2.5 text-sm text-label outline-none select-none data-[highlighted]:bg-fill-secondary data-[disabled]:pointer-events-none data-[disabled]:opacity-35 data-[inset]:pl-7 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-label-secondary data-[highlighted]:[&_svg:not([class*='text-'])]:text-brand-fg"
+  "group/menu-item relative isolate flex h-8.5 cursor-pointer items-center gap-2 rounded-md px-2.5 text-sm text-label outline-none select-none data-[highlighted]:bg-fill-secondary data-[disabled]:pointer-events-none data-[disabled]:opacity-35 data-[inset]:pl-7 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-label-secondary data-[highlighted]:[&_svg:not([class*='text-'])]:text-label"
 
 function DropdownMenu({
   ...props
@@ -92,7 +92,7 @@ function DropdownMenuItem({
       data-variant={variant}
       className={cn(
         menuRow,
-        "data-[variant=destructive]:text-danger data-[variant=destructive]:data-[highlighted]:bg-danger data-[variant=destructive]:data-[highlighted]:text-brand-fg data-[variant=destructive]:[&_svg]:!text-danger data-[variant=destructive]:data-[highlighted]:[&_svg]:!text-brand-fg",
+        "data-[variant=destructive]:text-danger data-[variant=destructive]:data-[highlighted]:bg-danger/15 data-[variant=destructive]:[&_svg]:!text-danger",
         className
       )}
       {...props}

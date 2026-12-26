@@ -13,11 +13,9 @@ import { ShimmerText } from "@/components/ui/shimmer-text";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useDismiss } from "./useDismiss";
+import { useWordPopover } from "./useWordPopover";
 import { useDefineLookup } from "@/lib/assistant/useVocab";
 import { vocab } from "@/lib/assistant/bridge";
-
-const WIDTH = 320;
-const GAP = 8;
 
 export interface DefinePopoverProps {
   term: string;
@@ -49,25 +47,17 @@ export function DefinePopover({
   const reduce = useReducedMotion();
   const [tab, setTab] = React.useState<"define" | "translate">(initialTab);
   const [saved, setSaved] = React.useState(false);
-  const [mounted, setMounted] = React.useState(false);
   const panel = React.useRef<HTMLDivElement>(null);
   const look = useDefineLookup({ term, sentence, bookTitle, filePath, targetLanguage });
 
-  React.useEffect(() => setMounted(true), []);
   React.useEffect(() => {
     if (tab === "define" && look.define.status === "idle") look.runDefine();
     if (tab === "translate" && look.translate.status === "idle") look.runTranslate();
   }, [tab, look]);
 
   useDismiss(panel, onClose);
-
-  // Below the selection, flipped above when there is no room; clamped to the viewport.
-  const vw = typeof window !== "undefined" ? window.innerWidth : 1200;
-  const vh = typeof window !== "undefined" ? window.innerHeight : 800;
-  const left = Math.max(12, Math.min(anchorRect.x + anchorRect.width / 2 - WIDTH / 2, vw - WIDTH - 12));
-  const below = anchorRect.y + anchorRect.height + GAP;
-  const above = vh - anchorRect.y + GAP;
-  const placeAbove = below + 280 > vh && anchorRect.y > 300;
+  const { x, y, width, height } = anchorRect;
+  const place = useWordPopover({ top: y, left: x, bottom: y + height, right: x + width });
 
   const def = look.define.status === "done" ? look.define.value : null;
   const tr = look.translate.status === "done" ? look.translate.value : null;
@@ -85,17 +75,17 @@ export function DefinePopover({
   };
 
   const state = tab === "define" ? look.define : look.translate;
-  if (!mounted) return null;
+  if (typeof document === "undefined") return null;
   return createPortal(
     <motion.div
       ref={panel}
       role="dialog"
       aria-label={`What ${term} means`}
-      initial={{ opacity: 0, y: reduce ? 0 : placeAbove ? 4 : -4 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: reduce ? 0 : 0.15 }}
-      style={{ position: "fixed", left, width: WIDTH, ...(placeAbove ? { bottom: above } : { top: below }) }}
-      className="glass-menu z-[110] rounded-xl p-4 text-label"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: reduce ? 0 : 0.12 }}
+      style={place}
+      className="app-no-drag glass-menu fixed z-[110] overflow-x-hidden overflow-y-auto rounded-xl p-4 text-label"
     >
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">

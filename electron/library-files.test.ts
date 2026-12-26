@@ -133,6 +133,19 @@ test("a moved file keeps its item, notes and place", async () => {
   assert.equal(setting(l.db, `readProgress:${from}`), undefined);
 });
 
+test("a book Codex wrote anew is still known when it moves", async () => {
+  const l = lib(), im = importerFor(l);
+  const from = file(l.dir, "a.epub", "with a gap");
+  await im.importPaths([from]);
+  file(l.dir, "a.epub", "with the gap filled in");
+  await im.rewritten(from);
+  const to = path.join(l.dir, "b.epub");
+  fs.renameSync(from, to);
+  assert.equal((await im.importFound([{ path: to, size: 1, mtimeMs: 1 }])).moved, 1);
+  await im.rewritten(path.join(l.dir, "b.epub"));
+  assert.equal(items(l.db).length, 1);
+});
+
 test("a removed book stays removed in scans, and returns when chosen by hand", async () => {
   const l = lib(), im = importerFor(l);
   const p = file(l.dir, "a.epub", "book");

@@ -36,6 +36,8 @@ export interface HeardMember extends CastMember {
   lines: number;
   /** Their latest line, for trying out voices. */
   sample: string;
+  /** Characters they say in this chapter, up to here. */
+  chars: number;
 }
 
 interface UseVoiceCastOptions {
@@ -201,13 +203,15 @@ export function useVoiceCast({
 
   /** Speakers up to a paragraph, busiest first: listing later ones would give away who turns up. */
   const heardUpTo = useCallback((index: number): HeardMember[] => {
-    const heard = new Map<string, { lines: number; sample: string }>();
+    const heard = new Map<string, { lines: number; sample: string; chars: number }>();
     for (const p of paras) {
       if (p.index > index) break;
       const quotes = quotesOf(p.spans);
       (lines.get(p.id) ?? []).forEach((name, i) => {
         const m = name ? findMember(name, members, roster) : null;
-        if (m) heard.set(m.key, { lines: (heard.get(m.key)?.lines ?? 0) + 1, sample: p.text.slice(quotes[i].start, quotes[i].end) });
+        const before = m && heard.get(m.key);
+        const said = p.text.slice(quotes[i].start, quotes[i].end);
+        if (m) heard.set(m.key, { lines: (before?.lines ?? 0) + 1, sample: said, chars: (before?.chars ?? 0) + said.length });
       });
     }
     return members.flatMap((m) => (heard.has(m.key) ? [{ ...m, ...heard.get(m.key)! }] : [])).sort((a, b) => b.lines - a.lines);

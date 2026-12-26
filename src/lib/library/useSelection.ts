@@ -9,6 +9,8 @@ import { readerShown } from "@/lib/shell/reader-session";
 
 export interface Selection {
   ids: ReadonlySet<number>;
+  /** The picked books that are in view. */
+  picked: readonly MockItem[];
   /** Clicks pick books instead of opening them. */
   active: boolean;
   toggle: (id: number, range: boolean) => void;
@@ -47,6 +49,7 @@ export function useSelection(items: readonly MockItem[]): Selection {
     });
   }, [items]);
 
+  const picked = React.useMemo(() => items.filter((i) => ids.has(i.id)), [items, ids]);
   const active = picking || ids.size > 0;
   React.useEffect(() => {
     if (!active) return;
@@ -59,5 +62,5 @@ export function useSelection(items: readonly MockItem[]): Selection {
     return () => window.removeEventListener("keydown", onKey);
   }, [active, clear]);
 
-  return React.useMemo(() => ({ ids, active, toggle, selectAll, start, clear }), [ids, active, toggle, selectAll, start, clear]);
+  return React.useMemo(() => ({ ids, picked, active, toggle, selectAll, start, clear }), [ids, picked, active, toggle, selectAll, start, clear]);
 }

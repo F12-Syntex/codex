@@ -101,6 +101,8 @@ Labels, values and icons in a list share their edges.
   on one `min-h-8` line, so text, stars and menus are level.
 - In a list with read and unread rows, read ones are `text-label-secondary` with a tick on the right,
   unread ones are bright and semibold, and the current one has a filled row and a bar at its start.
+- **Heat** (how much a chapter mattered to the reader, 0 to 100) is a flame and a number, `HeatMark`:
+  quiet by default, `text-heat-4` and bold from `HOT` up. Only chapters already read ever show one.
 
 ## 7. Above the page
 
@@ -123,6 +125,8 @@ Keep motion short and plain: moving screens make some readers feel sick.
 - Anything bigger than a small control (a page, panel, dialog, menu, card, toast) may only **fade, for
   150ms at most**. No sliding, scaling, springs, blur or height animation.
 - A small control (a switch, a tab's marker, the play button) may move, in 150ms at most.
+- Hover makes text and icons brighter or leaves them alone. It never fades them or sinks them into
+  the background; `text-brand-fg` belongs only on a solid colour.
 - Colour changes on hover take 150ms. The equaliser may move while something plays. Nothing else moves
   by itself, and nothing waits for motion to finish.
 - Use the timing tokens in `globals.css`, or `motion/react` for a fade out. Respect reduced motion.
@@ -153,6 +157,14 @@ fills it. An error says what happened and what to do. No exclamation marks.
    `<html>`. The reader lends its paper's light or dark with `usePaper()`.
 7. **Comics are out of the base version**: `COMICS_ENABLED` in `electron/shared/features.ts` is false. The
    code, the files and the records stay. Nothing in the interface mentions comics while it is false.
+
+8. **Anything that scrolls has a solid background of its own** (`bg-canvas`, `bg-surface`, or
+   `bg-inherit` from a solid parent). Without one, Windows at 100% scale redraws the text on every step
+   of the scroll. `Page` and `ScrollArea` do this already.
+9. **Scrolling and read-aloud never set React state per frame or per word.** They write to the DOM or go
+   through `Playhead`; the reader hears of a new place once the text rests (`useScrollFlow`).
+10. **A window never receives a whole book.** `book.outline` has every chapter without its text,
+    `book.chapter` one chapter with it. In the main process, prefer `getChapter` to `getBook` too.
 
 ## 12. Game elements in the text
 

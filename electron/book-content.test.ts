@@ -101,8 +101,8 @@ test("registerBook: book:content (real EPUB), read marks and lexicon RPC with br
   assert.deepEqual([...handlers.keys()].sort(), [
     "book:anchors:delete", "book:anchors:list", "book:anchors:set",
     "book:annotations:add", "book:annotations:delete", "book:annotations:list", "book:annotations:update",
-    "book:card:copy", "book:card:save", "book:comic", "book:comic:sizes", "book:comic:view", "book:content", "book:find",
-    "book:notes:export", "book:notes:list", "book:readMarks:get", "book:readMarks:set", "book:reveal", "lexicon:get", "lexicon:set",
+    "book:card:copy", "book:card:save", "book:chapter", "book:comic", "book:comic:sizes", "book:comic:view", "book:content", "book:find",
+    "book:notes:export", "book:notes:list", "book:outline", "book:readMarks:get", "book:readMarks:set", "book:reveal", "lexicon:get", "lexicon:set",
   ]);
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "codex-bc-"));
@@ -123,4 +123,27 @@ test("registerBook: book:content (real EPUB), read marks and lexicon RPC with br
   assert.equal(getLexiconStore()?.get().version, lex.version);
   await assert.rejects(call("lexicon:set", "nope"));
   db.close();
+});
+
+test("content cache: a file that changes while it is parsed isn't kept as the new version", async () => {
+  for (const ask of [
+    (c: BookContentCache) => c.getOutline("/x.epub"),
+    (c: BookContentCache) => c.getChapter("/x.epub", 0),
+    (c: BookContentCache) => c.getBook("/x.epub"),
+  ]) {
+    let mtimeMs = 1;
+    let parses = 0;
+    const cache = new BookContentCache({
+      parse: async (fp) => {
+        parses++;
+        const book = fakeBook(fp, mtimeMs);
+        if (mtimeMs === 1) mtimeMs = 2; // saved again before the parse is done
+        return book;
+      },
+      stat: () => ({ mtimeMs, size: 10 }),
+    });
+    await ask(cache);
+    assert.equal((await cache.getOutline("/x.epub")).chapters.length, 2, "the new text is read");
+    assert.equal(parses, 2);
+  }
 });

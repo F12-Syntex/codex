@@ -132,13 +132,10 @@
   --shadow-cover: var(--elev-cover);
 
   /* ── Animations ── */
-  --animate-fade-in: fade-in 240ms var(--ease-apple) both;
-  --animate-fade-up: fade-up 420ms var(--ease-out-expo) both;
-  --animate-pop-in: pop-in 320ms var(--ease-spring) both;
-  --animate-sheet-in: sheet-in 460ms var(--ease-spring) both;
-  --animate-blur-in: blur-in 480ms var(--ease-out-expo) both;
-  --animate-slide-in-left: slide-in-left 380ms var(--ease-apple) both;
-  --animate-slide-in-right: slide-in-right 380ms var(--ease-apple) both;
+  /* Things appear with one short fade. Nothing slides, grows or blurs in: long motion makes readers queasy. */
+  --animate-fade-in: fade-in 120ms ease-out backwards;
+  --animate-fade-up: fade-in 120ms ease-out backwards;
+  --animate-pop-in: fade-in 120ms ease-out backwards;
   --animate-shimmer: shimmer 1.8s linear infinite;
 }
 
@@ -509,73 +506,9 @@ html[data-appearance="light"] {
   from { opacity: 0; }
   to   { opacity: 1; }
 }
-@keyframes fade-up {
-  from { opacity: 0; transform: translateY(8px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-@keyframes pop-in {
-  from { opacity: 0; transform: scale(0.94); }
-  to   { opacity: 1; transform: scale(1); }
-}
-@keyframes sheet-in {
-  from { opacity: 0; transform: translateY(16px) scale(0.97); filter: blur(4px); }
-  to   { opacity: 1; transform: translateY(0) scale(1); filter: none; }
-}
-@keyframes blur-in {
-  from { opacity: 0; filter: blur(10px); transform: scale(1.02); }
-  to   { opacity: 1; filter: none; transform: scale(1); }
-}
-@keyframes slide-in-left {
-  from { opacity: 0; transform: translateX(-24px); }
-  to   { opacity: 1; transform: translateX(0); }
-}
-@keyframes slide-in-right {
-  from { opacity: 0; transform: translateX(24px); }
-  to   { opacity: 1; transform: translateX(0); }
-}
 @keyframes shimmer {
   from { background-position: -200% 0; }
   to   { background-position: 200% 0; }
-}
-
-/* Legacy names kept for existing call sites */
-@keyframes overlay-backdrop-in {
-  from { opacity: 0; }
-  to   { opacity: 1; }
-}
-@keyframes overlay-panel-in {
-  from { opacity: 0; transform: translateY(12px) scale(0.96); filter: blur(4px); }
-  to   { opacity: 1; transform: translateY(0) scale(1); filter: none; }
-}
-.overlay-backdrop {
-  animation: overlay-backdrop-in 260ms var(--ease-apple) both;
-}
-.overlay-panel {
-  animation: overlay-panel-in 420ms var(--ease-spring) both;
-}
-@keyframes slideInLeft {
-  from { opacity: 0; transform: translateX(-100%); }
-  to   { opacity: 1; transform: translateX(0); }
-}
-@keyframes slideInRight {
-  from { opacity: 0; transform: translateX(100%); }
-  to   { opacity: 1; transform: translateX(0); }
-}
-
-/* Chapter transitions */
-@keyframes chapter-slide-from-right {
-  from { opacity: 0; transform: translateX(32px); filter: blur(2px); }
-  to   { opacity: 1; transform: translateX(0); filter: none; }
-}
-@keyframes chapter-slide-from-left {
-  from { opacity: 0; transform: translateX(-32px); filter: blur(2px); }
-  to   { opacity: 1; transform: translateX(0); filter: none; }
-}
-.chapter-enter-forward {
-  animation: chapter-slide-from-right 420ms var(--ease-apple) both;
-}
-.chapter-enter-backward {
-  animation: chapter-slide-from-left 420ms var(--ease-apple) both;
 }
 
 @media (prefers-reduced-motion: reduce) {

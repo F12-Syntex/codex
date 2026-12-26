@@ -3,6 +3,7 @@
 /** One entry in the middle, the people and places it is connected to around it. */
 
 import * as React from "react";
+import { relationText } from "@shared/knowledge/relation-text";
 import type { WikiEntryListItem } from "@shared/knowledge/types";
 import { cn } from "@/lib/utils";
 import type { Link, Tone } from "./relations";
@@ -44,7 +45,7 @@ export function LinkGraph({ center, links, max = 6, onPick, onCenter, className 
             className="absolute max-w-32 -translate-x-1/2 -translate-y-1/2 truncate bg-canvas px-1 text-xs text-label-secondary"
             style={{ left: `${50 + (spots[i].x - 50) * 0.54}%`, top: `${50 + (spots[i].y - 50) * 0.54}%` }}
           >
-            {l.relation}
+            {relationText(l.relation)}
           </span>
           <button
             type="button"
@@ -60,7 +61,7 @@ export function LinkGraph({ center, links, max = 6, onPick, onCenter, className 
         </React.Fragment>
       ))}
       {onCenter
-        ? <button type="button" onClick={onCenter} title="Open this entry" className={cn(middle, "focus-ring top-1/2 left-1/2 hover:opacity-90")}><span className="truncate">{center.name}</span></button>
+        ? <button type="button" onClick={onCenter} title="Open this entry" className={cn(middle, "focus-ring top-1/2 left-1/2 transition-shadow duration-150 hover:shadow-[0_0_0_3px_var(--fill)]")}><span className="truncate">{center.name}</span></button>
         : <span className={cn(middle, "top-1/2 left-1/2")}><span className="truncate">{center.name}</span></span>}
     </div>
   );

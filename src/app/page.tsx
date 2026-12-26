@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { DropOverlay, useImport } from "@/components/content/import-drop";
 import { CollectionModals } from "@/components/content/collection-modals";
+import { AIFindDialog } from "@/components/content/ai-find-dialog";
 import { EditDetailsDialog, type DetailFields } from "@/components/content/edit-details-dialog";
 import { RemoveBooksDialog } from "@/components/content/remove-books-dialog";
 import type { ViewMode } from "@/components/content/content-toolbar";
@@ -27,7 +28,7 @@ import { useReadingProgress } from "@/lib/library/useReadingProgress";
 import { useBrowseContext } from "@/lib/library/useShelfBrowse";
 import { ShelvesProvider, useShelves } from "@/lib/library/useShelves";
 import { groupByView, type LibraryData, type MockItem } from "@/lib/mock-data";
-import { BOOK_SHELVES, currentRoute, goBack, navigate, useRoute, type NavView } from "@/lib/shell/nav";
+import { BOOK_SHELVES, shelfLabel, currentRoute, goBack, navigate, useRoute, type NavView } from "@/lib/shell/nav";
 import { closeBook, currentSession, openBook, readerShown, useReaderSession } from "@/lib/shell/reader-session";
 import { toggleShellFlag, useShellFlag } from "@/lib/shell/ui-state";
 import { SHORTCUT_REGISTRY, matchesShortcut, modalOpen, parseKeys, shouldIgnoreShortcut } from "@/lib/shortcuts";
@@ -36,7 +37,7 @@ import type { ImportResult } from "@shared/library/files";
 import type { BulkEditRequest, LibraryEvent } from "@shared/library/types";
 
 const noopSubscribe = () => () => {};
-const shelfLabel = (view: string) => BOOK_SHELVES.find((s) => s.id === view)?.label ?? "Bookshelf";
+const shelfName = (view: string) => shelfLabel(view) ?? "Bookshelf";
 
 export default function Home() {
   useLayoutEffect(startTheme, []);
@@ -128,8 +129,15 @@ export default function Home() {
     }
   }, [patchItems, toast]);
 
+  /** The Finished shelf is what "read" means everywhere. Taken off it, a started book goes back to Reading. */
+  const markFinished = useCallback((item: MockItem, finished: boolean) => {
+    const view = finished ? "finished" : progress[item.filePath] ? "reading" : "bookshelf";
+    void applyBulk({ ids: [item.id], view }, finished ? `“${item.title}” marked as finished` : `“${item.title}” moved to ${shelfName(view)}`);
+  }, [applyBulk, progress]);
+
   // The form keeps its book while it closes, so its exit shows.
   const [editing, setEditing] = useState<{ item: MockItem; open: boolean } | null>(null);
+  const [finding, setFinding] = useState<{ item: MockItem; open: boolean } | null>(null);
   const saveDetails = useCallback((id: number, fields: DetailFields) => {
     void window.electronAPI?.updateItemMeta(id, fields);
     patchItems([{ id, ...fields }]);
@@ -164,9 +172,10 @@ export default function Home() {
   const openPalette = useCallback(() => setPaletteOpen(true), []);
   const openShortcuts = useCallback(() => setShortcutsOpen(true), []);
   const editDetails = useCallback((item: MockItem) => setEditing({ item, open: true }), []);
+  const aiFind = useCallback((item: MockItem) => setFinding({ item, open: true }), []);
   const library = useMemo<LibraryModel>(() => ({
-    items, byPath, overview, progress, ctx, current, read, showBook, editDetails, move, askRemove, applyBulk, importFiles, importPaths, refresh, toast, openPalette, openShortcuts,
-  }), [items, byPath, overview, progress, ctx, current, read, showBook, editDetails, move, askRemove, applyBulk, importFiles, importPaths, refresh, toast, openPalette, openShortcuts]);
+    items, byPath, overview, progress, ctx, current, read, showBook, editDetails, aiFind, move, markFinished, askRemove, applyBulk, importFiles, importPaths, refresh, toast, openPalette, openShortcuts,
+  }), [items, byPath, overview, progress, ctx, current, read, showBook, editDetails, aiFind, move, markFinished, askRemove, applyBulk, importFiles, importPaths, refresh, toast, openPalette, openShortcuts]);
 
   const openTextSearch = useCallback((query?: string) => {
     if (query !== undefined) setTextQuery(query);
@@ -217,6 +226,8 @@ export default function Home() {
     openItem: read,
     viewDetails: showBook,
     editDetails,
+    aiFind,
+    markFinished,
     moveItem: (item, view, label) => void applyBulk({ ids: [item.id], view }, `“${item.title}” moved to ${label}`),
     toast,
   });
@@ -238,11 +249,14 @@ export default function Home() {
             </div>
             <PlayerBar />
           </div>
-          <DropOverlay onDrop={importPaths} target={list?.name ?? shelfLabel(shelf)} />
+          <DropOverlay onDrop={importPaths} target={list?.name ?? shelfName(shelf)} />
           <SearchOverlay open={paletteOpen} onClose={() => setPaletteOpen(false)} books={items} onOpenItem={read} actions={actions} bookActions={bookActions} lastRead={ctx.lastRead} />
           <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
           {editing && (
             <EditDetailsDialog key={editing.item.id} item={editing.item} open={editing.open} onClose={() => setEditing((e) => e && { ...e, open: false })} onSave={saveDetails} />
+          )}
+          {finding && (
+            <AIFindDialog key={`find:${finding.item.id}`} item={finding.item} open={finding.open} onClose={() => setFinding((f) => f && { ...f, open: false })} onSave={saveDetails} />
           )}
           {removing.items.length > 0 && (
             <RemoveBooksDialog

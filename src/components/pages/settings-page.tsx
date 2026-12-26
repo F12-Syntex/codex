@@ -10,6 +10,7 @@ import { IntelligencePane } from "@/components/settings/intelligence-pane";
 import { ReadingGroup } from "@/components/settings/reading-group";
 import { ReadingStatusGroup } from "@/components/settings/reading-status-group";
 import { ReplacementsGroup } from "@/components/settings/replacements-group";
+import { SavedAudioGroup } from "@/components/settings/saved-audio-group";
 import { TextPreview } from "@/components/settings/text-preview";
 import { VoiceGroup } from "@/components/settings/voice-group";
 import { Page, PageHeader } from "@/components/shell/page";
@@ -39,7 +40,7 @@ export function SettingsPage({ tab }: { tab?: string }) {
         </div>
         <div className="flex min-w-0 flex-col gap-9">
           <Part id="ai"><IntelligencePane /></Part>
-          <Part id="data"><AICacheGroup /><ClearGroup /></Part>
+          <Part id="data"><SavedAudioGroup /><AICacheGroup /><ClearGroup /></Part>
         </div>
       </div>
     </Page>

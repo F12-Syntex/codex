@@ -212,7 +212,7 @@ export class BackupService {
     const tables = copy.all<{ name: string; sql: string | null }>("SELECT name, sql FROM sqlite_master WHERE type = 'table'");
     const virtual = tables.filter((t) => /^\s*CREATE\s+VIRTUAL/i.test(t.sql ?? "")).map((t) => t.name);
     // Search text and bookkeeping go too, or a restored library would believe it is still indexed.
-    const plain = tables.map((t) => t.name).filter((n) => /_fts_state$/.test(n) || n === "book_text" || /^search_(?!fts)/.test(n));
+    const plain = tables.map((t) => t.name).filter((n) => /_fts_state$/.test(n) || n === "book_text" || n === "speech_audio" || /^search_(?!fts)/.test(n));
     const run = (sql: string): boolean => { try { copy.exec(sql); return true; } catch { return false; } };
     for (const n of virtual) {
       const t = `"${n.replace(/"/g, '""')}"`;

@@ -19,16 +19,18 @@ function timeLeft(seconds: number | null | undefined): string {
 function DownloadRow({ row, live }: { row: InstallerDownloadRow; live?: InstallerDownloadProgress }) {
   const { byPath, read } = useLibrary();
   const running = row.status === "downloading";
+  const stopped = row.status === "cancelled";
   const failed = row.status === "failed";
   const waiting = row.status === "queued";
   const book = row.status === "completed" && row.epub_path ? byPath.get(row.epub_path) : undefined;
   const done = live?.current ?? row.current_chapter;
   const total = live?.total ?? row.total_chapters;
+  const kept = done > 0 ? `${done} of ${total} chapters are here.` : "";
   const note = running ? `${done} of ${total} chapters${timeLeft(live?.eta)}`
     : waiting ? "Waiting its turn"
-    : failed ? row.error || "Something went wrong"
-    : row.status === "cancelled" ? "Stopped"
-    : book ? "In your library" : "Downloaded";
+    : failed ? `${row.error || "Something went wrong."} ${kept}`
+    : stopped ? `Stopped. ${kept}`
+    : `${book ? "In your library" : "Downloaded"}${row.error ? `. ${row.error}.` : ""}`;
   return (
     <li className="border-t border-separator px-2 py-3 first:border-t-0">
       <p className="line-clamp-2 text-base font-semibold text-label">{row.novel_title}</p>
@@ -37,7 +39,8 @@ function DownloadRow({ row, live }: { row: InstallerDownloadRow; live?: Installe
       <div className="mt-2 flex gap-2">
         {(running || waiting) && <Button size="xs" variant="secondary" onClick={() => changeDownloads((a) => a.installerCancelDownload(row.id))}>Stop</Button>}
         {book && <Button size="xs" variant="secondary" onClick={() => read(book)}>Read</Button>}
-        {(failed || row.status === "cancelled") && <Button size="xs" variant="secondary" onClick={() => changeDownloads((a) => a.installerRetryDownload(row.id))}>Try again</Button>}
+        {(failed || stopped) && <Button size="xs" variant="secondary" onClick={() => changeDownloads((a) => a.installerRetryDownload(row.id))}>{done > 0 ? "Carry on" : "Try again"}</Button>}
+        {row.status === "completed" && row.error && <Button size="xs" variant="secondary" onClick={() => changeDownloads((a) => a.installerRetryDownload(row.id))}>Look again</Button>}
         {!running && !waiting && <Button size="xs" variant="ghost" aria-label={`Take ${row.novel_title} off this list`} onClick={() => changeDownloads((a) => a.installerRemoveDownload(row.id))}>Take off the list</Button>}
       </div>
     </li>

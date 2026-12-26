@@ -10,7 +10,8 @@ import { ShimmerText } from "@/components/ui/shimmer-text";
 import { Slider } from "@/components/ui/slider";
 import { setSleep, usePlayer } from "@/lib/shell/player";
 import { PanelLine, PanelRows, PanelSection, SwitchLine } from "../ai-tools/rows";
-import { VoiceRow, voiceName } from "../VoiceRow";
+import { voiceLocale, voiceName } from "@shared/tts/voices";
+import { VoiceRow } from "../VoiceRow";
 import type { EdgeVoice, TTSHighlightMode } from "../../lib/types";
 import type { TTSPlaybackState } from "../../hooks/useTTS";
 import type { CastStatus, HeardMember } from "../../hooks/useVoiceCast";
@@ -32,6 +33,8 @@ export interface VoicePanelProps {
   onAutoAdvanceChange: (on: boolean) => void;
   showReadMark: boolean;
   onShowReadMarkChange: (on: boolean) => void;
+  /** Characters read aloud in this chapter: what premium voices are priced by. */
+  chapterChars: number;
   /** Text on the page, for trying out narrators. */
   sample: string;
   fullCast: boolean;
@@ -65,14 +68,14 @@ const SLEEP: { value: string; label: string }[] = [
 
 export function VoicePanel({
   state, voices, selectedVoice, onVoiceChange, rate, onRateChange, volume, onVolumeChange, highlightMode, onHighlightModeChange,
-  autoAdvance, onAutoAdvanceChange, showReadMark, onShowReadMarkChange, sample, fullCast, onFullCastChange, castStatus, cast,
+  autoAdvance, onAutoAdvanceChange, showReadMark, onShowReadMarkChange, chapterChars, sample, fullCast, onFullCastChange, castStatus, cast,
   onCastVoiceChange, onCastVoiceReset, onListenToRecap, onClose,
 }: VoicePanelProps) {
   const [picker, setPicker] = useState<string | null>(null);
   const { sleep } = usePlayer();
   const list = Array.isArray(voices) ? voices : [];
   // A character can only be read well by a voice that speaks the book's language.
-  const lang = selectedVoice.split("-")[0];
+  const lang = voiceLocale(selectedVoice).split("-")[0];
   const castVoices = list.filter((v) => v.locale.split("-")[0] === lang);
   const active = state.status !== "idle";
   const speaker = active && fullCast ? cast.find((m) => m.key === state.speaker) : undefined;
@@ -87,7 +90,7 @@ export function VoicePanel({
         <div role="status" className="px-5 pt-5">
           <p className="text-sm text-label-secondary">{when}</p>
           <p className="mt-0.5 truncate font-display text-title text-label">{speaker?.name ?? "The narrator"}</p>
-          <p className="mt-0.5 truncate text-sm text-label-secondary">{selectedVoice || speaker ? `Voice of ${voiceName({ shortName: speaker?.voice ?? selectedVoice })}` : "Choose a voice below"}</p>
+          <p className="mt-0.5 truncate text-sm text-label-secondary">{selectedVoice || speaker ? `Voice of ${voiceName(speaker?.voice ?? selectedVoice)}` : "Choose a voice below"}</p>
           {state.error && <p role="alert" className="mt-3 text-sm text-danger">{state.error}</p>}
         </div>
 
@@ -100,6 +103,7 @@ export function VoicePanel({
               voices={list}
               selected={selectedVoice}
               sample={sample}
+              priced={{ chars: chapterChars, of: "this chapter" }}
               open={picker === NARRATOR}
               onOpenChange={(o) => setPicker(o ? NARRATOR : null)}
               onSelect={onVoiceChange}
@@ -113,6 +117,7 @@ export function VoicePanel({
                 selected={m.voice}
                 pitch={m.pitch}
                 sample={m.sample}
+                priced={{ chars: m.chars, of: "what they have said so far" }}
                 open={picker === m.key}
                 onOpenChange={(o) => setPicker(o ? m.key : null)}
                 onSelect={(v) => onCastVoiceChange(m.key, v)}

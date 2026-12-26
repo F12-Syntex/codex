@@ -11,12 +11,14 @@ import { createPortal } from "react-dom";
 import { motion, useReducedMotion } from "motion/react";
 import { ChevronRight, X } from "@/components/icons";
 import type { EntitySnapshot, Frontier, WikiEntryType } from "@shared/knowledge/types";
+import { relationText } from "@shared/knowledge/relation-text";
 import { applyLexiconText } from "@shared/pipeline/lexicon";
 import { ShimmerText } from "@/components/ui/shimmer-text";
 import { useLexicon } from "@/lib/book/lexicon";
 import { knowledge } from "@/lib/knowledge/bridge";
 import { useEntity, useEntityLookup } from "@/lib/knowledge/useKnowledge";
 import { useDismiss } from "@/components/assistant/useDismiss";
+import { useWordPopover } from "@/components/assistant/useWordPopover";
 import { navigate } from "@/lib/shell/nav";
 import { isListening } from "@/lib/shell/player";
 import { leaveReader, readerShown } from "@/lib/shell/reader-session";
@@ -52,45 +54,15 @@ export interface EntityCardProps {
   onClose: () => void;
 }
 
-const CARD_W = 320; // w-80
-const GAP = 8;
-
-function usePlacement(anchor: EntityCardProps["anchorRect"], ref: React.RefObject<HTMLDivElement | null>) {
-  const [pos, setPos] = React.useState<{ top: number; left: number; above: boolean } | null>(null);
-  React.useLayoutEffect(() => {
-    const place = () => {
-      const h = ref.current?.offsetHeight ?? 220;
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
-      const center = (anchor.left + anchor.right) / 2;
-      const left = Math.min(Math.max(12, center - CARD_W / 2), vw - CARD_W - 12);
-      const below = anchor.bottom + GAP;
-      const above = below + h > vh - 12 && anchor.top - GAP - h > 12;
-      setPos({ top: above ? anchor.top - GAP - h : Math.min(below, vh - h - 12), left, above });
-    };
-    place();
-    const ro = typeof ResizeObserver !== "undefined" && ref.current ? new ResizeObserver(place) : null;
-    if (ro && ref.current) ro.observe(ref.current);
-    window.addEventListener("resize", place);
-    return () => {
-      ro?.disconnect();
-      window.removeEventListener("resize", place);
-    };
-  }, [anchor.top, anchor.left, anchor.bottom, anchor.right, ref]);
-  return pos;
-}
-
 export function EntityCard({
   filePath, entityId, name, frontier, anchorRect, chapterLabel, onAsk, onSimulate, onStory, onOpenWiki, onOpenEntity, onClose,
 }: EntityCardProps) {
   const reduce = useReducedMotion();
   const ref = React.useRef<HTMLDivElement>(null);
-  const pos = usePlacement(anchorRect, ref);
+  const place = useWordPopover(anchorRect);
   const lex = useLexicon();
   const t = React.useCallback((s: string) => applyLexiconText(s, lex, "display"), [lex]);
   const label = chapterLabel ?? ((i: number) => `Chapter ${i + 1}`);
-  const [mounted, setMounted] = React.useState(false);
-  React.useEffect(() => setMounted(true), []);
 
   const { data: entity, loading } = useEntity(filePath, entityId, frontier);
   const lookup = useEntityLookup(entityId ? null : filePath);
@@ -120,27 +92,29 @@ export function EntityCard({
     if (res.applied) setAdded(r.name);
   };
 
-  if (!mounted) return null;
-
+  if (typeof document === "undefined") return null;
   const who = entity?.name ?? lookupName;
   return createPortal(
     <motion.div
       ref={ref}
       role="dialog"
       aria-label={who || "Who is this?"}
-      className="glass-menu fixed z-[90] max-h-[min(32rem,80vh)] w-80 overflow-y-auto rounded-xl p-4 text-label"
-      style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999 }}
-      initial={{ opacity: 0, y: reduce ? 0 : pos?.above ? 4 : -4 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: reduce ? 0 : 0.15 }}
+      className="app-no-drag glass-menu fixed z-[90] flex flex-col rounded-xl text-label"
+      style={place}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: reduce ? 0 : 0.12 }}
     >
-      {!entityId ? <UnknownEntity name={lookupName} state={lookup} t={t} label={label} added={added} />
-        : entity ? <KnownEntity entity={entity} t={t} label={label} onOpenEntity={onOpenEntity} />
-        : loading ? <CardSkeleton />
-        : <p className="pr-7 text-sm text-label-secondary">Nothing about this has come up yet.</p>}
+      {/* Only this part scrolls: what can be done with the entry stays in view. */}
+      <div className="min-h-0 overflow-x-hidden overflow-y-auto p-4">
+        {!entityId ? <UnknownEntity name={lookupName} state={lookup} t={t} label={label} added={added} />
+          : entity ? <KnownEntity entity={entity} t={t} label={label} onOpenEntity={onOpenEntity} />
+          : loading ? <CardSkeleton />
+          : <p className="pr-7 text-sm text-label-secondary">Nothing about this has come up yet.</p>}
+      </div>
 
       {(entity || (onAsk && lookupName)) && (
-        <div className="mt-3 border-t border-separator pt-1.5">
+        <div className="mx-4 shrink-0 border-t border-separator pt-1.5 pb-2.5">
           {onAsk && <Action onClick={() => onAsk({ id: entity?.id ?? null, name: who })}>Ask about {t(who)}</Action>}
           {entity && onStory && entity.type === "character" && <Action onClick={() => onStory({ id: entity.id, name: entity.name })}>Their story so far</Action>}
           {entity && onSimulate && entity.type === "character" && <Action onClick={() => onSimulate({ id: entity.id, name: entity.name })}>What if they did something else</Action>}
@@ -187,11 +161,18 @@ function KnownEntity({
       {entity.aliases.length > 0 && <p className="mt-0.5 text-xs text-label-secondary">Also called {entity.aliases.slice(0, 3).map(t).join(", ")}</p>}
       <p className="mt-2.5 text-sm text-label">{entity.shortDescription ? t(entity.shortDescription) : "No description yet."}</p>
       {entity.relationships.length > 0 && (
-        <ul className="mt-2.5 space-y-0.5 text-sm">
+        <ul className="mt-2 text-sm">
           {entity.relationships.slice(0, 3).map((r) => (
-            <li key={`${r.targetId}:${r.relation}`} className="flex gap-1.5">
-              <button type="button" disabled={!onOpenEntity} onClick={() => onOpenEntity?.(r.targetId)} className="focus-ring max-w-[60%] truncate rounded-xs font-semibold text-label enabled:hover:text-brand">{t(r.targetName)}</button>
-              <span className="min-w-0 truncate text-label-secondary">{r.relation}</span>
+            <li key={`${r.targetId}:${r.relation}`}>
+              {/* Told from this entry's side, so the connection comes before the name. */}
+              <button
+                type="button"
+                disabled={!onOpenEntity}
+                onClick={() => onOpenEntity?.(r.targetId)}
+                className="focus-ring -mx-2 block w-[calc(100%+1rem)] rounded-md px-2 py-1 text-left break-words text-label-secondary transition-colors duration-150 first-letter:uppercase enabled:hover:bg-fill-tertiary"
+              >
+                {relationText(r.relation)} <span className="font-semibold text-label">{t(r.targetName)}</span>
+              </button>
             </li>
           ))}
         </ul>

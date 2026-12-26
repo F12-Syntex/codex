@@ -25,6 +25,8 @@ import { DEFAULT_MODELS } from "../shared/ai/models";
 
 export const AI_SETTINGS_KEY = "ai:settings:v1";
 export const AI_SECRET_KEY = "ai:key:v1";
+/** The reader's own Gemini API key, stored like the OpenRouter one. */
+export const GOOGLE_SECRET_KEY = "ai:key:google:v1";
 export const LEGACY_KEY_SETTING = "openrouterApiKey";
 export const LEGACY_PRESETS_SETTING = "ai-preset-overrides";
 
@@ -72,6 +74,7 @@ export const DEFAULT_BOOK_PREFS: BookAIPrefs = {
   comments: false,
   recapOnReopen: false,
   prefetchNext: true,
+  heat: true,
 };
 
 export const SETTINGS_LIMITS = {
@@ -145,6 +148,7 @@ function normalisePrefs(v: unknown, base: BookAIPrefs): BookAIPrefs {
     comments: bool("comments"),
     recapOnReopen: bool("recapOnReopen"),
     prefetchNext: bool("prefetchNext"),
+    heat: bool("heat"),
   };
 }
 
@@ -208,6 +212,7 @@ export class AISettingsStore {
   private _source: SettingsSource = "default";
   private health: KeyHealth = "unknown";
   private keyCache: { value: string | null } | null = null;
+  private googleKeyCache: { value: string | null } | null = null;
 
   constructor(private opts: AISettingsStoreOptions) {}
 
@@ -237,7 +242,7 @@ export class AISettingsStore {
   }
 
   getPublic(): PublicAISettings {
-    return { ...this.get(), hasKey: !!this.getApiKey(), keyHealth: this.health };
+    return { ...this.get(), hasKey: !!this.getApiKey(), hasGoogleKey: !!this.getGoogleKey(), keyHealth: this.health };
   }
 
   update(patch: Partial<AISettings>): PublicAISettings {
@@ -278,6 +283,22 @@ export class AISettingsStore {
     this.opts.kv.delete(LEGACY_KEY_SETTING);
     this.keyCache = null;
     this.health = "unknown";
+    this.emit();
+    return { ok: true };
+  }
+
+  getGoogleKey(): string | null {
+    this.googleKeyCache ??= { value: this.readSecret(GOOGLE_SECRET_KEY) };
+    return this.googleKeyCache.value;
+  }
+
+  /** Write-only. "" removes the key. */
+  setGoogleKey(key: string): { ok: boolean } {
+    const trimmed = (key ?? "").trim();
+    if (trimmed.length > 500) return { ok: false };
+    if (trimmed) this.writeSecret(trimmed, GOOGLE_SECRET_KEY);
+    else this.opts.kv.delete(GOOGLE_SECRET_KEY);
+    this.googleKeyCache = null;
     this.emit();
     return { ok: true };
   }
@@ -331,6 +352,7 @@ export class AISettingsStore {
   invalidate(): void {
     this.cached = null;
     this.keyCache = null;
+    this.googleKeyCache = null;
   }
 
   private emit(): PublicAISettings {
@@ -343,7 +365,7 @@ export class AISettingsStore {
     return pub;
   }
 
-  private writeSecret(key: string) {
+  private writeSecret(key: string, slot = AI_SECRET_KEY) {
     const cipher = this.opts.cipher;
     let stored: StoredSecret;
     if (cipher?.isAvailable()) {
@@ -352,11 +374,11 @@ export class AISettingsStore {
       // No OS keychain (e.g. Linux without a secret service): same exposure as the legacy key.
       stored = { v: 1, enc: "plain", data: Buffer.from(key, "utf8").toString("base64") };
     }
-    this.opts.kv.set(AI_SECRET_KEY, JSON.stringify(stored));
+    this.opts.kv.set(slot, JSON.stringify(stored));
   }
 
-  private readSecret(): string | null {
-    const raw = this.opts.kv.get(AI_SECRET_KEY);
+  private readSecret(slot = AI_SECRET_KEY): string | null {
+    const raw = this.opts.kv.get(slot);
     if (!raw) return null;
     try {
       const s = JSON.parse(raw) as StoredSecret;

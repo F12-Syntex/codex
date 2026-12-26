@@ -18,10 +18,10 @@ export function Page({ bar, panel, children, className, scrollRef }: {
   scrollRef?: React.Ref<HTMLDivElement>;
 }) {
   return (
-    <div className="flex h-full min-w-0">
+    <div className="flex h-full min-w-0 animate-fade-in">
       <section className="flex min-w-0 flex-1 flex-col">
         {bar}
-        <ScrollArea ref={scrollRef} className="min-h-0 flex-1">
+        <ScrollArea ref={scrollRef} className="min-h-0 flex-1 bg-canvas">
           <div className={cn("px-8 pb-10", className)}>{children}</div>
         </ScrollArea>
       </section>
@@ -81,7 +81,7 @@ export function PanelTabs<T extends string>({ value, onValueChange, tabs, label,
               refs.current[next]?.focus();
             }}
             className={cn(
-              "focus-ring -mb-px h-9 border-b-2 text-base font-medium transition-colors duration-150",
+              "focus-ring -mb-px h-9 shrink-0 border-b-2 text-base whitespace-nowrap font-medium transition-colors duration-150",
               on ? "border-brand text-label" : "border-transparent text-label-secondary hover:text-label",
             )}
           >

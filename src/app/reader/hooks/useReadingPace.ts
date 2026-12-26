@@ -7,7 +7,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { BookContentV2, RenderedChapter } from "@shared/pipeline/types";
+import type { BookOutline, RenderedChapter } from "@shared/pipeline/types";
 import {
   addPaceSample, countWords, estimatePace, formatMinutes, parsePace, serializePace, wordsBefore, type PaceSample,
 } from "@shared/reading-pace";
@@ -25,34 +25,12 @@ export interface TimeLeft {
 }
 
 interface UseReadingPaceOptions {
-  book: BookContentV2 | null;
+  book: BookOutline | null;
   chapter: RenderedChapter | null;
   currentChapter: number;
   pageInfo: PageInfo | null;
   /** Something else has the reader's attention: this page won't be timed. */
   distracted: boolean;
-}
-
-/** Words of every chapter, counted a few chapters at a time while the window is idle. */
-function useChapterWords(book: BookContentV2 | null): number[] | null {
-  const [counts, setCounts] = useState<{ book: BookContentV2; words: number[] } | null>(null);
-  useEffect(() => {
-    if (!book || book.isImageBook) return;
-    const words: number[] = [];
-    let handle = 0;
-    const step = (deadline: IdleDeadline) => {
-      do {
-        const ch = book.chapters[words.length];
-        if (!ch) break;
-        words.push(ch.paras.reduce((n, p) => n + countWords(p.text), 0));
-      } while (deadline.timeRemaining() > 4);
-      if (words.length < book.chapters.length) handle = requestIdleCallback(step);
-      else setCounts({ book, words });
-    };
-    handle = requestIdleCallback(step, { timeout: 3000 });
-    return () => cancelIdleCallback(handle);
-  }, [book]);
-  return counts && counts.book === book ? counts.words : null;
 }
 
 export function useReadingPace({ book, chapter, currentChapter, pageInfo, distracted }: UseReadingPaceOptions): {
@@ -73,7 +51,7 @@ export function useReadingPace({ book, chapter, currentChapter, pageInfo, distra
     return () => { alive = false; };
   }, []);
 
-  const chapterWords = useChapterWords(book);
+  const chapterWords = useMemo(() => (book && !book.isImageBook ? book.chapters.map((c) => c.words) : null), [book]);
   const paraWords = useMemo(() => chapter?.paras.map((p) => (p.hidden ? 0 : countWords(p.text))) ?? null, [chapter]);
 
   const span = useMemo(() => {

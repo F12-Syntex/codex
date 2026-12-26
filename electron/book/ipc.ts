@@ -62,6 +62,15 @@ export function registerBook(ctx: AreaContext, opts?: { parse?: ContentCacheDeps
     return cache.getBook(filePath);
   });
 
+  ctx.handle("book:outline", (_meta, filePath) => {
+    if (typeof filePath !== "string" || !filePath) throw new Error("book:outline: filePath required");
+    return cache.getOutline(filePath);
+  });
+  ctx.handle("book:chapter", (_meta, filePath, index) => {
+    if (typeof filePath !== "string" || !filePath) throw new Error("book:chapter: filePath required");
+    return cache.getChapter(filePath, index);
+  });
+
   const finder = new BookFinder({
     getBook: (filePath) => cache.getBook(filePath),
     getLexicon: () => lexicon.get(),

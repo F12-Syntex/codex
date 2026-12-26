@@ -60,6 +60,9 @@ export const BOOK_SHELVES: { id: NavView; label: string; icon: Icon }[] = [
   { id: "dropped", label: "Did not finish", icon: CircleSlash },
 ];
 
+/** What a shelf is called; undefined for a page that is none. */
+export const shelfLabel = (view: string) => BOOK_SHELVES.find((s) => s.id === view)?.label;
+
 const LIBRARY_VIEWS = new Set<NavView>(["home", "bookshelf", "read-later", "reading", "finished", "series", "completed", "dropped", "collection", "kind"]);
 
 /** A view that lists books, as opposed to a page. */

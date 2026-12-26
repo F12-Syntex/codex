@@ -17,7 +17,8 @@ import { normalizeGenre } from "./shared/library/types";
 import {
   buildLibraryTagPrompt, excerptOf, LIBRARY_TAG_BATCH, libraryTagTask, normalizeTagResult,
 } from "./ai/tasks/library-tags";
-import { bookLookupTask, normalizeLookup, plausibleCoverUrl } from "./ai/tasks/book-lookup";
+import { bookLookupTask, normalizeLookup, normalizeWebRating, plausibleCoverUrl } from "./ai/tasks/book-lookup";
+import { foundChanges, foundTags, looksLikeSiteText } from "./shared/library/found";
 import { createTaskContext, createTestRuntime, fakeBooks, flush, makeSourceChapter } from "./ai/testing";
 import { makeBook } from "./assistant/fixtures";
 
@@ -156,12 +157,48 @@ test("book.lookup: web role, drops invented cover URLs, needs a title", async ()
   assert.equal(plausibleCoverUrl("https://cdn.example.com/covers/1.jpg"), "https://cdn.example.com/covers/1.jpg");
   assert.equal(plausibleCoverUrl("https://example.com/book-page"), undefined);
   assert.equal(plausibleCoverUrl("javascript:alert(1)"), undefined);
-  const r = normalizeLookup({ title: "X", author: "Unknown", genres: ["A", "A", "B"], status: "Unknown", coverUrl: "nope" });
-  assert.deepEqual(r, { title: "X", genres: ["A", "B"] });
+  const r = normalizeLookup({ title: "X", author: "Unknown", genres: ["sci-fi", "Sci-Fi", "Dragons"], status: "Unknown", coverUrl: "nope" });
+  assert.deepEqual(r, { title: "X", genres: ["Science Fiction"], themes: ["Dragons"] });
   const { ctx, provider } = createTaskContext({ task: "book.lookup", role: "web" });
-  provider.enqueue('Here you go:\n```json\n{"title":"Dune","description":"Spice.","genres":["Science Fiction"]}\n```');
+  provider.enqueue('Found it on [Novel Updates](https://x.y) {see [1]}:\n```json\n{"title":"Dune","description":"Spice.","genres":["Science Fiction"]}\n```');
   assert.deepEqual(await bookLookupTask.run({ title: "Dune" }, ctx), { title: "Dune", description: "Spice.", genres: ["Science Fiction"] });
+  assert.ok(provider.calls[0].webSearch, "the lookup asks for a real web search");
   await assert.rejects(() => bookLookupTask.run({ title: "  " }, ctx), /title/);
+});
+
+test("book.lookup: prose without JSON is asked for again without a second search; no search is an error", async () => {
+  const { ctx, provider } = createTaskContext({ task: "book.lookup", role: "web" });
+  provider.enqueue("It is Dune by Frank Herbert.", '{"found": true, "title": "Dune", "author": "Frank Herbert"}');
+  assert.deepEqual(await bookLookupTask.run({ title: "Dune" }, ctx), { title: "Dune", author: "Frank Herbert" });
+  assert.equal(provider.calls[1].webSearch, undefined);
+  const usage = { model: "m", promptTokens: 1, completionTokens: 1 };
+  provider.enqueue({ text: '{"title":"Dune"}', toolCalls: [], finishReason: "stop", usage, model: "m", web: { searches: 0, sources: [] } });
+  await assert.rejects(() => bookLookupTask.run({ title: "Dune" }, ctx), /without searching/);
+  provider.enqueue('{"found": false, "title": "Guess"}');
+  assert.deepEqual(await bookLookupTask.run({ title: "Dune" }, ctx), {});
+});
+
+test("book.lookup: ratings, links and sources are checked", () => {
+  assert.deepEqual(normalizeWebRating({ value: "4.61", votes: "12,800", url: "javascript:x", source: "Goodreads" }), { value: 4.61, outOf: 5, votes: 12800, source: "Goodreads" });
+  assert.equal(normalizeWebRating({ value: 9, outOf: 5 }), undefined);
+  assert.equal(normalizeWebRating({ value: 0 }), undefined);
+  assert.equal(normalizeWebRating({ value: 3, outOf: 7 }), undefined);
+  const r = normalizeLookup({ status: "Completed (1432 chapters)", year: 9999, sources: [{ name: "GR", url: "https://goodreads.com/a" }, { name: "Bad", url: "file:///x" }] }, [{ url: "https://www.novelupdates.com/series/x" }]);
+  assert.deepEqual(r, { status: "Completed", sources: [{ name: "novelupdates.com", url: "https://www.novelupdates.com/series/x" }, { name: "GR", url: "https://goodreads.com/a" }] });
+});
+
+test("AI find: fills gaps, replaces site text, and leaves the reader's own details unticked", () => {
+  const found = { title: "Lord of the Mysteries", author: "Cuttlefish That Loves Diving", description: "New.", genres: ["Fantasy" as const, "Mystery" as const], themes: ["Steampunk"], series: { name: "Lord of the Mysteries", number: 1 }, coverUrl: "https://x.y/a.jpg" };
+  const junk = "Lord of the Mysteries Novel - Read Lord of the Mysteries Online For Free - Novel Bin";
+  const base = { title: "Lord of the Mysteries", cover: true, tags: [] };
+  const on = (has: Parameters<typeof foundChanges>[1]) => Object.fromEntries(foundChanges(found, has).map((c) => [c.field, c.on]));
+  assert.deepEqual(on({ ...base, author: junk }), { author: true, description: true, series: true, cover: false });
+  assert.deepEqual(on({ ...base, author: "My own name for them", description: "Mine", series: { name: "Mine", number: 2, status: "accepted", source: "user" } }), { author: false, description: false, series: false, cover: false });
+  assert.deepEqual(on({ ...base, author: "Unknown", cover: false }), { author: true, description: true, series: true, cover: true });
+  assert.equal(looksLikeSiteText("Emily St. John Mandel", "Station Eleven"), false);
+  assert.equal(looksLikeSiteText("Steve Jobs", "Steve Jobs"), false);
+  const tags = [{ tag: "Fantasy", kind: "genre", status: "dismissed", source: "ai" }, { tag: "mystery", kind: "genre", status: "suggested", source: "ai" }] as const;
+  assert.deepEqual(foundTags(found, { tags: [...tags] }).map((t) => t.tag), ["Mystery", "Steampunk"]);
 });
 
 // ── Store ──────────────────────────────────────────────────────────────────

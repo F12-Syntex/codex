@@ -13,14 +13,15 @@ function ScrollArea({
   return (
     <ScrollAreaPrimitive.Root
       data-slot="scroll-area"
-      className={cn("relative", className)}
+      className={cn("relative bg-inherit", className)}
       {...props}
     >
       <ScrollAreaPrimitive.Viewport
         data-slot="scroll-area-viewport"
         // Radix wraps the content in a `display: table` div that grows to its widest child, so a
         // long truncating title pushed the whole page wider than the viewport. Pin it to the width.
-        className="size-full outline-none [&>div]:!block [&>div]:!min-w-0"
+        // An opaque background lets the compositor scroll it even at 100% display scale; see conventions.md.
+        className="size-full bg-inherit outline-none [&>div]:!block [&>div]:!min-w-0"
         style={{ borderRadius: "inherit" }}
       >
         {children}

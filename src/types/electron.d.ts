@@ -84,6 +84,16 @@ interface WordBoundary {
 interface TTSSynthesisResult {
   audio: string;
   wordBoundaries: WordBoundary[];
+  /** Premium voices: the audio MIME type (Edge audio is always mp3). */
+  mime?: string;
+  /** Premium voices: estimated USD for this paragraph (0 when cached). */
+  costUsd?: number;
+  cached?: boolean;
+}
+
+/** A premium voice failed. */
+interface TTSSynthesisError {
+  error: { code: string; message: string };
 }
 
 interface ReadingActivityRecord {
@@ -227,6 +237,7 @@ interface InstallerSearchResult {
 }
 
 interface InstallerNovelInfo {
+  url: string;
   title: string;
   author: string;
   genres: string[];
@@ -400,7 +411,7 @@ interface ElectronAPI {
 
   // TTS
   ttsGetVoices: () => Promise<Array<{ name: string; shortName: string; gender: string; locale: string }>>;
-  ttsSynthesize: (text: string, voice: string, rate: string, pitch?: string, volume?: string) => Promise<TTSSynthesisResult>;
+  ttsSynthesize: (text: string, voice: string, rate: string, pitch?: string, volume?: string) => Promise<TTSSynthesisResult | TTSSynthesisError>;
   // Shell
   openExternal: (url: string) => Promise<void>;
   showItemInFolder: (filePath: string) => Promise<void>;
@@ -419,8 +430,8 @@ interface ElectronAPI {
   getReadingActivity: (filePath?: string, limit?: number) => Promise<ReadingActivityRecord[]>;
   getReadingStats: () => Promise<ReadingStats>;
 
-  // Installer (dev-only)
-  installerGetSources: () => Promise<{ id: string; name: string; url: string }[]>;
+  // Discover (dev-only)
+  installerGetSources: () => Promise<{ id: string; name: string; url: string; searches: "title" | "title and author" }[]>;
   installerSearch: (sourceId: string, keyword: string, page: number) => Promise<{ results: InstallerSearchResult[]; page: number; totalPages: number }>;
   installerNovelInfo: (sourceId: string, url: string) => Promise<InstallerNovelInfo>;
   installerQueueDownload: (sourceId: string, novelInfo: InstallerNovelInfo) => Promise<number>;
@@ -429,7 +440,6 @@ interface ElectronAPI {
   installerRemoveDownload: (id: number) => Promise<void>;
   installerGetDownloads: () => Promise<InstallerDownloadRow[]>;
   installerClearCompleted: () => Promise<void>;
-  installerImportCompleted: (id: number) => Promise<LibraryItem[] | null>;
   installerProxyImage: (url: string) => Promise<string>;
   /** Returns an unsubscriber. */
   onInstallerProgress: (callback: (progress: InstallerDownloadProgress) => void) => () => void;

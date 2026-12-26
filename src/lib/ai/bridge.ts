@@ -23,6 +23,8 @@ export const ai = {
   updateSettings: (patch: Partial<AISettings>) => rpc("ai:settings:update", patch),
   setKey: (key: string) => rpc("ai:key:set", key),
   testKey: () => rpc("ai:key:test"),
+  setGoogleKey: (key: string) => rpc("ai:google-key:set", key),
+  testGoogleKey: () => rpc("ai:google-key:test"),
   /** Current health (pushed afterwards as `health` events). */
   health: () => rpc("ai:health"),
   models: () => rpc("ai:models"),

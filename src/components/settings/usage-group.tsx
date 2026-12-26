@@ -23,7 +23,7 @@ export function UsageGroup() {
   const { usage } = useAIUsage({ sinceMs });
   const tasks = usage?.byTask.filter((t) => t.requests > 0) ?? [];
   return (
-    <ListGroup title="Spent on AI" footer={usage && usage.cacheHits > 0 ? `${plural(usage.cacheHits, "answer")} came from earlier ones at no cost.` : "Prices come from OpenRouter."}>
+    <ListGroup title="Spent on AI" footer={usage && usage.cacheHits > 0 ? `${plural(usage.cacheHits, "answer")} came from earlier ones at no cost.` : "Prices come from OpenRouter and Google."}>
       <ListRow label={usage ? formatUsd(usage.costUsd) : "Loading"} description={usage ? `${what(usage)}${usage.errors ? `, ${usage.errors} failed` : ""}` : undefined}>
         <SegmentedControl<Span>
           aria-label="Period"

@@ -32,8 +32,8 @@ import { parseAnyFormat } from "./book-parser";
 import { closeAllComics, comicCover, comicPageResponse } from "./book/comic-store";
 import { removeComicTemp, removeStaleComicTemp } from "./book/comic-archive";
 import { COMIC_PAGE_SCHEME } from "./shared/comic/types";
-import { searchNovels, getNovelInfo, getDownloadManager, fetchImageAsDataUrl, getAvailableSources, type NovelInfo } from "./installer";
-import { getDownloads, removeDownload, clearCompletedDownloads, getDownload } from "./database";
+import { registerDiscover } from "./discover";
+import { forgetEmptyChapters } from "./discover/rewrite";
 import { COVER_WIDTH, COVERS_PREFIX, CoverStore } from "./covers";
 import { isSameApp, isWebUrl, resolveInside } from "./url-guard";
 import { comicPageImages } from "./book/comic-vision";
@@ -41,6 +41,8 @@ import { createComicTranslateTask } from "./ai/tasks/comic-translate";
 import { registerAll } from "./ipc/registry";
 import { registerLibraryFiles, type FileFilter, type LibraryFiles } from "./library/files/ipc";
 import { getAIRuntime, peekAIRuntime } from "./ai/runtime";
+import { isPaidVoice } from "./shared/tts/voices";
+import { getPaidVoices, speakPaid } from "./tts/service";
 import { PROTECTED_SETTINGS, readLegacySetting, writeLegacySetting } from "./ai/legacy";
 import { formatOf, isComicFormat } from "./shared/library/formats";
 import { COMICS_ENABLED } from "./shared/features";
@@ -99,6 +101,51 @@ protocol.registerSchemesAsPrivileged([
 let mainWindow: BrowserWindow | null = null;
 let isQuitting = false;
 let libraryFiles: LibraryFiles | null = null;
+
+function registerAreas() {
+  const data = app.getPath("userData");
+  return registerAll({
+    db: getDb(),
+    getWindows: () => BrowserWindow.getAllWindows(),
+    ipcMain,
+    bookCacheDir: path.join(data, "book-cache"),
+    speechAudioDir: path.join(data, "speech-audio"),
+  });
+}
+
+/**
+ * `--generate-voice-previews [--limit=N] [--only=text] [--out=dir]` (dev builds only): pays once for
+ * a short clip per premium voice into `public/voice-previews/`, then quits. See tts/voice-previews.ts.
+ */
+async function runVoicePreviewGenerator(): Promise<void> {
+  const arg = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+  const outDir = path.resolve(arg("out") ?? path.join(process.cwd(), "public", "voice-previews"));
+  const limit = arg("limit") ? Number(arg("limit")) : undefined;
+  // Same startup as createWindow(): the key lives in the AI settings (safeStorage).
+  initDatabase();
+  registerAreas();
+  const { ffmpegTranscoder, generateVoicePreviews, hasFfmpeg } = await import("./tts/voice-previews");
+  const ffmpeg = await hasFfmpeg();
+  console.log(`[voice-previews] → ${outDir}${ffmpeg ? "" : " (ffmpeg not found: keeping provider mp3s)"}`);
+  try {
+    const r = await generateVoicePreviews({
+      paidVoices: getPaidVoices(),
+      outDir,
+      transcode: ffmpeg ? ffmpegTranscoder() : undefined,
+      only: arg("only"),
+      limit: Number.isFinite(limit) ? limit : undefined,
+      log: (line) => console.log(`[voice-previews] ${line}`),
+    });
+    console.log(
+      `[voice-previews] done: ${r.created} new, ${r.skipped} kept, ${r.failed.length} failed · ` +
+        `$${r.costUsd.toFixed(3)} spent · ${(r.bytes / 1024 / 1024).toFixed(1)} MB on disk`,
+    );
+    process.exitCode = r.failed.length ? 1 : 0;
+  } catch (err) {
+    console.error(`[voice-previews] ${err instanceof Error ? err.message : err}`);
+    process.exitCode = 1;
+  }
+}
 
 /** Import, watched folders, duplicates and backups, with this app's dialogs and folders. */
 function startLibraryFiles(ctx: ReturnType<typeof registerAll>): LibraryFiles {
@@ -222,7 +269,7 @@ function createWindow() {
   // Initialize database before setting up IPC
   initDatabase();
   // New RPC areas (ai:*, chapters:*, knowledge:*, book:*, assistant:*). Idempotent.
-  const areas = registerAll({ db: getDb(), getWindows: () => BrowserWindow.getAllWindows(), ipcMain, bookCacheDir: path.join(app.getPath("userData"), "book-cache") });
+  const areas = registerAreas();
   // Here and not in the book area: preparing the picture needs Electron's image decoder.
   const { registry } = getAIRuntime();
   if (!registry.has("comic.translate")) registry.register(createComicTranslateTask({ page: comicPageImages }));
@@ -353,7 +400,7 @@ function createWindow() {
   );
   ipcMain.handle("quotes:delete", (_event, id: number) => deleteQuote(id));
 
-  // ── TTS: Edge TTS via @andresaya/edge-tts ─────────
+  // ── TTS: Edge TTS via @andresaya/edge-tts; premium voices in ./tts ─────────
 
   ipcMain.handle("tts:get-voices", async () => {
     const { EdgeTTS } = await import("@andresaya/edge-tts");
@@ -369,6 +416,8 @@ function createWindow() {
   });
 
   ipcMain.handle("tts:synthesize", async (_event, text: string, voice: string, rate: string, pitch?: string, volume?: string) => {
+    if (isPaidVoice(voice)) return speakPaid(voice, text);
+
     const options: { rate: string; pitch?: string; volume?: string } = { rate };
     if (pitch) options.pitch = pitch;
     if (volume) options.volume = volume;
@@ -555,61 +604,17 @@ function createWindow() {
   ipcMain.handle("sim:add-segment", (_event, segment: { filePath: string; branchId: string; segmentIndex: number; userInput: string; htmlParagraphs: string }) => addSegment(segment));
   ipcMain.handle("sim:delete-branch", (_event, filePath: string, branchId: string) => { return deleteBranch(filePath, branchId); });
 
-  // ── Installer (dev-only) ──────────────────────────────
+  // ── Discover (dev-only) ───────────────────────────────
 
-  ipcMain.handle("installer:sources", () => {
-    return getAvailableSources();
-  });
-
-  ipcMain.handle("installer:search", async (_event, sourceId: string, keyword: string, page: number) => {
-    return searchNovels(sourceId, keyword, page);
-  });
-
-  ipcMain.handle("installer:novel-info", async (_event, sourceId: string, url: string) => {
-    return getNovelInfo(sourceId, url);
-  });
-
-  ipcMain.handle("installer:queue-download", async (_event, sourceId: string, novelInfo: NovelInfo) => {
-    const mgr = getDownloadManager();
-    const id = await mgr.queueDownload(sourceId, novelInfo);
-    return id;
-  });
-
-  ipcMain.handle("installer:cancel-download", (_event, id: number) => {
-    return getDownloadManager().cancelDownload(id);
-  });
-
-  ipcMain.handle("installer:retry-download", (_event, id: number) => {
-    return getDownloadManager().retryDownload(id);
-  });
-
-  ipcMain.handle("installer:remove-download", (_event, id: number) => {
-    return removeDownload(id);
-  });
-
-  ipcMain.handle("installer:get-downloads", () => {
-    return getDownloads();
-  });
-
-  ipcMain.handle("installer:clear-completed", () => {
-    return clearCompletedDownloads();
-  });
-
-  ipcMain.handle("installer:import-completed", async (_event, id: number) => {
-    const row = getDownload(id);
-    if (!row?.epub_path) return null;
-    await libraryFiles?.importer.importPaths([row.epub_path], { section: "books", view: "bookshelf" });
-    // Notify all windows so the bookshelf refreshes
-    for (const win of BrowserWindow.getAllWindows()) {
-      if (!win.isDestroyed()) {
-        win.webContents.send("library:items-changed");
-      }
+  const downloads = registerDiscover(ipcMain, async (file, filled) => {
+    await libraryFiles?.importer.importPaths([file], { section: "books", view: "bookshelf" });
+    if (filled.length) {
+      forgetEmptyChapters(getDb(), file, filled);
+      await libraryFiles?.importer.rewritten(file);
     }
-    return getAllItems("books").filter((item) => item.filePath === row.epub_path);
-  });
-
-  ipcMain.handle("installer:proxy-image", async (_event, url: string) => {
-    return fetchImageAsDataUrl(url);
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send("library:items-changed");
+    }
   });
 
   // Libraries from before covers lived on disk: move them once the window has settled.
@@ -617,8 +622,8 @@ function createWindow() {
   // Library cards show the final position once a book's reader is closed.
   onBookLastWindowClosed((filePath) => getLibraryReading()?.refresh(filePath));
 
-  // Resume any interrupted downloads
-  getDownloadManager().resumeOnStartup();
+  // Carry on with downloads that were running when Codex closed.
+  downloads.resume();
 
   // ── Window events ─────────────────────────────────
 
@@ -637,8 +642,9 @@ function createWindow() {
   }
 }
 
-// Set app user model ID so Windows taskbar shows the correct icon
-app.setAppUserModelId("com.codex.app");
+// Windows groups taskbar buttons by this id and takes the icon from the installed shortcut that has it.
+// Run from source, use another id, or an older installed Codex would lend the window its icon.
+app.setAppUserModelId(app.isPackaged ? "com.codex.app" : "com.codex.app.source");
 
 app.on("before-quit", () => { isQuitting = true; });
 
@@ -651,8 +657,13 @@ app.on("second-instance", () => {
   mainWindow.focus();
 });
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   if (!isFirstInstance) return;
+  if (!app.isPackaged && process.argv.includes("--generate-voice-previews")) {
+    await runVoicePreviewGenerator();
+    app.exit(Number(process.exitCode ?? 0));
+    return;
+  }
 
   const outDir = path.join(__dirname, "../out");
 

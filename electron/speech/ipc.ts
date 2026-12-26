@@ -8,12 +8,15 @@ import { speakersTask } from "../ai/tasks/speakers";
 import { runMigrations } from "../db/migrate";
 import type { AreaContext } from "../ipc/context";
 import type { CastMember, VoiceAge, VoiceGender } from "../shared/speech/types";
+import { isPaidVoice } from "../shared/tts/voices";
+import { registerPaidVoices } from "../tts/service";
 import { speechMigrations } from "./schema";
 import { listCast, saveCast } from "./store";
 
 const GENDERS: readonly VoiceGender[] = ["female", "male", "nonbinary", "unknown"];
 const AGES: readonly VoiceAge[] = ["child", "teen", "adult", "elderly", "unknown"];
-const VOICE_RE = /^[A-Za-z]{2,3}-[A-Za-z0-9-]{2,60}$/;
+const EDGE_VOICE_RE = /^[A-Za-z]{2,3}-[A-Za-z0-9-]{2,60}$/;
+const isVoice = (v: string) => EDGE_VOICE_RE.test(v) || (v.length <= 300 && isPaidVoice(v));
 
 function filePathArg(v: unknown): string {
   if (typeof v !== "string" || !v) throw new Error("cast: filePath required");
@@ -22,8 +25,8 @@ function filePathArg(v: unknown): string {
 
 function memberArg(raw: unknown): CastMember | null {
   const m = (raw ?? {}) as Partial<CastMember>;
-  // The voice name goes into the speech request, so only the engine's own format is stored.
-  if (typeof m.key !== "string" || !m.key || typeof m.name !== "string" || !m.name || typeof m.voice !== "string" || !VOICE_RE.test(m.voice)) return null;
+  // The voice name goes into the speech request, so only the engines' own formats are stored.
+  if (typeof m.key !== "string" || !m.key || typeof m.name !== "string" || !m.name || typeof m.voice !== "string" || !isVoice(m.voice)) return null;
   return {
     key: m.key.slice(0, 200),
     name: m.name.slice(0, 200),
@@ -36,9 +39,10 @@ function memberArg(raw: unknown): CastMember | null {
   };
 }
 
-export function registerSpeech(ctx: AreaContext): void {
+export function registerSpeech(ctx: AreaContext, opts: { audioDir?: string } = {}): void {
   const report = runMigrations(ctx.db, [{ area: "speech", migrations: speechMigrations }]);
   if (report.errors.length) console.error("[speech] migrations failed", report.errors);
+  registerPaidVoices(ctx, opts.audioDir);
 
   const ai = peekAIRuntime();
   if (ai && !ai.registry.has(speakersTask.id)) ai.registry.register(speakersTask);

@@ -43,7 +43,7 @@ export function FormattingPanel({ onOpenWiki, onOpenStyleDictionary, ...tools }:
   const book = { filePath, chapterIndex, totalChapters, chapterLabel };
   const { prefs } = useBookAIPrefs(filePath);
   return (
-    <aside aria-label="Formatting" className="flex h-full w-74 shrink-0 flex-col bg-surface">
+    <aside aria-label="Formatting" className="flex h-full w-74 shrink-0 animate-fade-in flex-col bg-surface">
       <ScrollArea className="min-h-0 flex-1">
         <ChapterTools {...tools} />
         <ManyChapters {...book} />

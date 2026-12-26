@@ -52,5 +52,7 @@ export const TASK_LABELS: Record<TaskId, string> = {
   "series.catchup": "Series catch-ups",
   "vocab.drill": "Vocabulary drills",
   "comic.translate": "Comic translation",
+  "chapter.heat": "Chapter heat",
+  "tts.speak": "Premium voices",
   "legacy.complete": "Other AI features",
 };
